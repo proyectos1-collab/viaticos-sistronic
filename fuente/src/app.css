@@ -571,3 +571,5 @@ input:disabled, select:disabled { opacity: .7; }
 .tq-card .row { margin-top: 8px; flex-wrap: wrap; }
 .tq-banner { display: block; width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; margin: 0 0 12px; background: var(--blue-bg); border: 1px solid var(--line); }
 .tq-banner span { display: block; font-size: 13px; color: var(--muted); margin-top: 2px; }
+.tq-diag { margin: 0 0 10px; font-size: 13px; }
+.tq-diag summary { cursor: pointer; color: var(--muted); }

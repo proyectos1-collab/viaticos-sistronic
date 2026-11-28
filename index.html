@@ -582,6 +582,8 @@ input:disabled, select:disabled { opacity: .7; }
 .tq-card .row { margin-top: 8px; flex-wrap: wrap; }
 .tq-banner { display: block; width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; margin: 0 0 12px; background: var(--blue-bg); border: 1px solid var(--line); }
 .tq-banner span { display: block; font-size: 13px; color: var(--muted); margin-top: 2px; }
+.tq-diag { margin: 0 0 10px; font-size: 13px; }
+.tq-diag summary { cursor: pointer; color: var(--muted); }
 
 :root{padding-top:env(safe-area-inset-top,0px)}
 [hidden]{display:none!important}
@@ -3987,7 +3989,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '73 (28/11/2026)';
+const APP_VERSION = '74 (28/11/2026)';
 function abrirConfig() {
   if (cfgAbierta) { tab = 'config'; render(); window.scrollTo(0, 0); return; }
   $('#sheet').innerHTML = `<div class="sheet-back" data-close="1"><form class="sheet anim" id="cfg-form" autocomplete="off">
@@ -5498,7 +5500,7 @@ const TQ_Q = 'newer_than:45d -in:sent -in:drafts -in:chats {from:avianca from:la
 // Facturas electrónicas de la DIAN: llegan en ZIP (PDF + XML) desde plataformas de facturación, con el nombre de la aerolínea en el asunto o el texto
 const TQ_Q2 = 'newer_than:45d -in:sent -in:drafts -in:chats {filename:zip filename:pdf} {avianca latam jetsmart satena wingo clic aerolinea aerolineas aerovias "transporte aereo" "transporte aéreo" tiquete tiquetes pasaje pasajes}';
 const TQ_DESDE = Date.parse('2026-11-28T18:20:00Z'); // lo revisado antes de leer ZIP se vuelve a revisar
-let TQ = { corriendo: false, msg: '', error: '' }, tqVerTodos = false;
+let TQ = { corriendo: false, msg: '', error: '', diag: null, encontrados: 0, yaVistos: 0 }, tqVerTodos = false;
 function tqOn() { try { return localStorage.getItem('tq:on:' + (GW.ls('email') || '').toLowerCase()) === '1'; } catch { return false; } }
 const tqPermiso = () => /gmail\.readonly/.test(GW.ls('scope') || '');
 const tqUlt = () => { try { return Number(localStorage.getItem('tq:ult:' + correoActual()) || 0); } catch { return 0; } };
@@ -5622,11 +5624,13 @@ function tqYaExiste(d, msgId) {
   }
   return false;
 }
-async function tqProcesar(id) {
+async function tqProcesar(id, diag = {}) {
   const c = await tqCorreo(id);
+  diag.asunto = c.asunto; diag.adj = [c.pdfNombre && 'PDF', c.xml && 'XML'].filter(Boolean).join(' + ');
   const d = await leerTiqueteIA(c);
-  if (!d.es || !(d.valor || d.numero || d.reserva || d.factura)) { (S.tqVistos = S.tqVistos || {})[id] = Date.now(); return false; }
-  if (tqYaExiste(d, id)) { (S.tqVistos = S.tqVistos || {})[id] = Date.now(); return false; }
+  if (!d.es || !(d.valor || d.numero || d.reserva || d.factura)) { diag.r = 'Gemini dice que no es un tiquete'; (S.tqVistos = S.tqVistos || {})[id] = Date.now(); return false; }
+  if (tqYaExiste(d, id)) { diag.r = 'Ya estaba registrado'; (S.tqVistos = S.tqVistos || {})[id] = Date.now(); return false; }
+  diag.r = 'Tiquete registrado';
   const [concepto, sub] = tqConcepto(), tid = uid(), gid = uid(), prov = d.aerolinea || d.agencia || 'Aerolínea';
   const obs = [d.reserva && 'Reserva ' + d.reserva, d.numero && 'Tiquete ' + d.numero, d.pasajeros.length && 'Pasajero' + (d.pasajeros.length > 1 ? 's' : '') + ': ' + d.pasajeros.join(', '), d.ida && 'Ida ' + fmtFecha(d.ida), d.regreso && 'Regreso ' + fmtFecha(d.regreso), d.compra && 'Comprado ' + fmtFecha(d.compra), d.agencia && d.aerolinea && 'Agencia ' + d.agencia, d.moneda !== 'COP' && 'Valor en ' + d.moneda].filter(Boolean).join(' · ');
   const g = { id: gid, fecha: d.ida || d.compra || (c.fecha || '').slice(0, 10) || todayISO(), concepto, sub, proveedor: prov, desc: ('Tiquete aéreo ' + (d.ruta || [d.origen, d.destino].filter(Boolean).join('-'))).trim(), valor: d.valor, pagadoPor: 'Sistronic',
@@ -5652,10 +5656,12 @@ async function tqBuscar(manual) {
     const vistos = new Set([...Object.entries(S.tqVistos || {}).filter(([, t]) => t > TQ_DESDE).map(([k]) => k), ...tqTodos().map(x => x.msg)]);
     const errs = (() => { try { return JSON.parse(localStorage.getItem('tq:err2') || '{}') || {}; } catch { return {}; } })();
     const pend = l.filter(m => !vistos.has(m.id) && (errs[m.id] || 0) < 3).slice(0, manual ? 12 : 5);
+    TQ.diag = []; TQ.encontrados = l.length; TQ.yaVistos = l.length - l.filter(m => !vistos.has(m.id)).length;
     for (let i = 0; i < pend.length; i++) {
       TQ.msg = `Leyendo correo ${i + 1} de ${pend.length}…`; pintarTQ();
-      try { if (await tqProcesar(pend[i].id)) nuevos++; revisados++; }
-      catch (e) {
+      const dg = { asunto: '', r: '' }; TQ.diag.push(dg);
+      try { if (await tqProcesar(pend[i].id, dg)) nuevos++; revisados++; }
+      catch (e) { dg.r = 'Error: ' + (e.message || 'no se pudo leer');
         console.warn('Tiquete', pend[i].id, e); errs[pend[i].id] = (errs[pend[i].id] || 0) + 1;
         if (e.status === 429 || e.status === 400 || e.status === 401 || e.status === 403 || /cupo|clave/i.test(e.message || '')) { TQ.error = e.message; break; }
       }
@@ -5719,6 +5725,7 @@ function vTqEstado() {
   if (TQ.error === 'sinia' || !iaLista()) h += `<div class="note">🔑 Para leer los tiquetes la app usa su clave de Gemini, y todavía no la tiene.<div class="row" style="margin-top:8px"><button class="btn" data-act="ia-guia">Poner mi clave de Gemini</button></div></div>`;
   else if (TQ.error) h += `<div class="note">⚠ ${esc(TQ.error)}</div>`;
   const u = tqUlt();
+  if (TQ.diag) h += `<details class="tq-diag"${TQ.diag.some(x => /^Error/.test(x.r)) ? ' open' : ''}><summary>Última búsqueda: Gmail encontró ${TQ.encontrados} correo${TQ.encontrados === 1 ? '' : 's'}${TQ.yaVistos ? ` (${TQ.yaVistos} ya revisados antes)` : ''}; se leyeron ${TQ.diag.length}</summary>${TQ.diag.map(x => `<div class="hint" style="margin:4px 0">• ${esc(x.asunto || '(sin asunto)')}${x.adj ? ' · ' + esc(x.adj) : ''} → <b>${esc(x.r || 'sin terminar')}</b></div>`).join('')}</details>`;
   return h + `<div class="row" style="align-items:center"><span class="hint" style="margin:0;flex:1">${u ? 'Última revisión del correo: ' + haceCuanto(new Date(u).toISOString()) : 'Todavía no se ha revisado el correo.'}</span><button class="btn primary" data-act="tq-buscar">🔎 Buscar tiquetes</button></div>`;
 }
 const tqTxt = x => [x.ida && 'Ida ' + fmtFecha(x.ida), x.regreso && 'regreso ' + fmtFecha(x.regreso), x.reserva && 'Reserva ' + x.reserva, (x.pasajeros || []).join(', ')].filter(Boolean).join(' · ');
