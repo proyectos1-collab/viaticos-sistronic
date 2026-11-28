@@ -3987,7 +3987,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '72 (28/11/2026)';
+const APP_VERSION = '73 (28/11/2026)';
 function abrirConfig() {
   if (cfgAbierta) { tab = 'config'; render(); window.scrollTo(0, 0); return; }
   $('#sheet').innerHTML = `<div class="sheet-back" data-close="1"><form class="sheet anim" id="cfg-form" autocomplete="off">
@@ -5495,6 +5495,9 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#sheet'
 const GMAIL_RO = 'https://www.googleapis.com/auth/gmail.readonly';
 const GM_API = 'https://gmail.googleapis.com/gmail/v1/users/me';
 const TQ_Q = 'newer_than:45d -in:sent -in:drafts -in:chats {from:avianca from:latam from:latamairlines from:jetsmart from:satena from:wingo from:clicair from:copaair from:copa from:iberia from:aa.com from:united from:aviatur from:despegar from:viajala from:kiwi.com from:expedia from:almundo subject:tiquete subject:tiquetes subject:"e-ticket" subject:eticket subject:itinerario subject:boleto subject:"confirmación de compra" subject:"confirmacion de compra" subject:"reserva confirmada" subject:vuelo}';
+// Facturas electrónicas de la DIAN: llegan en ZIP (PDF + XML) desde plataformas de facturación, con el nombre de la aerolínea en el asunto o el texto
+const TQ_Q2 = 'newer_than:45d -in:sent -in:drafts -in:chats {filename:zip filename:pdf} {avianca latam jetsmart satena wingo clic aerolinea aerolineas aerovias "transporte aereo" "transporte aéreo" tiquete tiquetes pasaje pasajes}';
+const TQ_DESDE = Date.parse('2026-11-28T18:20:00Z'); // lo revisado antes de leer ZIP se vuelve a revisar
 const TQ_CADA = 30 * 60000;
 let TQ = { corriendo: false, msg: '', error: '' }, tqVerTodos = false;
 function tqOn() { try { return localStorage.getItem('tq:on:' + (GW.ls('email') || '').toLowerCase()) === '1'; } catch { return false; } }
@@ -5538,29 +5541,40 @@ const utf8De = b64 => { try { return new TextDecoder().decode(b64Bytes(b64url(b6
 async function tqCorreo(id, conPdf = true) {
   const m = await GW.api('GET', `${GM_API}/messages/${encodeURIComponent(id)}?format=full`);
   const H = n => (((m.payload && m.payload.headers) || []).find(h => h.name.toLowerCase() === n) || {}).value || '';
-  let plano = '', html = '', pdf = null;
+  let plano = '', html = '', pdf = null, zip = null;
   (function rec(p) {
     if (!p) return;
     const mt = (p.mimeType || '').toLowerCase(), fn = p.filename || '';
-    if ((mt === 'application/pdf' || /\.pdf$/i.test(fn)) && !pdf && p.body && (p.body.attachmentId || p.body.data) && (p.body.size || 0) < 8e6) pdf = { nombre: fn || 'tiquete.pdf', att: p.body.attachmentId || '', data: p.body.data || '' };
+    if ((/zip/.test(mt) || /\.zip$/i.test(fn)) && !zip && p.body && (p.body.attachmentId || p.body.data) && (p.body.size || 0) < 12e6) zip = { nombre: fn || 'factura.zip', att: p.body.attachmentId || '', data: p.body.data || '' };
+    else if ((mt === 'application/pdf' || /\.pdf$/i.test(fn)) && !pdf && p.body && (p.body.attachmentId || p.body.data) && (p.body.size || 0) < 8e6) pdf = { nombre: fn || 'tiquete.pdf', att: p.body.attachmentId || '', data: p.body.data || '' };
     else if (mt === 'text/plain' && !fn && p.body && p.body.data) plano += utf8De(p.body.data) + '\n';
     else if (mt === 'text/html' && !fn && p.body && p.body.data) html += utf8De(p.body.data) + '\n';
     (p.parts || []).forEach(rec);
   })(m.payload);
-  let pdfB64 = '';
-  if (pdf && conPdf) { const d = pdf.data || (await GW.api('GET', `${GM_API}/messages/${encodeURIComponent(id)}/attachments/${encodeURIComponent(pdf.att)}`)).data || ''; pdfB64 = b64url(d).replace(/\s+/g, ''); while (pdfB64.length % 4) pdfB64 += '='; }
+  const adjunto = async a => { let d = b64url(a.data || (await GW.api('GET', `${GM_API}/messages/${encodeURIComponent(id)}/attachments/${encodeURIComponent(a.att)}`)).data || '').replace(/\s+/g, ''); while (d.length % 4) d += '='; return d; };
+  let pdfB64 = '', xml = '', pdfNombre = pdf ? pdf.nombre : '';
+  if (pdf && conPdf) pdfB64 = await adjunto(pdf);
+  if (zip && (conPdf || !pdf)) { // factura electrónica: el ZIP trae el PDF y el XML de la DIAN
+    try {
+      const JSZip = await cargarScript('vendor/jszip.min.js', 'JSZip'), z = await JSZip.loadAsync(b64Bytes(await adjunto(zip)));
+      const fs = Object.values(z.files).filter(f => !f.dir), fp = fs.find(f => /\.pdf$/i.test(f.name)), fx = fs.find(f => /\.xml$/i.test(f.name));
+      if (fp && !pdfB64 && conPdf) { pdfB64 = await fp.async('base64'); pdfNombre = fp.name.split('/').pop(); }
+      else if (fp && !pdfNombre) pdfNombre = fp.name.split('/').pop();
+      if (fx) xml = (await fx.async('string')).replace(/<ds:Signature[\s\S]*?<\/ds:Signature>/g, '').replace(/<ext:UBLExtensions>[\s\S]*?<\/ext:UBLExtensions>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/<ds:Signature[\s\S]*?<\/ds:Signature>/g, '').replace(/<ext:UBLExtensions>[\s\S]*?<\/ext:UBLExtensions>/g, '').replace(/\s+/g, ' ').slice(0, 25000);
+    } catch (e) { console.warn('No se pudo abrir el ZIP del correo', e); }
+  }
   const texto = (html ? htmlATexto(html) : '') || plano.trim();
-  return { id: m.id, hilo: m.threadId || '', asunto: H('subject'), de: H('from'), fecha: m.internalDate ? new Date(Number(m.internalDate)).toISOString() : '', texto, pdfNombre: pdf ? pdf.nombre : '', pdfB64 };
+  return { id: m.id, hilo: m.threadId || '', asunto: H('subject'), de: H('from'), fecha: m.internalDate ? new Date(Number(m.internalDate)).toISOString() : '', texto, xml, pdfNombre, pdfB64 };
 }
 async function leerTiqueteIA(c) {
-  const prompt = `Eres un asistente contable en Colombia. Te paso un correo electrónico (y su PDF adjunto si lo trae). Decide si es la CONFIRMACIÓN DE COMPRA o EMISIÓN de un tiquete aéreo (con valor pagado, número de tiquete o código de reserva) y devuelve SOLO un JSON con:
-- es_tiquete: true solo si es la compra/emisión de un tiquete aéreo. false si es publicidad, recordatorio de check-in, pasabordo, encuesta, cambio de itinerario sin pago, reserva de hotel o carro, o cualquier otra cosa.
+  const prompt = `Eres un asistente contable en Colombia. Te paso un correo electrónico (y su PDF adjunto si lo trae). Decide si es la CONFIRMACIÓN DE COMPRA o EMISIÓN de un tiquete aéreo (con valor pagado, número de tiquete o código de reserva), o la FACTURA ELECTRÓNICA de un tiquete o servicio de transporte aéreo (de una aerolínea o de una agencia de viajes, normalmente en un ZIP con PDF y XML de la DIAN), y devuelve SOLO un JSON con:
+- es_tiquete: true si es la compra/emisión o la factura electrónica de un tiquete aéreo. false si es publicidad, recordatorio de check-in, pasabordo, encuesta, cambio de itinerario sin pago, reserva de hotel o carro, o cualquier otra cosa.
 - aerolinea: nombre de la aerolínea (ej. "Avianca", "LATAM", "JetSMART", "Satena", "Wingo", "Clic").
 - agencia: agencia de viajes si la compra fue por agencia, si no "".
 - emisor_nit y emisor_razon_social: NIT (solo dígitos, sin dígito de verificación) y razón social de quien vende/factura (aerolínea o agencia), si aparecen. NUNCA los del comprador SISTRONIC (${empresaCfg().razon || 'SISTEMAS ELECTRONICOS S.A.S.'}${soloDig(empresaCfg().nit) ? ', NIT ' + soloDig(empresaCfg().nit) : ''}).
 - numero_tiquete: número de tiquete electrónico (normalmente 13 dígitos, ej. "1342100123456"); si hay varios, sepárelos con coma.
 - codigo_reserva: código de reserva/PNR (6 letras y números).
-- numero_factura y cufe: si el correo trae factura electrónica.
+- numero_factura y cufe: número de la factura electrónica (con prefijo, ej. "FEAV12345") y su CUFE, si el correo trae factura.
 - pasajeros: lista con el nombre de cada pasajero.
 - ruta: códigos IATA de la ruta completa separados por guion (ej. "BOG-CLO-BOG"). Si no hay códigos, use las ciudades.
 - origen y destino: ciudades del primer trayecto de ida.
@@ -5575,7 +5589,7 @@ No invente datos: si algo no aparece deje "" o 0.`;
   props.es_tiquete = { type: 'BOOLEAN' }; props.pasajeros = { type: 'ARRAY', items: { type: 'STRING' } };
   const parts = [];
   if (c.pdfB64) parts.push({ inline_data: { mime_type: 'application/pdf', data: c.pdfB64 } });
-  parts.push({ text: `${prompt}\n\nDe: ${c.de}\nAsunto: ${c.asunto}\nFecha del correo: ${c.fecha.slice(0, 10)}\n\nTexto del correo:\n${c.texto.slice(0, 20000)}` });
+  parts.push({ text: `${prompt}\n\nDe: ${c.de}\nAsunto: ${c.asunto}\nFecha del correo: ${c.fecha.slice(0, 10)}\n\nTexto del correo:\n${c.texto.slice(0, 20000)}${c.xml ? '\n\nXML de la factura electrónica (DIAN):\n' + c.xml : ''}` });
   let r;
   try { r = await iaFetch({ contents: [{ role: 'user', parts }], generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: { type: 'OBJECT', properties: props, required: ['es_tiquete'] } } }, { intentos: 2, porLlamada: 45000, total: 90000, progreso: () => {} }); }
   catch (e) { throw new Error(iaErrorExc(e)); }
@@ -5599,6 +5613,12 @@ function tqConcepto() {
 }
 // ¿Ya está registrado? (mismo número de tiquete o reserva, en tiquetes o en gastos de cualquier viaje)
 function tqYaExiste(d, msgId) {
+  if (d.factura) { // con factura: solo es repetido si es la misma factura (una aerolínea y una agencia pueden facturar el mismo tiquete por separado)
+    const f = normFact(d.factura);
+    for (const x of tqTodos()) if (x.msg === msgId || normFact(x.g.factura) === f) return true;
+    for (const v of S.viajes) for (const g of v.gastos) if (normFact(g.factura) === f && (!d.nit || !g.nit || soloDig(g.nit) === d.nit)) return true;
+    return false;
+  }
   const nums = [...d.numero.split(','), d.reserva].map(normFact).filter(x => x.length >= 5);
   for (const x of tqTodos()) { if (x.msg === msgId) return true; if (nums.some(k => k === normFact(x.reserva) || String(x.numero || '').split(',').map(normFact).includes(k))) return true; }
   for (const v of S.viajes) for (const g of v.gastos) {
@@ -5611,7 +5631,7 @@ function tqYaExiste(d, msgId) {
 async function tqProcesar(id) {
   const c = await tqCorreo(id);
   const d = await leerTiqueteIA(c);
-  if (!d.es || !(d.valor || d.numero || d.reserva)) { (S.tqVistos = S.tqVistos || {})[id] = Date.now(); return false; }
+  if (!d.es || !(d.valor || d.numero || d.reserva || d.factura)) { (S.tqVistos = S.tqVistos || {})[id] = Date.now(); return false; }
   if (tqYaExiste(d, id)) { (S.tqVistos = S.tqVistos || {})[id] = Date.now(); return false; }
   const [concepto, sub] = tqConcepto(), tid = uid(), gid = uid(), prov = d.aerolinea || d.agencia || 'Aerolínea';
   const obs = [d.reserva && 'Reserva ' + d.reserva, d.numero && 'Tiquete ' + d.numero, d.pasajeros.length && 'Pasajero' + (d.pasajeros.length > 1 ? 's' : '') + ': ' + d.pasajeros.join(', '), d.ida && 'Ida ' + fmtFecha(d.ida), d.regreso && 'Regreso ' + fmtFecha(d.regreso), d.compra && 'Comprado ' + fmtFecha(d.compra), d.agencia && d.aerolinea && 'Agencia ' + d.agencia, d.moneda !== 'COP' && 'Valor en ' + d.moneda].filter(Boolean).join(' · ');
@@ -5633,10 +5653,11 @@ async function tqBuscar(manual) {
   TQ.corriendo = true; TQ.error = ''; TQ.msg = 'Buscando tiquetes en su correo…'; pintarTQ();
   let nuevos = 0, revisados = 0;
   try {
-    const l = (await GW.api('GET', `${GM_API}/messages?maxResults=40&q=${encodeURIComponent(TQ_Q)}`)).messages || [];
-    const vistos = new Set([...Object.keys(S.tqVistos || {}), ...tqTodos().map(x => x.msg)]);
-    const errs = (() => { try { return JSON.parse(localStorage.getItem('tq:err') || '{}') || {}; } catch { return {}; } })();
-    const pend = l.filter(m => !vistos.has(m.id) && (errs[m.id] || 0) < 3).slice(0, manual ? 8 : 5);
+    const l = [];
+    for (const q of [TQ_Q, TQ_Q2]) for (const m of (await GW.api('GET', `${GM_API}/messages?maxResults=40&q=${encodeURIComponent(q)}`)).messages || []) if (!l.some(x => x.id === m.id)) l.push(m);
+    const vistos = new Set([...Object.entries(S.tqVistos || {}).filter(([, t]) => t > TQ_DESDE).map(([k]) => k), ...tqTodos().map(x => x.msg)]);
+    const errs = (() => { try { return JSON.parse(localStorage.getItem('tq:err2') || '{}') || {}; } catch { return {}; } })();
+    const pend = l.filter(m => !vistos.has(m.id) && (errs[m.id] || 0) < 3).slice(0, manual ? 12 : 5);
     for (let i = 0; i < pend.length; i++) {
       TQ.msg = `Leyendo correo ${i + 1} de ${pend.length}…`; pintarTQ();
       try { if (await tqProcesar(pend[i].id)) nuevos++; revisados++; }
@@ -5645,7 +5666,7 @@ async function tqBuscar(manual) {
         if (e.status === 429 || e.status === 400 || e.status === 401 || e.status === 403 || /cupo|clave/i.test(e.message || '')) { TQ.error = e.message; break; }
       }
     }
-    try { localStorage.setItem('tq:err', JSON.stringify(errs)); localStorage.setItem('tq:ult:' + correoActual(), String(Date.now())); } catch {}
+    try { localStorage.setItem('tq:err2', JSON.stringify(errs)); localStorage.setItem('tq:ult:' + correoActual(), String(Date.now())); } catch {}
     // Los correos revisados que no eran tiquetes se olvidan a los 90 días (para que la lista no crezca)
     const lim = Date.now() - 90 * 864e5; for (const [k, t] of Object.entries(S.tqVistos || {})) if (t < lim) delete S.tqVistos[k];
   } catch (e) {
