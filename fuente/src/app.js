@@ -610,9 +610,9 @@ function pintarMenu() {
       ${it('data-act="admin-usr"', '👥', 'Usuarios y perfiles', nAct ? `<span class="tg"><span class="sdot ok"><i></i>${nAct} en línea</span></span>` : '', tab === 'admin' && admVista === 'usuarios')}
     </div>` : ''}
     ${haceViaticos() ? `<div class="dg"><div class="gt">Mis viáticos</div>
+      ${it('data-act="new-trip"', '➕', 'Nuevo viaje')}
       ${it('data-tab="inicio"', '🏠', 'Inicio', '', !modoAdmin && tb === 'inicio')}
       ${it('data-act="menu-viajes"', '🧳', 'Mis viajes y servicios')}
-      ${it('data-act="new-trip"', '➕', 'Nuevo viaje')}
       ${it('data-tab="legal"', '📋', 'Legalización del viaje', '', !modoAdmin && tab === 'legal')}
       ${it('data-tab="resumen"', '📊', 'Resumen y gráficas', '', !modoAdmin && tab === 'resumen')}
       ${puede('fac') ? it('data-tab="facturas"', '🧾', 'Facturas y proveedores', '', !modoAdmin && tab === 'facturas') : ''}
