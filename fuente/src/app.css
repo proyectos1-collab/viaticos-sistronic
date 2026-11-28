@@ -629,3 +629,15 @@ input:disabled, select:disabled { opacity: .7; }
 .sol-hist-d summary { cursor: pointer; font-weight: 600; font-size: 14px; }
 .sol-hist-d table { margin-top: 6px; width: 100%; }
 .sol-mias { margin: 0 0 8px; }
+/* v80: perfiles y nota contable */
+.perfil-sel{display:flex;align-items:center;gap:8px;margin-top:6px;font-size:13px;color:var(--muted,#666)}
+.perfil-sel select{flex:1;min-width:0;font-weight:600}
+.perfiles-card{margin:0 0 12px}
+.perfiles-l{display:grid;gap:6px;margin:4px 0}
+.perfiles-l>div{display:flex;flex-direction:column;padding:6px 10px;border-radius:10px;background:rgba(127,127,127,.08)}
+.perfiles-l small{color:var(--muted,#666);font-size:12px}
+.perfil-card .pc-txt .pc-perfil{font-size:12px;margin-top:2px;white-space:normal}
+.perfil-card .pc-txt .pc-perfil b{font-size:12px;color:var(--text,inherit)}
+.drw-perfil{opacity:.85;font-weight:600}
+.nc-card{border-left:4px solid var(--brand,#c8102e)}
+.nc-num{font-size:22px;font-weight:800;letter-spacing:.3px}
