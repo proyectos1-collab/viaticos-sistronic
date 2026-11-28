@@ -433,17 +433,18 @@ function vInicio(v) {
   <div class="sec-h"><h2>Últimos gastos</h2>${v.gastos.length ? `<button class="link" data-tab="gastos">Ver todos (${v.gastos.length}) →</button>` : ''}</div>
   ${ult.length ? `<div class="list">${ult.map(g => { const e = estado(g); return `<button class="item" data-edit="${g.id}"><span class="t">${esc(g.sub || g.concepto)}${g.proveedor ? ' · ' + esc(g.proveedor) : ''}</span><span class="a num">${fmtCOP(g.valor)}</span><span class="s">${fmtDia(g.fecha)}${g.factura ? ' · Fact. ' + esc(g.factura) : ' · sin factura'}${g.foto ? ' · 📷' : ''}</span><span class="chip ${chipClass(e)}">${e === 'PAGADO POR SISTRONIC' ? 'SISTRONIC' : e}</span></button>`; }).join('')}</div>` : `<div class="empty">Todavía no hay gastos en este viaje.<br>Toque <b>Registrar</b> para agregar el primero.</div>`}`;
 }
-// v84: todos los saldos en un solo panel (sin deslizar): saldo, barra de uso del anticipo y los demás valores
+// v84: saldos sin deslizar (diseño B que eligió Andres): el saldo grande arriba y debajo una lista con los demás valores
 function vSaldos(v, I, ant, con) {
-  const base = Math.max(1, I.anticipo, I.gastado), p = x => Math.max(0, Math.min(100, x * 100 / base)), conSop = Math.max(0, I.gastado - I.pendiente);
-  const it = (c, l, val, cls = '') => `<div class="${cls}"><span style="--c:${c}">${l}</span><b class="num">${fmtCOP(val)}</b></div>`;
-  return `<div class="card saldos ${I.saldo < 0 ? 'neg' : ''}">
-    <div class="sal-tot"><span>Saldo disponible</span><b class="num">${fmtCOP(I.saldo)}</b></div>
-    <div class="sal-barra" title="${fmtPct(I.ejecutado)} del anticipo usado"><i style="width:${p(conSop)}%;background:var(--sal-g)"></i><i style="width:${p(I.pendiente)}%;background:var(--sal-p)"></i></div>
-    <div class="sal-sub">${fmtPct(I.ejecutado)} del anticipo usado${I.usado ? ` · ↪ ${fmtCOP(I.usado)} en otros proyectos` : ''}</div>
-    <div class="sal-ley">${it('#9ca3af', 'Anticipo', I.anticipo)}${it('var(--sal-g)', 'Gastado (empleado)', I.gastado)}${it('var(--sal-p)', 'Sin soporte', I.pendiente, I.pendiente ? 'warn' : '')}${it('var(--sal-s)', 'Pagado por Sistronic', I.sistronic)}</div>
-    <div class="sal-pie"><span>Total del viaje <b class="num">${fmtCOP(I.total)}</b></span><span>Todos sus viajes (${S.viajes.length}) <b class="num ${ant - con < 0 ? 'neg' : ''}">${fmtCOP(ant - con)}</b></span></div>
-  </div>`;
+  const pct = Math.min(100, Math.max(0, I.ejecutado * 100));
+  const nw = x => `<span style="white-space:nowrap">${fmtCOP(x)}</span>`;
+  const fila = (l, sub, val, cls = '') => `<div class="sal-fila ${cls}"><span>${l}<small>${sub}</small></span><b class="num">${fmtCOP(val)}</b></div>`;
+  return `<div class="saldosB">
+    <div class="tj hero ${I.saldo < 0 ? 'neg' : ''}"><div class="l">Saldo disponible</div><div class="v num">${fmtCOP(I.saldo)}</div><div class="meter"><i style="width:${pct}%"></i></div><div class="f"><span>Anticipo ${fmtCOP(I.anticipo)}</span><span>${fmtPct(I.ejecutado)} usado</span></div>${I.usado ? `<div class="f usado-l">↪ ${fmtCOP(I.usado)} usado en otros proyectos</div>` : ''}</div>
+    <div class="sal-lista">
+      ${fila('Gastado en este viaje', `Empleado ${nw(I.gastado)} · Sistronic ${nw(I.sistronic)}`, I.total)}
+      ${fila(I.pendiente ? '⚠️ Pendiente de soporte' : '✔ Pendiente de soporte', I.pendiente ? 'Falta la factura o el soporte' : 'Todo tiene soporte', I.pendiente, I.pendiente ? 'warn' : '')}
+      ${fila(`Todos sus viajes (${S.viajes.length})`, `Anticipos ${nw(ant)} · Consumido ${nw(con)}`, ant - con, ant - con < 0 ? 'neg' : '')}
+    </div></div>`;
 }
 function activarCarrusel() {
   const c = $('#carrusel'), d = $('#puntos'); if (!c || !d) return;

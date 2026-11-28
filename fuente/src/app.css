@@ -644,21 +644,14 @@ input:disabled, select:disabled { opacity: .7; }
 .usr-act button{padding-left:6px;padding-right:6px}
 .usr-on{display:inline-flex;margin-right:4px;vertical-align:middle;background:none!important;padding:0!important}
 .perfiles-d summary{cursor:pointer;font-size:14px;color:var(--muted,#666);margin:2px 0}
-/* v84: saldos en un solo panel */
-.saldos{--sal-g:#1e5eff;--sal-p:#f59e0b;--sal-s:#7c3aed;padding:14px;margin:4px 0 12px}
-.saldos .sal-tot{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
-.saldos .sal-tot span{font-size:15px;color:var(--muted)}
-.saldos .sal-tot b{font-size:28px;font-weight:800}
-.saldos.neg .sal-tot b{color:var(--red,#b42318)}
-.saldos .sal-barra{display:flex;height:12px;border-radius:6px;overflow:hidden;background:rgba(127,127,127,.2);margin:10px 0 4px}
-.saldos .sal-barra i{display:block;height:100%}
-.saldos .sal-sub{font-size:12px;color:var(--muted);margin-bottom:10px}
-.saldos .sal-ley{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px;font-size:13px}
-.saldos .sal-ley>div{display:flex;flex-direction:column;min-width:0}
-.saldos .sal-ley span{color:var(--muted)}
-.saldos .sal-ley span::before{content:'';display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:5px;background:var(--c)}
-.saldos .sal-ley b{font-size:16px}
-.saldos .sal-ley .warn b{color:var(--amber,#b45309)}
-.saldos .sal-pie{margin-top:10px;padding-top:10px;border-top:1px dashed rgba(127,127,127,.35);display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
-.saldos .sal-pie b{color:var(--text,inherit);font-size:14px;margin-left:4px}
-.saldos .sal-pie b.neg{color:var(--red,#b42318)}
+/* v84: saldos sin deslizar (diseño B) */
+.saldosB{display:grid;gap:8px;margin:4px 0 12px}
+.saldosB .tj{min-width:0;width:auto;max-width:none;margin:0;flex:none;min-height:0}
+.saldosB .sal-lista{background:var(--surface);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.saldosB .sal-fila{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:11px 14px;border-bottom:1px solid var(--line);font-size:15px}
+.saldosB .sal-fila:last-child{border-bottom:0}
+.saldosB .sal-fila span{min-width:0}
+.saldosB .sal-fila small{display:block;color:var(--muted);font-size:12px;margin-top:1px}
+.saldosB .sal-fila b{font-size:16px;white-space:nowrap}
+.saldosB .sal-fila.warn b{color:var(--amber,#b45309)}
+.saldosB .sal-fila.neg b{color:var(--red,#b42318)}
