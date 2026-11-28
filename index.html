@@ -1033,9 +1033,9 @@ function render() {
     pintarAvatar(); pintarAvisosBtn(); return;
   }
   if (enPanel) {
-    const n = esAdmin() ? pendAprob() : 0;
-    $('#trip-name').textContent = soloConta() ? '🧾 Contabilidad' : '✅ Aprobaciones';
-    $('#trip-sub').textContent = soloConta() ? 'Gastos, solicitudes y legalizaciones' : `${n ? n + ' pendiente' + (n === 1 ? '' : 's') : 'Sin pendientes'} · ${esConta() ? 'aprobaciones y contabilidad' : 'panel de aprobación'}`;
+    const [t1, t2] = panelTitulo();
+    $('#trip-name').textContent = t1;
+    $('#trip-sub').textContent = t2;
     $('#fab').hidden = true;
     $('#main').innerHTML = vVolverOS() + vAprobaciones();
     pintarAvatar(); pintarAvisosBtn(); return;
@@ -4062,15 +4062,22 @@ function pintarAdmSwitch() { const el = $('#adm-switch'); if (el) el.outerHTML =
 const fechaCorta = iso => iso ? fmtFecha(String(iso).slice(0, 10)) : '';
 const tituloFicha = d => d.servicios ? `🧰 ${SERV}` : [d.cliente || 'Sin cliente', d.cot ? 'COT ' + d.cot : ''].filter(Boolean).join(' · ');
 const ADM_EST = { pendiente: ['Pendiente', 'st-SIS'], aprobado: ['Aprobada', 'st-LEGALIZADO'], devuelto: ['Devuelta', 'st-PENDIENTE'] };
+// v81: cada sección del panel es una pantalla aparte (se cambia desde el menú ☰): legalizaciones, solicitudes, en curso y reportes
 function vAprobaciones() {
-  const vi = ADM.vista || 'leg', nC = fbListo() && CURSO.on ? cursoTodos().filter(enCurso).length : 0;
-  const sc = soloConta(), nP = esAdmin() ? pendAprob() : ncPend();
-  const top = `<div class="seg adm-seg adm-vistas" role="group"><button aria-pressed="${vi === 'leg'}" data-act="adm-vista" data-v="leg">${sc ? 'Documentos' : 'Por aprobar'}${nP ? ` <b>${nP}</b>` : ''}</button><button aria-pressed="${vi === 'curso'}" data-act="adm-vista" data-v="curso">${sc ? 'Tiempo real' : 'En curso'}${nC ? ` <b>${nC}</b>` : ''}</button><button aria-pressed="${vi === 'rep'}" data-act="adm-vista" data-v="rep">Reportes</button></div>`;
-  if (vi === 'curso') return (CURSO.abierto ? '' : top) + vCurso();
-  if (vi === 'rep') return top + vReportes();
-  const tp = ADM.tipo || 'leg', sp = esAdmin() ? solPend() : 0, nl = esAdmin() ? admPend() : ncPend(), segT = `<div class="seg adm-seg adm-tipo" role="group"><button aria-pressed="${tp === 'leg'}" data-act="adm-tipo" data-t="leg">Legalizaciones${nl ? ` <b>${nl}</b>` : ''}</button><button aria-pressed="${tp === 'sol'}" data-act="adm-tipo" data-t="sol">Solicitudes${sp ? ` <b>${sp}</b>` : ''}</button></div>`;
-  if (tp === 'sol') return (SOL.admAbierta ? '' : top + segT) + vSolAprob();
-  return (ADM.abierta ? '' : top + segT) + vAprobacionesLeg();
+  const vi = ADM.vista || 'leg';
+  if (vi === 'curso') return vCurso();
+  if (vi === 'rep') return vReportes();
+  if ((ADM.tipo || 'leg') === 'sol') return vSolAprob();
+  return vAprobacionesLeg();
+}
+// Título y subtítulo de la barra de arriba según la sección del panel
+function panelTitulo() {
+  const vi = ADM.vista || 'leg', tp = ADM.tipo || 'leg';
+  if (vi === 'curso') return [esConta() ? '🟢 Gastos en tiempo real' : '🟢 Proyectos en curso', esConta() ? 'Todos los viajes y servicios' : 'Viajes sin enviar a revisión'];
+  if (vi === 'rep') return ['📈 Reportes', 'Gastos por cliente, persona, proyecto u OS'];
+  if (tp === 'sol') { const n = esAdmin() ? solPend() : 0; return ['📝 Solicitudes de viáticos', esAdmin() ? (n ? n + ' por aprobar' : 'Sin pendientes por aprobar') : 'Solicitudes de todos']; }
+  const n = esAdmin() ? admPend() : 0, nc = esConta() ? ncPend() : 0;
+  return ['✅ Legalizaciones', esAdmin() ? (n ? n + ' por aprobar' : 'Sin pendientes por aprobar') + (nc ? ` · ${nc} sin nota contable` : '') : nc ? nc + ' sin nota contable' : 'Todas tienen nota contable'];
 }
 function vAprobacionesLeg() {
   if (ADM.abierta) { const f = ADM.fichas.find(x => x.id === ADM.abierta); if (f) return vFichaDetalle(f); ADM.abierta = ''; }
@@ -4204,7 +4211,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '80 (28/11/2026)';
+const APP_VERSION = '81 (28/11/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -6536,7 +6543,7 @@ function tqAviso() {
   try { pintarLogin(); } catch {}
   try { const p = perfil(); if (p && !p.name && Android.refreshProfile) Android.refreshProfile(); } catch {}
   setTimeout(() => { const sp = $('#splash'); if (sp) { sp.classList.add('out'); setTimeout(() => sp.remove(), 400); } }, Math.max(0, 700 - (Date.now() - t0)));
-  $('#trip-btn').addEventListener('click', abrirViajes);
+  $('#trip-btn').addEventListener('click', () => { if (document.body.classList.contains('modo-admin')) abrirMenu(); else abrirViajes(); }); // en el panel, el título abre el menú con las secciones
   { const ti = $('#trip-ic'); if (ti) ti.innerHTML = ICON.viaje; }
   $('#fab').addEventListener('click', () => abrirGasto());
   $('#fab').innerHTML = ICON.plus + '<span>Registrar gasto</span>';
