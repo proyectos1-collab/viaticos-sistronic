@@ -599,6 +599,11 @@ function pintarMenu() {
       ${it('data-act="sol-ir"', '📝', 'Mis solicitudes', nSol ? `<b class="n">${nSol}</b>` : '', !modoAdmin && tab === 'solicitudes')}
       ${it('data-act="sol-nueva-menu"', '➕', 'Nueva solicitud')}
     </div>` : ''}
+    ${esAdmin() ? `<div class="dg"><div class="gt">Aprobaciones</div>
+      ${puede('apS') ? it('data-act="panel-ir" data-v="leg" data-t="sol" data-f="pendiente"', '📝', 'Aprobar solicitudes', nS ? `<b class="n">${nS}</b>` : '', enP && ADM.vista === 'leg' && ADM.tipo === 'sol') : ''}
+      ${puede('apL') ? it('data-act="panel-ir" data-v="leg" data-t="leg" data-f="pendiente"', '✅', 'Aprobar legalizaciones', nL ? `<b class="n">${nL}</b>` : '', enP && (ADM.vista || 'leg') === 'leg' && (ADM.tipo || 'leg') === 'leg') : ''}
+      ${grupoC ? '' : itCurso + itRep}
+    </div>` : ''}
     ${puede('usr') ? `<div class="dg"><div class="gt">Administrador</div>
       ${it('data-act="admin-usr"', '👥', 'Usuarios y perfiles', nAct ? `<span class="tg"><span class="sdot ok"><i></i>${nAct} en línea</span></span>` : '', tab === 'admin' && admVista === 'usuarios')}
     </div>` : ''}
@@ -612,11 +617,6 @@ function pintarMenu() {
       ${puede('tq') ? it('data-act="tq-ir"', '✈️', 'Tiquetes aéreos', tqPendientes().length ? `<b class="n">${tqPendientes().length}</b>` : '', !modoAdmin && tab === 'tiquetes') : ''}
       ${puede('xls') ? it('data-act="xlsx"', '📤', 'Exportar a Excel') : ''}
       ${puede('pdf') ? it('data-act="print-go"', '🖨️', 'Imprimir / guardar PDF') : ''}
-    </div>` : ''}
-    ${esAdmin() ? `<div class="dg"><div class="gt">Aprobaciones</div>
-      ${puede('apS') ? it('data-act="panel-ir" data-v="leg" data-t="sol" data-f="pendiente"', '📝', 'Aprobar solicitudes', nS ? `<b class="n">${nS}</b>` : '', enP && ADM.vista === 'leg' && ADM.tipo === 'sol') : ''}
-      ${puede('apL') ? it('data-act="panel-ir" data-v="leg" data-t="leg" data-f="pendiente"', '✅', 'Aprobar legalizaciones', nL ? `<b class="n">${nL}</b>` : '', enP && (ADM.vista || 'leg') === 'leg' && (ADM.tipo || 'leg') === 'leg') : ''}
-      ${grupoC ? '' : itCurso + itRep}
     </div>` : ''}
     ${grupoC ? `<div class="dg"><div class="gt">${esConta() ? 'Contabilidad' : 'Consultar'}</div>
       ${itCurso}
