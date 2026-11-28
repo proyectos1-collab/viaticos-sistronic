@@ -361,7 +361,7 @@ function vGastos(v) {
   const I = indicadores(v);
   const pct = Math.min(100, Math.max(0, I.ejecutado * 100));
   const nDup = gruposDuplicados().filter(gr => gr.some(x => x.v.id === v.id)).length;
-  let h = `<div id="vivo-chip" class="no-print">${vivoChipHTML(v)}</div>${vTotalGeneral()}${vAvisoBloqueo(v)}${viajeBloqueado(v) ? '' : vFaltanDatos(v)}${vRecordatorio()}${nDup ? `<div class="note dup" style="margin-bottom:12px">⛔ <b>${nDup === 1 ? 'Hay una factura registrada más de una vez' : `Hay ${nDup} facturas registradas más de una vez`}</b> en este viaje.<div class="row" style="margin-top:8px"><button class="btn dup-btn" data-act="dup-abrir">Revisar y eliminar repetidas</button></div></div>` : ''}<h2>Control de gastos</h2>
+  let h = `${vMigCard()}<div id="vivo-chip" class="no-print">${vivoChipHTML(v)}</div>${vTotalGeneral()}${vAvisoBloqueo(v)}${viajeBloqueado(v) ? '' : vFaltanDatos(v)}${vRecordatorio()}${nDup ? `<div class="note dup" style="margin-bottom:12px">⛔ <b>${nDup === 1 ? 'Hay una factura registrada más de una vez' : `Hay ${nDup} facturas registradas más de una vez`}</b> en este viaje.<div class="row" style="margin-top:8px"><button class="btn dup-btn" data-act="dup-abrir">Revisar y eliminar repetidas</button></div></div>` : ''}<h2>Control de gastos</h2>
   <div class="kpis">
     <div class="kpi hero ${I.saldo < 0 ? 'neg' : ''}"><div><div class="l">Saldo disponible</div><div class="v num">${fmtCOP(I.saldo)}</div></div>
       <div style="text-align:right"><div class="l">Anticipo</div><div class="num" style="font-weight:700">${fmtCOP(I.anticipo)}</div></div>
@@ -2522,11 +2522,11 @@ async function limpiarEjemplo() {
 }
 async function sincronizar(manual) {
   if (!syncActivo()) return;
-  if (!GW.valido()) {
+  if (!GW.valido() && !fsDatosListos()) {
     if (manual) { try { await GW.pedir(); } catch (e) { syncEstado = { estado: 'error', msg: e.message, fecha: Date.now() }; render(); return; } }
     else { const M = await metaSync(); syncEstado = { ...syncEstado, estado: M.pendiente ? 'auth' : 'espera' }; pintarSyncChip(); return; }
   }
-  if (!navigator.onLine) { syncEstado = { ...syncEstado, estado: 'offline' }; pintarSyncChip(); return; }
+  if (!navigator.onLine && !fsDatosListos()) { syncEstado = { ...syncEstado, estado: 'offline' }; pintarSyncChip(); return; }
   if (syncCorriendo) { syncOtraVez = true; return; }
   if (hojaAbierta()) { programarSync(8000); return; }
   syncCorriendo = true; syncEstado = { ...syncEstado, estado: 'sync' }; pintarSyncChip();
@@ -2543,9 +2543,12 @@ async function sincronizar(manual) {
     }
     if (await limpiarEjemplo()) render();
     let R = await sellar();
-    const files = await syncListar(), fDatos = files.find(f => f.name === SYNC_ARCHIVO);
-    let remoto = { recs: {}, del: {} };
-    if (fDatos) { try { remoto = JSON.parse(await syncDescargar(fDatos.id)); remoto.recs = remoto.recs || {}; remoto.del = remoto.del || {}; } catch (e) { if (e.status) throw e; throw new Error('Los datos en la nube están dañados'); } }
+    // Copias remotas: Drive (respaldo; necesita la sesión de Google) y la base central (si ya está lista)
+    const fsOk = fsDatosListos(), conDrive = GW.valido() && navigator.onLine;
+    const files = conDrive ? await syncListar() : [], fDatos = files.find(f => f.name === SYNC_ARCHIVO);
+    let rDrive = { recs: {}, del: {} };
+    if (fDatos) { try { rDrive = JSON.parse(await syncDescargar(fDatos.id)); rDrive.recs = rDrive.recs || {}; rDrive.del = rDrive.del || {}; } catch (e) { if (e.status) throw e; throw new Error('Los datos en la nube están dañados'); } }
+    const remoto = fsOk ? fusionRemotos(rDrive, fsRemoto()) : rDrive;
     const hayRemoto = Object.keys(remoto.recs).some(k => k.startsWith('v:'));
     // Primera sincronización con viajes en la nube: el viaje de ejemplo o en blanco de este dispositivo no se sube
     if (M.primera && hayRemoto) {
@@ -2603,7 +2606,8 @@ async function sincronizar(manual) {
       aplicarRegistros(F); for (const [k, d] of Object.entries(registros())) { H0[k] = hashStr(JSON.stringify(d)); FH0[k] = camposHash(d); } await DB.set('state', S);
       if (await limpiarEjemplo()) { syncOtraVez = true; }
     }
-    // Fotos de las facturas
+    // Fotos de las facturas (siguen en Drive)
+    if (conDrive) {
     const fotosR = {}; for (const f of files) { const m = /^foto-(.+)\.txt$/.exec(f.name); if (m) fotosR[m[1]] = { id: f.id, v: Number(f.appProperties && f.appProperties.v) || 0 }; }
     const vivos = new Set();
     for (const v of S.viajes) for (const g of v.gastos) {
@@ -2616,7 +2620,10 @@ async function sincronizar(manual) {
       else if (M.fv[g.id] !== fv && r && r.v === fv) { await DB.set('foto:' + g.id, await syncDescargar(r.id)); M.fv[g.id] = fv; }
     }
     for (const [gid, r] of Object.entries(fotosR)) if (!vivos.has(gid) && F.del['g:' + gid]) { try { await GW.api('DELETE', `https://www.googleapis.com/drive/v3/files/${r.id}`); } catch {} }
-    if (subir || !fDatos) await syncEscribir(fDatos && fDatos.id, SYNC_ARCHIVO, JSON.stringify({ app: 'viaticos', version: 1, fecha: new Date().toISOString(), recs: F.recs, del: F.del }), 'application/json', {});
+    }
+    // Respaldo en Drive: se reescribe si quedó distinto de lo fusionado
+    if (conDrive && (subir || !fDatos || canon({ r: F.recs, d: F.del }) !== canon({ r: rDrive.recs, d: rDrive.del }))) await syncEscribir(fDatos && fDatos.id, SYNC_ARCHIVO, JSON.stringify({ app: 'viaticos', version: 1, fecha: new Date().toISOString(), recs: F.recs, del: F.del }), 'application/json', {});
+    if (fsOk) fsEscribir(F);
     // El estado local queda igual a lo fusionado
     M.recs = {};
     for (const [k, x] of Object.entries(F.recs)) {
@@ -2624,11 +2631,12 @@ async function sincronizar(manual) {
       for (const c of new Set([...Object.keys(fh), ...Object.keys(x.f || {})])) f[c] = [fh[c] || '∅', x.f && x.f[c] != null ? x.f[c] : x.mod];
       M.recs[k] = { h: H0[k] || hashStr(JSON.stringify(x.d)), mod: x.mod, f };
     }
-    M.del = F.del; M.primera = false; M.cuenta = email; M.ultima = Date.now(); M.pendiente = false;
+    M.del = F.del; M.primera = false; M.cuenta = email; M.ultima = Date.now(); M.pendiente = !conDrive;
     await DB.set('sync', M);
     await sellar(); if (sellar.cambio) syncOtraVez = true;
     syncEstado = { estado: 'ok', msg: '', fecha: Date.now() };
-    if (bajar) { toast('Datos actualizados desde su cuenta de Google'); render(); } else pintarSyncChip();
+    if (bajar) { toast(fsOk ? 'Datos actualizados' : 'Datos actualizados desde su cuenta de Google'); render(); } else pintarSyncChip();
+    if (fsOk && !migDe()) setTimeout(verificarMigracion, 2500);
     if (!iaLista() || !IA.propia) setTimeout(() => ofrecerClaveIA(), 1500);
   } catch (e) {
     if (e.espera) syncEstado = { ...syncEstado, estado: 'ok' };
@@ -2649,8 +2657,12 @@ function syncChipHTML() {
 }
 function pintarSyncChip() { const el = $('#sync-chip'); if (el) el.innerHTML = syncChipHTML(); const c = $('#sync-cfg'); if (c) c.innerHTML = vSyncCfg(); }
 function vSyncCfg() {
-  const e = syncEstado, M = SM || {};
-  return `<b>Datos en su cuenta de Google</b><div class="hint" style="margin:4px 0 8px">Sus viajes, gastos y fotos se guardan en una carpeta privada de la app dentro de <b>su</b> Google Drive (no se ve en Mi unidad). Entre con el mismo Gmail en otro celular o computador y verá lo mismo.</div>
+  const e = syncEstado, M = SM || {}, mg = migDe();
+  if (fsDatosListos() || (mg && mg.ok && fbListo())) return `<b>Datos en la base central de Sistronic</b><div class="hint" style="margin:4px 0 8px">Sus viajes, gastos, anticipos y cortes se guardan en la base central de la empresa. Los ve al instante en cualquier celular o computador donde entre con su cuenta. Las fotos de las facturas siguen en su Google Drive.</div>
+    <div>${SYNC_TXT[e.estado] || '☁ Sin sincronizar todavía'}${M.ultima ? ` · última vez ${fmtFH(new Date(M.ultima).toISOString())}` : ''}</div>${e.msg && e.estado !== 'ok' ? `<div class="hint">${esc(e.msg)}</div>` : ''}
+    ${mg && mg.ok ? `<div class="note" style="margin:8px 0 0">🛟 Copia de respaldo en su Drive hasta el ${respaldoHasta(mg)}.</div>` : '<div class="hint" style="margin:8px 0 0"><span class="spin"></span> Revisando que sus datos hayan quedado completos…</div>'}
+    <div class="row" style="margin-top:8px"><button class="btn" data-act="sync-ahora" ${e.estado === 'sync' ? 'disabled' : ''}>Sincronizar ahora</button></div>`;
+  return `${mg && !mg.ok ? '<div class="note" style="margin:0 0 8px">⚠ Al pasar sus datos a la base central los totales no cuadraron, así que siguen guardándose solo como antes. El administrador ya fue avisado. No se perdió nada.</div>' : ''}<b>Datos en su cuenta de Google</b><div class="hint" style="margin:4px 0 8px">Sus viajes, gastos y fotos se guardan en una carpeta privada de la app dentro de <b>su</b> Google Drive (no se ve en Mi unidad). Entre con el mismo Gmail en otro celular o computador y verá lo mismo.</div>
     <div>${SYNC_TXT[e.estado] || '☁ Sin sincronizar todavía'}${M.ultima ? ` · última vez ${fmtFH(new Date(M.ultima).toISOString())}` : ''}</div>${e.msg && e.estado !== 'ok' ? `<div class="hint">${esc(e.msg)}</div>` : ''}
     <div class="row" style="margin-top:8px"><button class="btn" data-act="sync-ahora" ${e.estado === 'sync' ? 'disabled' : ''}>Sincronizar ahora</button></div>${vFBLinea()}`;
 }
@@ -3206,7 +3218,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '68 (28/11/2026)';
+const APP_VERSION = '69 (28/11/2026)';
 function abrirConfig() {
   if (cfgAbierta) { tab = 'config'; render(); window.scrollTo(0, 0); return; }
   $('#sheet').innerHTML = `<div class="sheet-back" data-close="1"><form class="sheet anim" id="cfg-form" autocomplete="off">
@@ -3570,12 +3582,13 @@ async function fbConectar() {
 }
 // Si faltaban los permisos o se cayó la conexión, vuelve a intentar (p. ej. cuando el administrador ya pegó las reglas)
 function fbReintentar() { if (FBX.estado === 'permisos' && FBX.M && FBX.auth && FBX.auth.currentUser) { FBX.estado = 'ok'; fbEscuchar(); fbPublicarUsuario(true); } else if (!fbListo()) fbConectar(); }
-function fbParar() { for (const f of FBX.subs) { try { f(); } catch {} } FBX.subs = []; FBX.usr = null; FBX.remotoAct = undefined; FBX.usrH = ''; FBX.accesoH = ''; }
+function fbParar() { for (const f of FBX.subs) { try { f(); } catch {} } FBX.subs = []; FBX.usr = null; FBX.remotoAct = undefined; FBX.recs = {}; FBX.recsListo = false; FBX.usrH = ''; FBX.accesoH = ''; }
 function fbSalir() { fbParar(); FBX.estado = ''; FBX.email = ''; try { if (FBX.auth) FBX.M.signOut(FBX.auth); } catch {} }
 function fbEscuchar() {
   fbParar(); const M = FBX.M, db = FBX.db;
   FBX.subs.push(M.onSnapshot(M.doc(db, 'config', 'empresa'), d => { FBX.remotoAct = d.exists() ? String(d.data().actualizado || '') : ''; if (d.exists()) fbAplicarCentral(d.data()); if (esAdminPrincipal()) fbSubirConfig(); }, fbFallo));
   if (esAdminPrincipal()) FBX.subs.push(M.onSnapshot(M.collection(db, 'usuarios'), sn => fbUsuarios(sn).catch(console.error), fbFallo));
+  fbEscucharDatos();
 }
 const centralAct = () => { try { return localStorage.getItem('central:act') || ''; } catch { return ''; } };
 // Configuración central que llega de Firebase: se aplica solo si es más nueva que la que ya tiene este celular
@@ -3613,7 +3626,7 @@ async function fbPublicarUsuario(forzar) {
   try {
     const d = datosResumen();
     d.ia = iaLista() ? { h: (await sha256Hex('viaticos-ia|' + IA.key.trim())).slice(0, 16), propia: !!IA.propia } : null;
-    const datos = { ...d, email, rol: rolDe(email), firma: S.firma && S.firma.length < 300000 ? S.firma : '' }, h = JSON.stringify(datos);
+    const mg = migDe(email), datos = { ...d, email, rol: rolDe(email), firma: S.firma && S.firma.length < 300000 ? S.firma : '', mig: mg ? { ok: !!mg.ok, fecha: mg.fecha || '', viajes: mg.viajes || 0, gastos: mg.gastos || 0, anticipos: mg.anticipos || 0, cortes: mg.cortes || 0, dif: mg.dif || [] } : null }, h = JSON.stringify(datos);
     if (!forzar && h === FBX.usrH) return;
     await FBX.M.setDoc(FBX.M.doc(FBX.db, 'usuarios', email), { ...datos, ultima: new Date().toISOString(), t: FBX.M.serverTimestamp() });
     FBX.usrH = h;
@@ -3622,7 +3635,7 @@ async function fbPublicarUsuario(forzar) {
 // Administrador: lista de usuarios en vivo
 async function fbUsuarios(sn) {
   const l = [];
-  for (const d of sn.docs) { const x = d.data(); l.push({ email: d.id, nombre: x.nombre || d.id.split('@')[0], ultima: x.ultima || '', version: x.version || '', leg: x.leg || {}, viajes: Array.isArray(x.viajes) ? x.viajes : [], ia: 'ia' in x ? x.ia : undefined, fb: true, sha: await shaCorreo(d.id) }); }
+  for (const d of sn.docs) { const x = d.data(); l.push({ email: d.id, nombre: x.nombre || d.id.split('@')[0], ultima: x.ultima || '', version: x.version || '', leg: x.leg || {}, viajes: Array.isArray(x.viajes) ? x.viajes : [], ia: 'ia' in x ? x.ia : undefined, fb: true, mig: x.mig || null, sha: await shaCorreo(d.id) }); }
   FBX.usr = l; USR.fecha = Date.now(); usrCombinar(); fbSubirAcceso();
   if (tab === 'admin') render();
 }
@@ -3631,6 +3644,123 @@ function usrCombinar() {
   const m = new Map((USR.drive || []).map(u => [u.email, { ...u, fb: false }]));
   for (const u of FBX.usr || []) m.set(u.email, u);
   USR.lista = [...m.values()].sort((a, b) => String(b.ultima).localeCompare(String(a.ultima)));
+}
+
+/* ----- Fase 2 (v69): viajes, gastos, proveedores y configuración personal en Firebase -----
+   Cada registro de la sincronización (v:viaje, g:gasto, p:proveedor, cfg) es un documento en datos/{correo}/recs.
+   Se guarda como texto JSON con sus fechas por campo, igual que en Drive, y se fusiona con la misma regla
+   (en cada campo gana el cambio más reciente). La clave de IA (ia) no va a Firebase.
+   Drive sigue recibiendo la copia completa como respaldo. */
+FBX.recs = {}; FBX.recsListo = false;
+const fbId = k => encodeURIComponent(k).replace(/\./g, '%2E');
+const fbOffKey = () => 'fb:datosOff:' + correoActual();
+const fbDatosOff = () => { try { return localStorage.getItem(fbOffKey()) === '1'; } catch { return false; } };
+const fsDatosListos = () => fbListo() && FBX.recsListo && FBX.email === correoActual() && !fbDatosOff();
+const canon = x => x === null || typeof x !== 'object' ? JSON.stringify(x) : Array.isArray(x) ? '[' + x.map(canon).join(',') + ']' : '{' + Object.keys(x).filter(k => x[k] !== undefined).sort().map(k => JSON.stringify(k) + ':' + canon(x[k])).join(',') + '}';
+function fbEscucharDatos() {
+  const M = FBX.M, email = FBX.email; FBX.recs = {}; FBX.recsListo = false;
+  if (fbDatosOff()) return;
+  let srv = false; try { srv = localStorage.getItem('fb:srv:' + email) === '1'; } catch {}
+  FBX.subs.push(M.onSnapshot(M.collection(FBX.db, 'datos', email, 'recs'), { includeMetadataChanges: true }, sn => {
+    let ext = false;
+    for (const ch of sn.docChanges()) {
+      const k = decodeURIComponent(ch.doc.id);
+      if (ch.type === 'removed') { delete FBX.recs[k]; continue; }
+      let r = null; try { r = JSON.parse(ch.doc.data().j); } catch {}
+      if (!r) continue;
+      if (!ch.doc.metadata.hasPendingWrites && (!FBX.recs[k] || canon(FBX.recs[k]) !== canon(r))) ext = true; // cambio hecho en otro celular
+      FBX.recs[k] = r;
+    }
+    // La primera vez se espera la respuesta del servidor (no la copia guardada en el celular), para no subir datos viejos encima
+    if (!sn.metadata.fromCache && !srv) { srv = true; try { localStorage.setItem('fb:srv:' + email, '1'); } catch {} }
+    if (!srv) return;
+    const primera = !FBX.recsListo; FBX.recsListo = true;
+    if (primera || ext) programarSync(primera ? 1200 : 700);
+  }, e => { FBX.recsListo = false; fbFallo(e); }));
+}
+function fsRemoto() {
+  const o = { recs: {}, del: {} };
+  for (const [k, r] of Object.entries(FBX.recs)) { if (!r || typeof r.mod !== 'number') continue; if (r.x) o.del[k] = r.mod; else o.recs[k] = JSON.parse(JSON.stringify({ mod: r.mod, d: r.d, f: r.f || {} })); }
+  return o;
+}
+// Une dos copias remotas (Drive y Firebase) con la misma regla de la sincronización
+function fusionRemotos(a, b) {
+  const out = { recs: {}, del: {} };
+  const ks = new Set([...Object.keys(a.recs), ...Object.keys(a.del), ...Object.keys(b.recs), ...Object.keys(b.del)]);
+  for (const k of ks) {
+    const A = a.recs[k] ? a.recs[k] : a.del[k] ? { mod: a.del[k], x: 1 } : null;
+    const B = b.recs[k] ? b.recs[k] : b.del[k] ? { mod: b.del[k], x: 1 } : null;
+    let w;
+    if (A && B && !A.x && !B.x && A.d && B.d && typeof A.d === 'object' && typeof B.d === 'object') {
+      const d = {}, f = {}, tf = (R, c) => (R.f && R.f[c] != null ? R.f[c] : R.mod);
+      for (const c of new Set([...Object.keys(A.d), ...Object.keys(A.f || {}), ...Object.keys(B.d), ...Object.keys(B.f || {})])) {
+        const aH = c in A.d || !!(A.f && c in A.f), bH = c in B.d || !!(B.f && c in B.f);
+        const am = aH ? tf(A, c) : -1, bm = bH ? tf(B, c) : -1;
+        let useB = bm > am;
+        const cuida = (k === 'cfg' && c === 'firma') ? 'firmaQuitada' : (k === 'ia' && c === 'key') ? 'borrada' : '';
+        if (cuida && aH && bH) { const av = A.d[c], bv = B.d[c]; if (av && !bv) useB = (Number(B.d[cuida]) || 0) > am; else if (!av && bv) useB = !((Number(A.d[cuida]) || 0) > bm); }
+        const val = useB ? B.d[c] : A.d[c]; if (val !== undefined) d[c] = val; f[c] = useB ? bm : am;
+      }
+      w = { mod: Math.max(A.mod, B.mod), d, f };
+    } else w = !B ? A : !A ? B : B.mod > A.mod ? B : A;
+    if (!w) continue;
+    if (w.x) out.del[k] = w.mod; else out.recs[k] = w;
+  }
+  return out;
+}
+// Escribe en Firebase solo los registros que cambiaron. No espera al servidor: sin internet quedan en cola.
+function fsEscribir(F) {
+  if (!fsDatosListos()) return 0;
+  const M = FBX.M, col = M.collection(FBX.db, 'datos', FBX.email, 'recs'), ops = [];
+  for (const [k, x] of Object.entries(F.recs)) { if (k === 'ia') continue; const r = FBX.recs[k], v = { mod: x.mod, d: x.d, f: x.f || {} }; if (!r || r.x || canon(r) !== canon(v)) ops.push([k, v]); }
+  for (const [k, mod] of Object.entries(F.del)) { if (k === 'ia') continue; const r = FBX.recs[k]; if (r && !(r.x && r.mod === mod)) ops.push([k, { mod, x: 1 }]); }
+  for (let i = 0; i < ops.length; i += 400) {
+    const b = M.writeBatch(FBX.db);
+    for (const [k, v] of ops.slice(i, i + 400)) { b.set(M.doc(col, fbId(k)), { k, t: k.split(':')[0], mod: v.mod, viaje: (v.d && v.d._viaje) || (k.startsWith('v:') ? k.slice(2) : ''), j: JSON.stringify(v) }); FBX.recs[k] = v; }
+    b.commit().catch(fbFallo);
+  }
+  return ops.length;
+}
+// Viajes armados desde registros (igual que aplicarRegistros, sin tocar los datos de la app)
+function viajesDeRecs(recs) {
+  const vs = {}, gs = [];
+  for (const [k, x] of Object.entries(recs)) { if (k.startsWith('v:')) vs[k.slice(2)] = { ...JSON.parse(JSON.stringify(x.d)), gastos: [] }; else if (k.startsWith('g:')) gs.push(x.d); }
+  for (const d of gs) { const v = vs[d._viaje]; if (v) { const g = { ...d }; delete g._viaje; delete g._orden; v.gastos.push(g); } }
+  return Object.values(vs);
+}
+const totalesMig = v => ({ n: v.gastos.length, g: Math.round(sum(v.gastos, g => Number(g.valor) || 0)), e: Math.round(empleadoTotal(v.gastos)), ant: Math.round(anticipoReal(v)), c: cortesDe(v).length });
+const migDe = e => { try { return JSON.parse(localStorage.getItem('fb:mig:' + (e || correoActual())) || 'null'); } catch { return null; } };
+let migCorriendo = false, migIntentos = 0;
+// Revisa que lo que quedó en el servidor sea igual a lo del celular: totales, gastos, anticipos y cortes de cada viaje
+async function verificarMigracion() {
+  const email = correoActual();
+  if (!fsDatosListos() || migCorriendo || migDe(email) || syncCorriendo) return;
+  migCorriendo = true;
+  try {
+    const M = FBX.M; await M.waitForPendingWrites(FBX.db);
+    const sn = await M.getDocsFromServer(M.collection(FBX.db, 'datos', email, 'recs')), recs = {};
+    sn.forEach(d => { try { const x = d.data(), r = JSON.parse(x.j); if (!r.x) recs[x.k] = r; } catch {} });
+    const srv = viajesDeRecs(recs), loc = S.viajes.filter(v => !viajeDeRelleno(v)), dif = [];
+    for (const v of loc) { const r = srv.find(x => x.id === v.id), a = totalesMig(v), b = r ? totalesMig(r) : null; if (!b || canon(a) !== canon(b)) dif.push(nomViaje(v)); }
+    if (dif.length && ++migIntentos < 3) { programarSync(500); setTimeout(verificarMigracion, 20000); return; }
+    let previo = null; try { const u = await M.getDocFromServer(M.doc(FBX.db, 'usuarios', email)); previo = u.exists() ? u.data().mig : null; } catch {}
+    const n = { viajes: loc.length, gastos: sum(loc, v => v.gastos.length), anticipos: sum(loc, v => anticiposDe(v).length), cortes: sum(loc, v => cortesDe(v).length) };
+    const mig = dif.length ? { ok: false, fecha: new Date().toISOString(), dif: dif.slice(0, 10), ...n }
+      : previo && previo.ok ? previo : { ok: true, fecha: new Date().toISOString(), ...n, nuevo: n.gastos > 0, detalle: loc.slice(0, 8).map(v => ({ t: nomViaje(v), g: Math.round(empleadoTotal(v.gastos)) })) };
+    if (!mig.ok) { try { localStorage.setItem(fbOffKey(), '1'); } catch {} fbEscuchar(); }
+    try { localStorage.setItem('fb:mig:' + email, JSON.stringify(mig)); } catch {}
+    fbPublicarUsuario(true); render();
+  } catch (e) { console.warn('migración', e); }
+  finally { migCorriendo = false; }
+}
+const respaldoHasta = m => { const d = new Date(m && m.fecha || Date.now()); d.setDate(d.getDate() + 30); return fmtFH(d.toISOString()).slice(0, 10); };
+function vMigCard() {
+  const m = migDe(); if (!m || !m.ok || !m.nuevo || m.visto) return '';
+  return `<div class="card mig-card" style="margin:0 0 12px"><b>☁️ Sus datos pasaron a la base central</b>
+    <div class="hint" style="margin:6px 0">Se copiaron <b>${m.viajes} viaje${m.viajes === 1 ? '' : 's'}, ${m.gastos} gasto${m.gastos === 1 ? '' : 's'}, ${m.anticipos} anticipo${m.anticipos === 1 ? '' : 's'} y ${m.cortes} corte${m.cortes === 1 ? '' : 's'}</b>. Revisé los totales de cada viaje contra lo que había antes:</div>
+    <div style="font-size:14px;line-height:1.7">${(m.detalle || []).map(x => `✔ ${esc(x.t)} · ${fmtCOP(x.g)}`).join('<br>')}</div>
+    <div class="note ok" style="margin:8px 0 0">Todo cuadra. Desde ahora sus cambios se ven al instante en sus otros celulares. Hasta el ${respaldoHasta(m)} se sigue guardando también una copia en su Drive.</div>
+    <div class="row" style="margin-top:8px"><button class="btn primary" data-act="mig-visto">Entendido</button></div></div>`;
 }
 function vFBLinea() {
   if (!enAndroidGoogle()) return '';
@@ -3792,13 +3922,15 @@ function iaUsrTxt(u, comp) {
 }
 function vAdmUsuarios() {
   const ocup = admEstado && admEstado.estado === 'guardando', comp = clavesCompartidas(), nComp = Object.keys(comp).length;
-  let h = `<h2>Usuarios (${USR.lista.length})</h2>${FBX.usr ? '<div class="note ok" style="margin:0 0 10px">🟢 <b>En vivo desde la base central.</b> Lo que cada persona guarda aparece aquí en segundos.</div>' : ''}${barraUsr()}${vAdmEstado()}${nComp ? `<div class="note ia-comp-aviso">⚠️ <b>${nComp} personas comparten clave de IA.</b> Cada una debería crear la suya (es gratis): así nadie gasta el cupo de otro. Están marcadas abajo.</div>` : ''}`;
+  const nMig = USR.lista.filter(u => u.mig && u.mig.ok).length, nDif = USR.lista.filter(u => u.mig && !u.mig.ok).length, nFalta = USR.lista.length - nMig - nDif;
+  let h = `<h2>Usuarios (${USR.lista.length})</h2>${FBX.usr ? '<div class="note ok" style="margin:0 0 10px">🟢 <b>En vivo desde la base central.</b> Lo que cada persona guarda aparece aquí en segundos.</div>' : ''}${FBX.usr ? `<div class="note ${nDif ? 'ia-comp-aviso' : ''}" style="margin:0 0 10px">📦 <b>Migración: ${nMig} de ${USR.lista.length} persona${USR.lista.length === 1 ? '' : 's'}.</b> ${nFalta ? `${nFalta} aún no abre${nFalta === 1 ? '' : 'n'} la versión nueva. ` : ''}${nDif ? `<b>${nDif} con diferencia en totales</b> (marcada${nDif === 1 ? '' : 's'} abajo; siguen con Drive).` : 'Ninguna diferencia en totales.'}</div>` : ''}${barraUsr()}${vAdmEstado()}${nComp ? `<div class="note ia-comp-aviso">⚠️ <b>${nComp} personas comparten clave de IA.</b> Cada una debería crear la suya (es gratis): así nadie gasta el cupo de otro. Están marcadas abajo.</div>` : ''}`;
   if (!USR.lista.length && !USR.cargando) return h + `<div class="empty">Todavía no hay datos.<br><small>Cada persona aparece aquí cuando abre la versión 59 (o una más nueva) con internet.</small></div>`;
   h += `<div class="list">${USR.lista.map(u => { const b = usrBloqueado(u), L = u.leg || {}, yo = u.email === ADMIN_CORREO; return `<div class="item usr ${b ? 'usr-bloq' : ''}">
     <span class="t">${b ? '🚫 ' : ''}${esc(u.nombre)}</span><span class="a"><small>${esc(haceCuanto(u.ultima))}</small></span>
     <span class="s" style="grid-column:1/-1">${esc(u.email)}</span>
     <span class="s" style="grid-column:1/-1">Última vez: ${fmtFH(u.ultima)}${u.version ? ' · app v' + esc(String(u.version).split(' ')[0]) : ''}</span>
     <span class="s" style="grid-column:1/-1">${u.fb ? '☁️ En la base central' : '⏳ Aún no abre la versión 68'} · Rol: <b>${rolDe(u.email)}</b></span>
+    ${u.fb ? `<span class="s ${u.mig && !u.mig.ok ? 'ia-comp' : ''}" style="grid-column:1/-1">${!u.mig ? '⏳ Sus datos migran al abrir la versión 69' : u.mig.ok ? (u.mig.viajes ? `✔ Datos migrados: ${u.mig.viajes} viaje${u.mig.viajes === 1 ? '' : 's'}, ${u.mig.gastos} gasto${u.mig.gastos === 1 ? '' : 's'} · totales cuadran` : '✔ Datos en la base central (sin viajes todavía)') : `⚠ Totales no cuadraron (${esc((u.mig.dif || []).join(', '))}). Sigue con la copia de Drive; no se perdió nada.`}</span>` : ''}
     ${iaUsrTxt(u, comp)}
     <span class="s" style="grid-column:1/-1">Legalizaciones: <b>${L.enviadas || 0}</b> enviadas · ${L.aprobadas || 0} aprobadas · ${L.devueltas || 0} devueltas · ${L.pendientes || 0} por aprobar</span>
     ${yo ? '<span class="s" style="grid-column:1/-1">👑 Administrador</span>' : `<span style="grid-column:1/-1;margin-top:6px"><button class="btn ${b ? '' : admBloq === u.email ? 'danger' : ''}" data-act="${b ? 'usr-desbloquear' : 'usr-bloquear'}" data-e="${esc(u.email)}" ${ocup ? 'disabled' : ''}>${b ? 'Desbloquear' : admBloq === u.email ? '¿Bloquear? Toque otra vez' : 'Bloquear'}</button></span>`}
@@ -4246,6 +4378,7 @@ document.addEventListener('click', async e => {
     case 'login': loginEstado = { cargando: true, msg: '', config: false }; pintarLogin(); Android.login(); break;
     case 'login-saltar': { const el = $('#login'); if (el) el.remove(); toast('Configure el acceso a Google para activar el inicio de sesión'); break; }
     case 'logout': Android.logout(); break;
+    case 'mig-visto': { const m = migDe(); if (m) { m.visto = true; try { localStorage.setItem('fb:mig:' + correoActual(), JSON.stringify(m)); } catch {} } render(); break; }
     case 'sync-ahora': sincronizar(true); break;
     case 'drive-elegir': abrirCarpetas(); break;
     case 'mail-enviar': enviarAviso(); break;
