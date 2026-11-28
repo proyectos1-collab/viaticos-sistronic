@@ -428,11 +428,22 @@ function vInicio(v) {
   const qaTab = (tb, ic, l) => `<button class="qa-b" data-tab="${tb}"><i>${ic}</i><span>${l}</span></button>`;
   return `${vMigCard()}<div class="hola">${p ? `Hola, ${esc(p.corto)} 👋` : 'Hola 👋'}<span id="sync-dot">${syncDotHTML()}</span></div>
   ${bloq ? vAvisoBloqueo(v) : ''}${vTqBanner()}
-  <div class="carrusel" id="carrusel">${tarjetas.join('')}</div>
-  <div class="puntos" id="puntos">${tarjetas.map((_, i) => `<i class="${i ? '' : 'on'}"></i>`).join('')}</div>
+  ${vSaldos(v, I, ant, con)}
   <div class="qa">${bloq ? qa('new-trip', ICON.plus, 'Nuevo viaje', 'rojo') : qa('nuevo-gasto', ICON.plus, 'Registrar gasto', 'rojo') + qa('escanear', ICON.cam, 'Escanear factura')}${qaTab('resumen', ICON.resumen, 'Resumen')}${bloq ? qaTab('legal', ICON.legal, 'Ver legalización') : qa('ir-enviar', ICON.send, 'Enviar a revisión')}</div>
   <div class="sec-h"><h2>Últimos gastos</h2>${v.gastos.length ? `<button class="link" data-tab="gastos">Ver todos (${v.gastos.length}) →</button>` : ''}</div>
   ${ult.length ? `<div class="list">${ult.map(g => { const e = estado(g); return `<button class="item" data-edit="${g.id}"><span class="t">${esc(g.sub || g.concepto)}${g.proveedor ? ' · ' + esc(g.proveedor) : ''}</span><span class="a num">${fmtCOP(g.valor)}</span><span class="s">${fmtDia(g.fecha)}${g.factura ? ' · Fact. ' + esc(g.factura) : ' · sin factura'}${g.foto ? ' · 📷' : ''}</span><span class="chip ${chipClass(e)}">${e === 'PAGADO POR SISTRONIC' ? 'SISTRONIC' : e}</span></button>`; }).join('')}</div>` : `<div class="empty">Todavía no hay gastos en este viaje.<br>Toque <b>Registrar</b> para agregar el primero.</div>`}`;
+}
+// v84: todos los saldos en un solo panel (sin deslizar): saldo, barra de uso del anticipo y los demás valores
+function vSaldos(v, I, ant, con) {
+  const base = Math.max(1, I.anticipo, I.gastado), p = x => Math.max(0, Math.min(100, x * 100 / base)), conSop = Math.max(0, I.gastado - I.pendiente);
+  const it = (c, l, val, cls = '') => `<div class="${cls}"><span style="--c:${c}">${l}</span><b class="num">${fmtCOP(val)}</b></div>`;
+  return `<div class="card saldos ${I.saldo < 0 ? 'neg' : ''}">
+    <div class="sal-tot"><span>Saldo disponible</span><b class="num">${fmtCOP(I.saldo)}</b></div>
+    <div class="sal-barra" title="${fmtPct(I.ejecutado)} del anticipo usado"><i style="width:${p(conSop)}%;background:var(--sal-g)"></i><i style="width:${p(I.pendiente)}%;background:var(--sal-p)"></i></div>
+    <div class="sal-sub">${fmtPct(I.ejecutado)} del anticipo usado${I.usado ? ` · ↪ ${fmtCOP(I.usado)} en otros proyectos` : ''}</div>
+    <div class="sal-ley">${it('#9ca3af', 'Anticipo', I.anticipo)}${it('var(--sal-g)', 'Gastado (empleado)', I.gastado)}${it('var(--sal-p)', 'Sin soporte', I.pendiente, I.pendiente ? 'warn' : '')}${it('var(--sal-s)', 'Pagado por Sistronic', I.sistronic)}</div>
+    <div class="sal-pie"><span>Total del viaje <b class="num">${fmtCOP(I.total)}</b></span><span>Todos sus viajes (${S.viajes.length}) <b class="num ${ant - con < 0 ? 'neg' : ''}">${fmtCOP(ant - con)}</b></span></div>
+  </div>`;
 }
 function activarCarrusel() {
   const c = $('#carrusel'), d = $('#puntos'); if (!c || !d) return;
@@ -3572,7 +3583,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '83 (28/11/2026)';
+const APP_VERSION = '84 (28/11/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
