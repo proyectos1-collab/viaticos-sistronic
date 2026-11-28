@@ -3989,7 +3989,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '76 (28/11/2026)';
+const APP_VERSION = '77 (28/11/2026)';
 function abrirConfig() {
   if (cfgAbierta) { tab = 'config'; render(); window.scrollTo(0, 0); return; }
   $('#sheet').innerHTML = `<div class="sheet-back" data-close="1"><form class="sheet anim" id="cfg-form" autocomplete="off">
@@ -5508,7 +5508,7 @@ function tqProbable(asunto, de) {
   const a = String(asunto || ''), t = a + ' ' + String(de || '');
   return /^\s*\d{6,12}\s*;[^;]*;[^;]*;\s*0?[1-4]\s*;/.test(a) && TQ_AEREO.test(t);
 } // lo revisado antes de leer ZIP se vuelve a revisar
-let TQ = { corriendo: false, msg: '', error: '', diag: null, encontrados: 0, yaVistos: 0, sinIA: 0, faltan: 0 }, tqVerTodos = false;
+let TQ = { corriendo: false, msg: '', error: '', diag: null, encontrados: 0, yaVistos: 0, sinIA: 0, faltan: 0, revividos: 0 }, tqVerTodos = false;
 function tqOn() { try { return localStorage.getItem('tq:on:' + (GW.ls('email') || '').toLowerCase()) === '1'; } catch { return false; } }
 const tqPermiso = () => /gmail\.readonly/.test(GW.ls('scope') || '');
 const tqUlt = () => { try { return Number(localStorage.getItem('tq:ult:' + correoActual()) || 0); } catch { return 0; } };
@@ -5666,6 +5666,7 @@ async function tqBuscar(manual) {
     const vistos = new Set([...Object.entries(S.tqVistos || {}).filter(([, t]) => t > TQ_DESDE).map(([k]) => k), ...tqTodos().map(x => x.msg)]);
     const errs = (() => { try { return JSON.parse(localStorage.getItem('tq:err2') || '{}') || {}; } catch { return {}; } })();
     const nuevosL = l.filter(m => !vistos.has(m.id) && (errs[m.id] || 0) < 3);
+    TQ.revividos = tqRevivir(); if (TQ.revividos) revisados++;
     TQ.diag = []; TQ.encontrados = l.length; TQ.yaVistos = l.length - l.filter(m => !vistos.has(m.id)).length; TQ.sinIA = 0;
     // Primero se mira solo el asunto y el remitente (sin gastar Gemini): la publicidad y los recordatorios se descartan aquí
     const cand = [];
@@ -5695,8 +5696,9 @@ async function tqBuscar(manual) {
     else TQ.error = e.message || 'No se pudo revisar el correo';
   } finally { TQ.corriendo = false; TQ.msg = ''; }
   if (revisados) await guardar();
+  if (TQ.revividos && !nuevos) toast(`${TQ.revividos === 1 ? '1 tiquete volvió' : TQ.revividos + ' tiquetes volvieron'} a Por asignar (su gasto se había borrado del viaje)`, 5000);
   if (nuevos) toast(`✈️ ${nuevos === 1 ? 'Llegó 1 tiquete aéreo' : `Llegaron ${nuevos} tiquetes aéreos`}: solo falta asignarlo${nuevos === 1 ? '' : 's'} al viaje`, 5000);
-  else if (manual && !TQ.error) toast(TQ.faltan ? `Faltan ${TQ.faltan} correos por leer: toque Buscar tiquetes otra vez` : 'No hay tiquetes nuevos en su correo', 5000);
+  else if (manual && !TQ.error && !TQ.revividos) toast(TQ.faltan ? `Faltan ${TQ.faltan} correos por leer: toque Buscar tiquetes otra vez` : 'No hay tiquetes nuevos en su correo', 5000);
   if (!hojaAbierta() && !escribiendo()) render(); else { pintarTQ(); pintarAvisosBtn(); }
 }
 function tqSugeridos(tq) {
@@ -5707,8 +5709,30 @@ function tqSugeridos(tq) {
     return { v, dist };
   }).sort((x, y) => x.dist - y.dist || (y.v.inicio || '').localeCompare(x.v.inicio || ''));
 }
+// ¿Este tiquete ya está como gasto en algún viaje? (el mismo gasto, o la misma factura del mismo emisor)
+function tqDondeEsta(tq) {
+  const f = normFact(tq.g.factura), nit = soloDig(tq.g.nit);
+  for (const v of S.viajes) for (const g of v.gastos) {
+    if (g.id === tq.g.id || (g.tq && g.tq === tq.id)) return v;
+    if (f && f.length >= 4 && normFact(g.factura) === f && (!nit || !soloDig(g.nit) || soloDig(g.nit) === nit)) return v;
+  }
+  return null;
+}
+// Al buscar otra vez: los tiquetes asignados cuyo gasto se borró del viaje vuelven a "Por asignar" (solo facturas electrónicas)
+function tqRevivir() {
+  let n = 0;
+  for (const tq of tqTodos()) if (tq.estado === 'asignado' && !tqDondeEsta(tq) && tqProbable(tq.asunto, tq.de)) { tq.estado = 'pendiente'; delete tq.viaje; delete tq.asignado; n++; }
+  return n;
+}
+function tqYaAsignado(tq) {
+  const v = tqDondeEsta(tq); if (!v) return false;
+  if (tq.estado !== 'asignado') { tq.estado = 'asignado'; tq.viaje = v.id; tq.asignado = tq.asignado || new Date().toISOString(); guardar(); }
+  cerrarSheet(); render(); toast(`Este tiquete ya fue asignado a ${nomViaje(v)}. No se puede asignar otra vez.`, 5000);
+  return true;
+}
 function tqElegirViaje(id) {
   const tq = (S.tiquetes || {})[id]; if (!tq) return;
+  if (tqYaAsignado(tq)) return;
   const l = tqSugeridos(tq);
   $('#sheet').innerHTML = `<div class="sheet-back" data-close="1"><div class="sheet anim"><div class="sheet-head"><h3>¿A qué viaje va este tiquete?</h3><button class="x" data-close="1" aria-label="Cerrar">×</button></div>
     <p class="hint">✈️ ${esc(tq.g.proveedor)} · ${esc(tq.ruta || tq.g.desc)}${tq.ida ? ' · ida ' + fmtFecha(tq.ida) : ''} · <b class="num">${fmtCOP(tq.g.valor)}</b></p>
@@ -5721,7 +5745,7 @@ async function tqAsignar(id, vid) {
   const tq = (S.tiquetes || {})[id], v = S.viajes.find(x => x.id === vid);
   if (!tq || !v) return;
   if (viajeBloqueado(v)) { toast('Ese viaje ya se envió a revisión: escoja otro'); return; }
-  if (tq.estado === 'asignado' && S.viajes.some(x => x.gastos.some(g => g.id === tq.g.id))) { cerrarSheet(); toast('Ese tiquete ya está en un viaje'); return; }
+  if (tqYaAsignado(tq)) return;
   const g = JSON.parse(JSON.stringify(tq.g));
   let src = await DB.get('foto:' + g.id);
   if (!src && tq.pdf && GW.valido() && tqPermiso()) { // registrado en otro celular: se vuelve a traer el PDF del correo
@@ -5746,7 +5770,7 @@ function vTqEstado() {
   if (TQ.error === 'sinia' || !iaLista()) h += `<div class="note">🔑 Para leer los tiquetes la app usa su clave de Gemini, y todavía no la tiene.<div class="row" style="margin-top:8px"><button class="btn" data-act="ia-guia">Poner mi clave de Gemini</button></div></div>`;
   else if (TQ.error) h += `<div class="note">⚠ ${esc(TQ.error)}</div>`;
   const u = tqUlt();
-  if (TQ.diag) h += `<details class="tq-diag"${TQ.diag.some(x => /^Error/.test(x.r)) ? ' open' : ''}><summary>Última búsqueda: Gmail encontró ${TQ.encontrados} correo${TQ.encontrados === 1 ? '' : 's'}${TQ.yaVistos ? ` (${TQ.yaVistos} ya revisados antes)` : ''}; ${TQ.sinIA ? `${TQ.sinIA} descartado${TQ.sinIA === 1 ? '' : 's'} porque no son factura electrónica (sin usar Gemini); ` : ''}se leyeron con Gemini ${TQ.diag.length}${TQ.faltan ? `. Faltan ${TQ.faltan}: toque Buscar tiquetes otra vez` : ''}</summary>${TQ.diag.map(x => `<div class="hint" style="margin:4px 0">• ${esc(x.asunto || '(sin asunto)')}${x.adj ? ' · ' + esc(x.adj) : ''} → <b>${esc(x.r || 'sin terminar')}</b></div>`).join('')}</details>`;
+  if (TQ.diag) h += `<details class="tq-diag"${TQ.diag.some(x => /^Error/.test(x.r)) ? ' open' : ''}><summary>Última búsqueda: Gmail encontró ${TQ.encontrados} correo${TQ.encontrados === 1 ? '' : 's'}${TQ.yaVistos ? ` (${TQ.yaVistos} ya revisados antes)` : ''}; ${TQ.sinIA ? `${TQ.sinIA} descartado${TQ.sinIA === 1 ? '' : 's'} porque no son factura electrónica (sin usar Gemini); ` : ''}se leyeron con Gemini ${TQ.diag.length}${TQ.revividos ? `; ${TQ.revividos} volvi${TQ.revividos === 1 ? 'ó' : 'eron'} a Por asignar porque se borró su gasto del viaje` : ''}${TQ.faltan ? `. Faltan ${TQ.faltan}: toque Buscar tiquetes otra vez` : ''}</summary>${TQ.diag.map(x => `<div class="hint" style="margin:4px 0">• ${esc(x.asunto || '(sin asunto)')}${x.adj ? ' · ' + esc(x.adj) : ''} → <b>${esc(x.r || 'sin terminar')}</b></div>`).join('')}</details>`;
   return h + `<div class="row" style="align-items:center"><span class="hint" style="margin:0;flex:1">${u ? 'Última revisión del correo: ' + haceCuanto(new Date(u).toISOString()) : 'Todavía no se ha revisado el correo.'}</span><button class="btn primary" data-act="tq-buscar">🔎 Buscar tiquetes</button></div>`;
 }
 const tqTxt = x => [x.ida && 'Ida ' + fmtFecha(x.ida), x.regreso && 'regreso ' + fmtFecha(x.regreso), x.reserva && 'Reserva ' + x.reserva, (x.pasajeros || []).join(', ')].filter(Boolean).join(' · ');
@@ -5770,13 +5794,13 @@ function vTiquetes() {
       <div class="row"><button class="btn primary" data-act="tq-activar">Permitir buscar mis tiquetes en el correo</button></div></div>`;
   }
   const todos = tqUnicos(tqTodos()).sort((a, b) => (b.recibido || b.creado || '').localeCompare(a.recibido || a.creado || ''));
-  const pend = todos.filter(x => x.estado === 'pendiente'), otros = todos.filter(x => x.estado !== 'pendiente');
+  const pend = todos.filter(x => x.estado === 'pendiente'), otros = todos.filter(x => x.estado === 'descartado'); // los asignados ya no se muestran aquí
   h += `<div class="card" id="tq-estado">${vTqEstado()}</div>`;
   h += `<div class="sec-h"><h2>Por asignar (${pend.length})</h2></div>`;
   h += pend.length ? pend.map(vTqItem).join('') : '<div class="empty">No tiene tiquetes por asignar. Cuando le llegue uno al correo, toque <b>Buscar tiquetes</b>.</div>';
   if (otros.length) {
     const ver = tqVerTodos ? otros : otros.slice(0, 3);
-    h += `<div class="sec-h"><h2>Ya asignados o descartados</h2>${otros.length > 3 ? `<button class="link" data-act="tq-ver-todos">${tqVerTodos ? 'Ver menos' : `Ver todos (${otros.length}) →`}</button>` : ''}</div>` + ver.map(vTqItem).join('');
+    h += `<div class="sec-h"><h2>Descartados</h2>${otros.length > 3 ? `<button class="link" data-act="tq-ver-todos">${tqVerTodos ? 'Ver menos' : `Ver todos (${otros.length}) →`}</button>` : ''}</div>` + ver.map(vTqItem).join('');
   }
   return h + `<p class="hint">La app solo revisa su correo cuando usted toca <b>Buscar tiquetes</b>, así no gasta consultas de Gemini. Solo registra las <b>facturas electrónicas</b> de tiquetes (no las reservas ni las confirmaciones de compra) de los últimos 45 días.</p>`;
 }
