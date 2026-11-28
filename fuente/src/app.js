@@ -2394,10 +2394,10 @@ function registros() {
     });
   }
   for (const [k, p] of Object.entries(S.proveedores || {})) R['p:' + k] = p;
-  R.cfg = { listas: S.listas || null, empresa: S.empresa || null, conceptosCfg: S.conceptosCfg || null, conceptosOff: S.conceptosOff || null, firma: S.firma || '', osClientes: S.osClientes || null };
+  R.cfg = { listas: S.listas || null, empresa: S.empresa || null, conceptosCfg: S.conceptosCfg || null, conceptosOff: S.conceptosOff || null, firma: S.firma || '', firmaQuitada: S.firmaQuitada || 0, osClientes: S.osClientes || null };
   for (const [k, x] of Object.entries(S.perfil || {})) R.cfg['perfil.' + k] = x;
   for (const [k, x] of Object.entries(S.drive || {})) R.cfg['drive.' + k] = x;
-  R.ia = { key: IA.key || '', modelo: IA.modelo || '', auto: IA.auto !== false, propia: !!IA.propia };
+  R.ia = { key: IA.key || '', modelo: IA.modelo || '', auto: IA.auto !== false, propia: !!IA.propia, borrada: IA.borrada || 0 };
   return R;
 }
 /* Marca la fecha de cambio de cada registro modificado desde el último guardado */
@@ -2474,6 +2474,7 @@ function aplicarRegistros(F) {
   if (c) {
     if (c.listas) S.listas = c.listas; if (c.empresa) S.empresa = c.empresa; if (c.conceptosCfg) S.conceptosCfg = c.conceptosCfg; if (c.conceptosOff) S.conceptosOff = c.conceptosOff;
     if (typeof c.firma === 'string') S.firma = c.firma;
+    if (c.firmaQuitada) S.firmaQuitada = c.firmaQuitada;
     if (c.osClientes) S.osClientes = c.osClientes;
     const sub = pre => { const o = {}; let hay = false; for (const [k, x] of Object.entries(c)) if (k.startsWith(pre)) { o[k.slice(pre.length)] = x; hay = true; } return hay ? o : null; };
     const p = sub('perfil.') || c.perfil, d = sub('drive.') || c.drive;
@@ -2568,7 +2569,14 @@ async function sincronizar(manual) {
         for (const c of cs) {
           const lHas = c in loc.d || c in loc.f, rHas = c in rem.d || (rem.f && c in rem.f);
           const lm = lHas ? lf(c) : -1, rm = rHas ? rf(c) : -1;
-          const useR = rm > lm || (rm === lm && M.primera);
+          let useR = rm > lm || (rm === lm && M.primera);
+          // Firma y clave de IA: un valor vacío nunca borra uno guardado, salvo que alguien lo haya quitado a propósito después
+          const cuida = (k === 'cfg' && c === 'firma') ? 'firmaQuitada' : (k === 'ia' && c === 'key') ? 'borrada' : '';
+          if (cuida && lHas && rHas) {
+            const lv = loc.d[c], rv = rem.d[c];
+            if (lv && !rv) useR = (Number(rem.d[cuida]) || 0) > lm;
+            else if (!lv && rv) useR = !((Number(loc.d[cuida]) || 0) > rm);
+          }
           const val = useR ? rem.d[c] : loc.d[c];
           if (val !== undefined) d[c] = val;
           f[c] = useR ? rm : lm;
@@ -3194,7 +3202,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '66 (28/11/2026)';
+const APP_VERSION = '67 (28/11/2026)';
 function abrirConfig() {
   if (cfgAbierta) { tab = 'config'; render(); window.scrollTo(0, 0); return; }
   $('#sheet').innerHTML = `<div class="sheet-back" data-close="1"><form class="sheet anim" id="cfg-form" autocomplete="off">
@@ -4049,7 +4057,7 @@ document.addEventListener('click', async e => {
     case 'ia-ver': { const k = $('#ia-key'); k.type = k.type === 'password' ? 'text' : 'password'; break; }
     case 'ia-probar': probarIA(); break;
     case 'ia-guia': ofrecerClaveIA(true); break;
-    case 'ia-borrar': IA.key = ''; await guardarIA(); render(); toast('Clave borrada'); break;
+    case 'ia-borrar': IA.key = ''; IA.propia = false; IA.borrada = Date.now(); await guardarIA(); render(); toast('Clave borrada'); break;
     case 'foto-del': fotoTmp = null; leerFormGasto(); editando.foto = false; pintarGasto(); break;
     case 'g-del': $('#g-del').innerHTML = '<div class="note">¿Eliminar este gasto? No se puede deshacer.</div><div class="row" style="margin-top:8px"><button type="button" class="btn danger" data-act="g-del-ok">Sí, eliminar</button><button type="button" class="btn" data-act="g-del-no">Cancelar</button></div>'; break;
     case 'g-del-no': pintarGasto(); break;
@@ -4058,7 +4066,7 @@ document.addEventListener('click', async e => {
     case 'firma-dibujar': abrirDibujoFirma(); break;
     case 'firma-limpiar': { const c = $('#firma-canvas'); c.getContext('2d').clearRect(0, 0, c.width, c.height); break; }
     case 'firma-ok': { const f = recortarFirma($('#firma-canvas'), 10); if (!f) { toast('Firme dentro del recuadro'); break; } S.firma = f; await guardar(); cerrarSheet(); render(); toast('Firma guardada'); break; }
-    case 'firma-quitar': S.firma = ''; await guardar(); render(); toast('Firma quitada'); break;
+    case 'firma-quitar': S.firma = ''; S.firmaQuitada = Date.now(); await guardar(); render(); toast('Firma quitada'); break;
     case 'dup-del': { const id = t.dataset.id, v = S.viajes.find(vv => vv.gastos.some(x => x.id === id)); const g = v && v.gastos.find(x => x.id === id); if (!g) break; if (bloqueado(g)) { toast(msgBloqueo(g)); break; }
       if (t.dataset.ok !== '1') { t.dataset.ok = '1'; t.textContent = '¿Seguro? Eliminar'; break; }
       v.gastos = v.gastos.filter(x => x.id !== id); await DB.del('foto:' + id); await guardar(); render(); abrirDuplicados(); toast('Gasto repetido eliminado'); break; }
