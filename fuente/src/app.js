@@ -2359,7 +2359,7 @@ const GW = {
       const c = google.accounts.oauth2.initTokenClient({
         client_id: GOOGLE_CLIENT_ID, scope: G_SCOPES + (tqOn() ? ' ' + GMAIL_RO : ''), include_granted_scopes: true,
         callback: r => {
-          if (r && r.access_token) { this.ls('scope', r.scope || ''); this.tok = r.access_token; this.exp = Date.now() + (Number(r.expires_in) || 3600) * 1000; try { localStorage.setItem('g:tok', JSON.stringify([this.tok, this.exp])); } catch {} res(this.tok); setTimeout(() => { window.programarSync && programarSync(800); window.programarVivo && programarVivo(5000); window.fbConectar && fbConectar(); window.tqAuto && setTimeout(tqAuto, 15000); }, 0); }
+          if (r && r.access_token) { this.ls('scope', r.scope || ''); this.tok = r.access_token; this.exp = Date.now() + (Number(r.expires_in) || 3600) * 1000; try { localStorage.setItem('g:tok', JSON.stringify([this.tok, this.exp])); } catch {} res(this.tok); setTimeout(() => { window.programarSync && programarSync(800); window.programarVivo && programarVivo(5000); window.fbConectar && fbConectar(); }, 0); }
           else rej(new Error(r && r.error === 'access_denied' ? 'Inicio de sesión cancelado.' : 'Google no entregó el permiso (' + ((r && r.error) || 'sin respuesta') + ').'));
         },
         error_callback: e => rej(new Error(e && e.type === 'popup_closed' ? 'Inicio de sesión cancelado.' : e && e.type === 'popup_failed_to_open' ? 'El navegador bloqueó la ventana de Google. Toque el botón otra vez.' : 'No se pudo abrir el inicio de sesión de Google.'))
@@ -4895,7 +4895,6 @@ const TQ_Q = 'newer_than:45d -in:sent -in:drafts -in:chats {from:avianca from:la
 // Facturas electrónicas de la DIAN: llegan en ZIP (PDF + XML) desde plataformas de facturación, con el nombre de la aerolínea en el asunto o el texto
 const TQ_Q2 = 'newer_than:45d -in:sent -in:drafts -in:chats {filename:zip filename:pdf} {avianca latam jetsmart satena wingo clic aerolinea aerolineas aerovias "transporte aereo" "transporte aéreo" tiquete tiquetes pasaje pasajes}';
 const TQ_DESDE = Date.parse('2026-11-28T18:20:00Z'); // lo revisado antes de leer ZIP se vuelve a revisar
-const TQ_CADA = 30 * 60000;
 let TQ = { corriendo: false, msg: '', error: '' }, tqVerTodos = false;
 function tqOn() { try { return localStorage.getItem('tq:on:' + (GW.ls('email') || '').toLowerCase()) === '1'; } catch { return false; } }
 const tqPermiso = () => /gmail\.readonly/.test(GW.ls('scope') || '');
@@ -4920,12 +4919,7 @@ function tqActivar() {
     toast('Listo: la app buscará sus tiquetes aéreos cada vez que la abra'); render(); tqBuscar(true);
   }).catch(e => { TQ.error = e.message || 'No se pudo pedir el permiso'; render(); });
 }
-function tqAuto() {
-  if (!S || TQ.corriendo || document.visibilityState !== 'visible' || !tqOn() || !tqPermiso() || !GW.valido() || !navigator.onLine) return;
-  if (Date.now() - tqUlt() < TQ_CADA) return;
-  if (syncActivo() && syncEstado.estado !== 'ok') return; // espera a tener los datos de la nube al día, para no repetir tiquetes
-  tqBuscar(false);
-}
+// La búsqueda corre solo cuando el usuario toca "Buscar tiquetes" (pedido de Andres v73: no gastar consultas de Gemini)
 function pintarTQ() { const el = $('#tq-estado'); if (el) el.innerHTML = vTqEstado(); }
 
 const b64url = s => String(s || '').replace(/-/g, '+').replace(/_/g, '/');
@@ -5122,7 +5116,7 @@ function vTqEstado() {
   if (TQ.error === 'sinia' || !iaLista()) h += `<div class="note">🔑 Para leer los tiquetes la app usa su clave de Gemini, y todavía no la tiene.<div class="row" style="margin-top:8px"><button class="btn" data-act="ia-guia">Poner mi clave de Gemini</button></div></div>`;
   else if (TQ.error) h += `<div class="note">⚠ ${esc(TQ.error)}</div>`;
   const u = tqUlt();
-  return h + `<div class="row" style="align-items:center"><span class="hint" style="margin:0;flex:1">${u ? 'Última revisión del correo: ' + haceCuanto(new Date(u).toISOString()) : 'Todavía no se ha revisado el correo.'}</span><button class="btn" data-act="tq-buscar">🔄 Buscar ahora</button></div>`;
+  return h + `<div class="row" style="align-items:center"><span class="hint" style="margin:0;flex:1">${u ? 'Última revisión del correo: ' + haceCuanto(new Date(u).toISOString()) : 'Todavía no se ha revisado el correo.'}</span><button class="btn primary" data-act="tq-buscar">🔎 Buscar tiquetes</button></div>`;
 }
 const tqTxt = x => [x.ida && 'Ida ' + fmtFecha(x.ida), x.regreso && 'regreso ' + fmtFecha(x.regreso), x.reserva && 'Reserva ' + x.reserva, (x.pasajeros || []).join(', ')].filter(Boolean).join(' · ');
 function vTqItem(x) {
@@ -5139,7 +5133,7 @@ function vTiquetes() {
   if (!(window.Android && Android.web && GW.ls('email'))) return h + '<div class="empty">Inicie sesión con Google para usar esta función.</div>';
   if (!tqOn() || !tqPermiso()) {
     return h + `<div class="card form"><p style="margin:0 0 8px"><b>Registre sus tiquetes sin digitar nada</b></p>
-      <p class="hint" style="margin:0 0 8px">Cuando gerencia o administración le compre un tiquete y le llegue al correo, la app lo encuentra, lo lee con su clave de Gemini y lo deja registrado como <b>pagado por Sistronic</b>, con el PDF como soporte. Usted solo escoge a qué viaje pertenece.</p>
+      <p class="hint" style="margin:0 0 8px">Cuando gerencia o administración le compre un tiquete y le llegue al correo, toque <b>Buscar tiquetes</b>: la app lo encuentra, lo lee con su clave de Gemini y lo deja registrado como <b>pagado por Sistronic</b>, con el PDF como soporte. Usted solo escoge a qué viaje pertenece.</p>
       <p class="hint" style="margin:0 0 10px">Google le pedirá una sola vez permiso para leer su correo. La app solo busca correos de aerolíneas y agencias; no guarda ni envía nada más.</p>
       ${TQ.error && TQ.error !== 'sinia' ? `<div class="note">⚠ ${esc(TQ.error)}</div>` : ''}
       <div class="row"><button class="btn primary" data-act="tq-activar">Permitir buscar mis tiquetes en el correo</button></div></div>`;
@@ -5148,12 +5142,12 @@ function vTiquetes() {
   const pend = todos.filter(x => x.estado === 'pendiente'), otros = todos.filter(x => x.estado !== 'pendiente');
   h += `<div class="card" id="tq-estado">${vTqEstado()}</div>`;
   h += `<div class="sec-h"><h2>Por asignar (${pend.length})</h2></div>`;
-  h += pend.length ? pend.map(vTqItem).join('') : '<div class="empty">No tiene tiquetes por asignar. Cuando le llegue uno al correo aparecerá aquí.</div>';
+  h += pend.length ? pend.map(vTqItem).join('') : '<div class="empty">No tiene tiquetes por asignar. Cuando le llegue uno al correo, toque <b>Buscar tiquetes</b>.</div>';
   if (otros.length) {
     const ver = tqVerTodos ? otros : otros.slice(0, 3);
     h += `<div class="sec-h"><h2>Ya asignados o descartados</h2>${otros.length > 3 ? `<button class="link" data-act="tq-ver-todos">${tqVerTodos ? 'Ver menos' : `Ver todos (${otros.length}) →`}</button>` : ''}</div>` + ver.map(vTqItem).join('');
   }
-  return h + `<p class="hint">La app revisa su correo cada vez que la abre (como máximo cada 30 minutos). Solo busca confirmaciones de compra de los últimos 45 días.</p>`;
+  return h + `<p class="hint">La app solo revisa su correo cuando usted toca <b>Buscar tiquetes</b>, así no gasta consultas de Gemini. Busca confirmaciones de compra y facturas electrónicas de tiquetes de los últimos 45 días.</p>`;
 }
 function vTqBanner() {
   const n = tqPendientes().length; if (!n) return '';
@@ -5162,9 +5156,9 @@ function vTqBanner() {
 function tqAviso() {
   if (!(window.Android && Android.web && GW.ls('email'))) return null;
   const n = tqPendientes().length;
-  if (n) return { h: `<div class="note">✈️ <b>${n === 1 ? '1 tiquete aéreo por asignar' : n + ' tiquetes aéreos por asignar'}</b>. Llegó a su correo y ya quedó registrado como pagado por Sistronic.<div class="row" style="margin-top:8px"><button class="btn" data-act="tq-ir">Asignar al viaje</button></div></div>` };
+  if (n) return { h: `<div class="note">✈️ <b>${n === 1 ? '1 tiquete aéreo por asignar' : n + ' tiquetes aéreos por asignar'}</b>. Ya quedó registrado como pagado por Sistronic.<div class="row" style="margin-top:8px"><button class="btn" data-act="tq-ir">Asignar al viaje</button></div></div>` };
   let no = false; try { no = localStorage.getItem('tq:no:' + correoActual()) === '1'; } catch {}
-  if ((!tqOn() || !tqPermiso()) && !no) return { h: `<div class="note">✈️ <b>Nuevo:</b> la app puede registrar sola los tiquetes aéreos que le lleguen al correo, como pagados por Sistronic.<div class="row" style="margin-top:8px"><button class="btn" data-act="tq-ir">Ver cómo</button><button class="btn" data-act="tq-no">Ahora no</button></div></div>` };
+  if ((!tqOn() || !tqPermiso()) && !no) return { h: `<div class="note">✈️ <b>Nuevo:</b> la app puede buscar en su correo los tiquetes aéreos y registrarlos como pagados por Sistronic.<div class="row" style="margin-top:8px"><button class="btn" data-act="tq-ir">Ver cómo</button><button class="btn" data-act="tq-no">Ahora no</button></div></div>` };
   return null;
 }
 
@@ -5211,7 +5205,6 @@ function tqAviso() {
   setTimeout(() => revisarFichas(true), 5000);
   setTimeout(() => { if (enAndroidGoogle() && GW.valido()) carpetaSistema().catch(() => {}); }, 7000);
   setTimeout(() => programarVivo(1000), 12000);
-  setTimeout(tqAuto, 20000); setInterval(tqAuto, 300000); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(tqAuto, 6000); });
   setTimeout(() => publicarResumen(), 9000); setInterval(() => { if (document.visibilityState === 'visible') { publicarResumen(); fbReintentar(); } }, 120000); setTimeout(fbConectar, 2500);
   setInterval(() => { if (document.visibilityState !== 'visible') return; revisarFichas(); if (modoAdmin && !ADM.cargando && Date.now() - ADM.fecha > 110000) admCargar(); }, 30000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { setTimeout(() => revisarFichas(true), 3000); if (modoAdmin) setTimeout(admCargar, 1000); } });
