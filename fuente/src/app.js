@@ -311,7 +311,9 @@ const ICON = {
 };
 const TABS = [['inicio', 'Inicio', ICON.inicio], ['gastos', 'Gastos', ICON.gastos], ['legal', 'Legalizar', ICON.legal], ['viaje', 'Viaje', ICON.viaje]];
 // Gastos agrupa tres vistas que se cambian tocando o deslizando: Lista, Facturas y Resumen
-const VISTAS_G = [['gastos', 'Lista'], ['facturas', 'Facturas'], ['resumen', 'Resumen']];
+const VISTAS_G0 = [['gastos', 'Lista'], ['facturas', 'Facturas'], ['resumen', 'Resumen']];
+const vistasG = () => VISTAS_G0.filter(x => x[0] !== 'facturas' || puede('fac'));
+const VISTAS_G = VISTAS_G0; // para reconocer las pestañas de Gastos
 const tabBarra = t => VISTAS_G.some(x => x[0] === t) ? 'gastos' : t;
 
 /* ---------- Regreso a la app de Órdenes de servicio ----------
@@ -380,7 +382,7 @@ function render0() {
   const enAjustes = ['config', 'conceptos', 'admin'].includes(tab);
   if (!modoAdmin && !haceViaticos() && tienePanel() && !enAjustes) modoAdmin = true; // Administración y Contabilidad no llevan viáticos propios
   if (!haceViaticos() && !enAjustes && !tienePanel()) tab = 'config';
-  if ((tab === 'tiquetes' && !puede('tq')) || (tab === 'solicitudes' && !puede('sol'))) tab = 'inicio';
+  if ((tab === 'facturas' && !puede('fac')) || (tab === 'tiquetes' && !puede('tq')) || (tab === 'solicitudes' && !puede('sol'))) tab = 'inicio';
   if (tab === 'conceptos' && !puede('emp')) tab = 'config';
   if (tab === 'admin' && !administra()) tab = 'config';
   const enPanel = modoAdmin && !enAjustes;
@@ -416,7 +418,7 @@ function render0() {
 
 /* ---------- Navegación (v71): Inicio, menú lateral, avisos en la campana y vistas deslizables ---------- */
 function vVistasG() {
-  return `<div class="vistas-g no-print" role="tablist">${VISTAS_G.map(([k, l]) => `<button role="tab" data-tab="${k}" aria-selected="${tab === k}">${l}</button>`).join('')}</div>`;
+  return `<div class="vistas-g no-print" role="tablist">${vistasG().map(([k, l]) => `<button role="tab" data-tab="${k}" aria-selected="${tab === k}">${l}</button>`).join('')}</div>`;
 }
 function vInicio(v) {
   const I = indicadores(v), pct = Math.min(100, Math.max(0, I.ejecutado * 100)), p = perfil();
@@ -613,7 +615,7 @@ function pintarMenu() {
       ${it('data-act="new-trip"', '➕', 'Nuevo viaje')}
       ${it('data-tab="legal"', '📋', 'Legalización del viaje', '', !modoAdmin && tab === 'legal')}
       ${it('data-tab="resumen"', '📊', 'Resumen y gráficas', '', !modoAdmin && tab === 'resumen')}
-      ${it('data-tab="facturas"', '🧾', 'Facturas y proveedores', '', !modoAdmin && tab === 'facturas')}
+      ${puede('fac') ? it('data-tab="facturas"', '🧾', 'Facturas y proveedores', '', !modoAdmin && tab === 'facturas') : ''}
       ${puede('tq') ? it('data-act="tq-ir"', '✈️', 'Tiquetes aéreos', tqPendientes().length ? `<b class="n">${tqPendientes().length}</b>` : '', !modoAdmin && tab === 'tiquetes') : ''}
       ${puede('xls') ? it('data-act="xlsx"', '📤', 'Exportar a Excel') : ''}
       ${puede('pdf') ? it('data-act="print-go"', '🖨️', 'Imprimir / guardar PDF') : ''}
@@ -657,8 +659,8 @@ function cerrarMenu() { const d = $('#drawer'); if (d) d.classList.remove('on');
     if (zona === 'menu' && dx < 0) cerrarMenu();
     else if (zona === 'borde' && dx > 0) abrirMenu();
     else if (zona === 'vistas') {
-      const i = VISTAS_G.findIndex(v => v[0] === tab), j = i + (dx < 0 ? 1 : -1);
-      if (j >= 0 && j < VISTAS_G.length) { tab = VISTAS_G[j][0]; render(); window.scrollTo(0, 0); }
+      const VG = vistasG(), i = VG.findIndex(v => v[0] === tab), j = i + (dx < 0 ? 1 : -1);
+      if (i >= 0 && j >= 0 && j < VG.length) { tab = VG[j][0]; render(); window.scrollTo(0, 0); }
     }
   }, { passive: true });
 })();
@@ -3242,7 +3244,7 @@ const esAdminPrincipal = () => correoActual() === ADMIN_CORREO;
 /* Perfiles personalizables (v85): cada perfil es una lista de permisos que el administrador prende o apaga.
    Los 5 perfiles base se pueden editar (no borrar); los nuevos se guardan en la configuración central (perfilesDef). */
 const PERMS = [
-  ['Mis viáticos', [['via', '🧳', 'Viajes, gastos y legalización propia'], ['sol', '📝', 'Pedir solicitudes de viáticos'], ['tq', '✈️', 'Tiquetes aéreos desde el correo'], ['pdf', '🖨️', 'Imprimir y guardar la legalización en PDF'], ['xls', '📤', 'Exportar la legalización a Excel']]],
+  ['Mis viáticos', [['via', '🧳', 'Viajes, gastos y legalización propia'], ['sol', '📝', 'Pedir solicitudes de viáticos'], ['tq', '✈️', 'Tiquetes aéreos desde el correo'], ['pdf', '🖨️', 'Imprimir y guardar la legalización en PDF'], ['xls', '📤', 'Exportar la legalización a Excel'], ['fac', '🧾', 'Facturas y proveedores']]],
   ['Aprobar', [['apS', '✅', 'Aprobar solicitudes de otros'], ['apL', '✅', 'Aprobar legalizaciones de otros']]],
   ['Consultar', [['curso', '🟢', 'Gastos de proyectos en tiempo real'], ['verS', '👁️', 'Ver solicitudes de todos'], ['verL', '👁️', 'Ver legalizaciones de todos'], ['rep', '📈', 'Reportes y Excel de todos']]],
   ['Contabilidad', [['nc', '🧾', 'Registrar la nota contable']]],
@@ -3252,7 +3254,7 @@ const PERM_KEYS = PERMS.flatMap(g => g[1].map(x => x[0]));
 const pset = l => Object.fromEntries(l.map(k => [k, true]));
 const PERFILES_BASE = {
   ing: { nombre: 'Ingeniería', desc: 'Legaliza y pide viáticos', p: pset(['via', 'sol', 'tq']) },
-  lider: { nombre: 'Líder de ingeniería', desc: 'Legaliza, pide viáticos y aprueba los de otros', p: pset(['via', 'sol', 'tq', 'pdf', 'xls', 'apS', 'apL', 'curso', 'rep', 'sync']) },
+  lider: { nombre: 'Líder de ingeniería', desc: 'Legaliza, pide viáticos y aprueba los de otros', p: pset(['via', 'sol', 'tq', 'pdf', 'xls', 'fac', 'apS', 'apL', 'curso', 'rep', 'sync']) },
   adm: { nombre: 'Administración', desc: 'Aprueba solicitudes y legalizaciones', p: pset(['apS', 'apL', 'curso', 'rep', 'sync']) },
   cont: { nombre: 'Contabilidad', desc: 'Ve gastos de proyectos en tiempo real, solicitudes y legalizaciones, y pone la nota contable', p: pset(['curso', 'verS', 'verL', 'rep', 'nc', 'sync']) },
   admin: { nombre: 'Administrador', desc: 'Todas las pantallas', p: pset(PERM_KEYS) } };
@@ -4628,7 +4630,7 @@ function vPerfilEditor() {
   <div class="card form perf-ed">
     <label class="field"><span>Nombre</span><input id="perf-nombre" maxlength="40" value="${esc(e.nombre)}" placeholder="Ej. Auditoría"></label>
     <label class="field"><span>Descripción</span><input id="perf-desc" maxlength="120" value="${esc(e.desc)}" placeholder="Ej. Consulta legalizaciones y reportes"></label>
-    ${PERMS.map(([g, l]) => `<div class="perf-g"><div class="perf-gt">${esc(g)}</div>${l.map(([k, ic, t]) => { const dep = ['sol', 'tq', 'pdf', 'xls'].includes(k) && sinVia; return `<label class="perf-p ${dep ? 'off' : ''}"><span class="e">${ic}</span><span class="l">${esc(t)}${dep ? '<small>Requiere "Viajes, gastos y legalización propia"</small>' : ''}</span><input type="checkbox" data-perm="${k}" ${e.p[k] && !dep ? 'checked' : ''} ${dep ? 'disabled' : ''}></label>`; }).join('')}</div>`).join('')}
+    ${PERMS.map(([g, l]) => `<div class="perf-g"><div class="perf-gt">${esc(g)}</div>${l.map(([k, ic, t]) => { const dep = ['sol', 'tq', 'pdf', 'xls', 'fac'].includes(k) && sinVia; return `<label class="perf-p ${dep ? 'off' : ''}"><span class="e">${ic}</span><span class="l">${esc(t)}${dep ? '<small>Requiere "Viajes, gastos y legalización propia"</small>' : ''}</span><input type="checkbox" data-perm="${k}" ${e.p[k] && !dep ? 'checked' : ''} ${dep ? 'disabled' : ''}></label>`; }).join('')}</div>`).join('')}
     <p class="hint" style="margin:0">Quien aprueba nunca puede aprobar lo suyo. "Usuarios y perfiles" deja cambiar perfiles a otras personas: déselo solo a quien confíe.</p>
     <div class="row"><button class="btn primary" data-act="perf-guardar" ${ocup ? 'disabled' : ''}>${ocup ? '<span class="spin"></span> Guardando…' : 'Guardar perfil'}</button><button class="btn" data-act="perf-cancelar">Cancelar</button></div>
     ${perfMsg && perfMsg.estado === 'error' ? `<div class="note">⚠ ${esc(perfMsg.msg)}</div>` : ''}
@@ -4643,7 +4645,7 @@ async function guardarDefPerfil() {
   const D = defsPerfiles();
   if (Object.entries(D).some(([id, x]) => id !== e.id && x.nombre.trim().toLowerCase() === nombre.toLowerCase())) { perfMsg = { estado: 'error', msg: 'Ya hay un perfil con ese nombre' }; render(); return; }
   const id = e.id || 'p_' + Math.random().toString(36).slice(2, 9), p = {};
-  for (const k of PERM_KEYS) if (e.p[k] && (!['sol', 'tq', 'pdf', 'xls'].includes(k) || e.p.via)) p[k] = true;
+  for (const k of PERM_KEYS) if (e.p[k] && (!['sol', 'tq', 'pdf', 'xls', 'fac'].includes(k) || e.p.via)) p[k] = true;
   const defs = { ...(central().perfilesDef || {}), [id]: { nombre, desc: String(e.desc || '').trim().slice(0, 120), p } };
   perfMsg = { estado: 'guardando' }; render();
   try {
