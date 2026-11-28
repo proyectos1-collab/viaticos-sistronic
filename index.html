@@ -690,6 +690,7 @@ async function guardarYa() {
   clearTimeout(saveTimer); const rs = saveRes; saveRes = [];
   try { recalcAnticipos(); } catch (e) { console.error(e); }
   await DB.set('state', S);
+  fbProgramar();
   try { await sellar(); if (sellar.cambio) programarSync(); } catch (e) { console.error(e); }
   try { const va = viaje(); programarVivo(va && !va.driveVivo && vivoCandidato(va) ? 4000 : VIVO_MS); } catch (e) { console.error(e); }
   rs.forEach(r => r());
@@ -2711,7 +2712,7 @@ const GW = {
       const c = google.accounts.oauth2.initTokenClient({
         client_id: GOOGLE_CLIENT_ID, scope: G_SCOPES, include_granted_scopes: true,
         callback: r => {
-          if (r && r.access_token) { this.tok = r.access_token; this.exp = Date.now() + (Number(r.expires_in) || 3600) * 1000; try { localStorage.setItem('g:tok', JSON.stringify([this.tok, this.exp])); } catch {} res(this.tok); setTimeout(() => { window.programarSync && programarSync(800); window.programarVivo && programarVivo(5000); }, 0); }
+          if (r && r.access_token) { this.tok = r.access_token; this.exp = Date.now() + (Number(r.expires_in) || 3600) * 1000; try { localStorage.setItem('g:tok', JSON.stringify([this.tok, this.exp])); } catch {} res(this.tok); setTimeout(() => { window.programarSync && programarSync(800); window.programarVivo && programarVivo(5000); window.fbConectar && fbConectar(); }, 0); }
           else rej(new Error(r && r.error === 'access_denied' ? 'Inicio de sesión cancelado.' : 'Google no entregó el permiso (' + ((r && r.error) || 'sin respuesta') + ').'));
         },
         error_callback: e => rej(new Error(e && e.type === 'popup_closed' ? 'Inicio de sesión cancelado.' : e && e.type === 'popup_failed_to_open' ? 'El navegador bloqueó la ventana de Google. Toque el botón otra vez.' : 'No se pudo abrir el inicio de sesión de Google.'))
@@ -2829,11 +2830,13 @@ function instalarGoogleWeb() {
     },
     refreshProfile() { if (GW.valido()) GW.perfilLeer().then(() => window.onProfile && onProfile()).catch(() => {}); },
     logoutSilencioso() {
+      try { fbSalir(); } catch {}
       const t = GW.tok; GW.tok = ''; GW.exp = 0;
       try { Object.keys(localStorage).filter(k => k.startsWith('g:')).forEach(k => localStorage.removeItem(k)); } catch {}
       try { if (t && window.google) google.accounts.oauth2.revoke(t, () => {}); } catch {}
     },
     logout() {
+      try { fbSalir(); } catch {}
       const t = GW.tok; GW.tok = ''; GW.exp = 0; try { localStorage.removeItem('g:tok'); } catch {}
       try { Object.keys(localStorage).filter(k => k.startsWith('g:')).forEach(k => localStorage.removeItem(k)); } catch {}
       try { if (t && window.google) google.accounts.oauth2.revoke(t, () => {}); } catch {}
@@ -3145,7 +3148,7 @@ function vSyncCfg() {
   const e = syncEstado, M = SM || {};
   return `<b>Datos en su cuenta de Google</b><div class="hint" style="margin:4px 0 8px">Sus viajes, gastos y fotos se guardan en una carpeta privada de la app dentro de <b>su</b> Google Drive (no se ve en Mi unidad). Entre con el mismo Gmail en otro celular o computador y verá lo mismo.</div>
     <div>${SYNC_TXT[e.estado] || '☁ Sin sincronizar todavía'}${M.ultima ? ` · última vez ${fmtFH(new Date(M.ultima).toISOString())}` : ''}</div>${e.msg && e.estado !== 'ok' ? `<div class="hint">${esc(e.msg)}</div>` : ''}
-    <div class="row" style="margin-top:8px"><button class="btn" data-act="sync-ahora" ${e.estado === 'sync' ? 'disabled' : ''}>Sincronizar ahora</button></div>`;
+    <div class="row" style="margin-top:8px"><button class="btn" data-act="sync-ahora" ${e.estado === 'sync' ? 'disabled' : ''}>Sincronizar ahora</button></div>${vFBLinea()}`;
 }
 
 /* ---------- Cuenta de Google y Google Drive (solo en la app Android) ---------- */
@@ -3406,6 +3409,7 @@ async function cargarAprobadores() {
       const d = await GW.api('GET', `${DRIVE}/${fs[0].id}?alt=media`);
       if (Array.isArray(d.aprobadores)) { ponerListaAprob(d.aprobadores); aprobArchivo = fs[0].id; }
       if (ponerCentral(d)) render(); else if (tab === 'viaje' || tab === 'legal' || tab === 'config') render();
+      if (esAdminPrincipal()) fbSubirConfig();
       break;
     } catch {}
   }
@@ -3433,7 +3437,7 @@ async function guardarAprobadores(lista) {
     aprobArchivo = r.id;
     const dom = await permiso(r.id, { role: 'reader', type: 'domain', domain: DOMINIO, allowFileDiscovery: true });
     await Promise.all(nueva.map(c => permiso(r.id, { role: 'reader', type: 'user', emailAddress: c })));
-    ponerListaAprob(nueva);
+    ponerListaAprob(nueva); ponerCentral(datos); fbSubirConfig();
     // Las legalizaciones pendientes también le llegan a los aprobadores nuevos
     let compartidas = 0;
     if (nuevos.length) { await admCargar(); for (const f of ADM.fichas.filter(x => x.p.estado === 'pendiente')) { await compartirFicha(f.id, f.d.archivos, nuevos); compartidas++; } }
@@ -3698,7 +3702,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '67 (28/11/2026)';
+const APP_VERSION = '68 (28/11/2026)';
 function abrirConfig() {
   if (cfgAbierta) { tab = 'config'; render(); window.scrollTo(0, 0); return; }
   $('#sheet').innerHTML = `<div class="sheet-back" data-close="1"><form class="sheet anim" id="cfg-form" autocomplete="off">
@@ -3874,7 +3878,7 @@ async function cargarExternosAdmin() {
     const fs = (await GW.api('GET', `${DRIVE}?fields=files(id)&q=${encodeURIComponent(Q_EXT + " and 'me' in owners")}`)).files || [];
     if (!fs.length) return;
     const d = await GW.api('GET', `${DRIVE}/${fs[0].id}?alt=media`);
-    if (Array.isArray(d.externos)) { EXT = limpiarExt(d.externos); try { localStorage.setItem('ext:lista', JSON.stringify(EXT)); } catch {} if (tab === 'config') render(); }
+    if (Array.isArray(d.externos)) { EXT = limpiarExt(d.externos); try { localStorage.setItem('ext:lista', JSON.stringify(EXT)); } catch {} if (tab === 'config') render(); fbSubirAcceso(); }
   } catch {}
 }
 async function guardarExternos(lista) {
@@ -3940,7 +3944,10 @@ function limpiarCentral(d) {
   return o;
 }
 function central() { if (!CENTRAL) { try { CENTRAL = limpiarCentral(JSON.parse(localStorage.getItem('central:cfg') || 'null')); } catch { CENTRAL = {}; } } return CENTRAL; }
-function ponerCentral(d) { CENTRAL = limpiarCentral(d); try { localStorage.setItem('central:cfg', JSON.stringify(CENTRAL)); } catch {} return aplicarCentral(); }
+function ponerCentral(d) {
+  const act = d && typeof d.actualizado === 'string' ? d.actualizado : '';
+  if (act) { if (act < centralAct()) return false; try { localStorage.setItem('central:act', act); } catch {} }
+  CENTRAL = limpiarCentral(d); try { localStorage.setItem('central:cfg', JSON.stringify(CENTRAL)); } catch {} return aplicarCentral(); }
 const empCentral = () => central().empresa || {};
 // Datos de la empresa: los del administrador mandan; si no hay, los que la persona puso en su app
 const empresaCfg = () => { const e = Object.assign({}, (S && S.empresa) || {}), c = empCentral(); if (c.nit) e.nit = c.nit; if (c.razon) e.razon = c.razon; return e; };
@@ -4002,9 +4009,135 @@ async function guardarCentral(parcial) {
   aprobArchivo = r.id;
   if (!ex[0]) { await permiso(r.id, { role: 'reader', type: 'domain', domain: DOMINIO, allowFileDiscovery: true }); await Promise.all(listaAprob().map(c => permiso(r.id, { role: 'reader', type: 'user', emailAddress: c }))); }
   await Promise.all(listaExt().map(c => permiso(r.id, { role: 'reader', type: 'user', emailAddress: c })));
-  ponerCentral(datos);
+  ponerCentral(datos); fbSubirConfig();
   return datos;
 }
+
+/* ---------- Base central en Firebase (fase 1, v68) ----------
+   Proyecto propio "viaticos-sistronic-4507d". Se entra con la misma cuenta de Google (el token que ya tiene la app).
+   Fase 1: guarda el perfil y resumen de cada persona (usuarios/{correo}) y la configuración central
+   (config/empresa la leen todos; config/acceso solo el administrador y las reglas del servidor).
+   Drive sigue siendo la copia principal: si Firebase falla o no hay internet, la app funciona igual. */
+const FB_CONFIG = { apiKey: 'AIzaSyDyl56uuwx37S6S40b1Httj5Jk-jHdlaWM', authDomain: 'viaticos-sistronic-4507d.firebaseapp.com', projectId: 'viaticos-sistronic-4507d', storageBucket: 'viaticos-sistronic-4507d.firebasestorage.app', messagingSenderId: '401334117754', appId: '1:401334117754:web:ae4b8c47839109aa9f62c3' };
+const FBX = { M: null, app: null, auth: null, db: null, estado: '', msg: '', pend: null, subs: [], email: '', usr: null, usrH: '', accesoH: '', remotoAct: undefined, timer: 0 };
+const fbListo = () => FBX.estado === 'ok';
+function fbErrTxt(e) {
+  const c = (e && e.code) || '';
+  if (c === 'permission-denied') return 'faltan los permisos.';
+  if (/network|unavailable/.test(c) || !navigator.onLine || /fetch|import/i.test((e && e.message) || '')) return 'sin conexión. Se reintenta solo.';
+  if (c.startsWith('auth/')) return 'Firebase no aceptó la cuenta de Google (' + c.slice(5) + ').';
+  return (e && e.message) || 'error desconocido.';
+}
+function fbFallo(e) {
+  console.warn('Firebase', e);
+  if (e && e.code === 'permission-denied') { FBX.estado = 'permisos'; FBX.msg = ''; } else if (!fbListo()) { FBX.estado = 'error'; FBX.msg = fbErrTxt(e); }
+  pintarFB();
+}
+async function fbConectar() {
+  const email = correoActual();
+  if (!enAndroidGoogle() || !email || inIframe) return;
+  if (FBX.pend) return FBX.pend;
+  if ((fbListo() || FBX.estado === 'permisos') && FBX.email === email) return;
+  FBX.pend = (async () => {
+    try {
+      if (!FBX.M) FBX.M = await import(new URL('vendor/firebase.mjs', location.href).href);
+      const M = FBX.M;
+      if (!FBX.app) {
+        FBX.app = M.initializeApp(FB_CONFIG); FBX.auth = M.getAuth(FBX.app);
+        let lc = null; try { lc = M.persistentLocalCache({ tabManager: M.persistentMultipleTabManager() }); } catch {}
+        FBX.db = M.initializeFirestore(FBX.app, Object.assign({ ignoreUndefinedProperties: true }, lc ? { localCache: lc } : {}));
+        if (window.FB_EMU) { M.connectAuthEmulator(FBX.auth, 'http://127.0.0.1:9099', { disableWarnings: true }); M.connectFirestoreEmulator(FBX.db, '127.0.0.1', 8085); }
+      }
+      await FBX.auth.authStateReady();
+      let u = FBX.auth.currentUser;
+      if (u && String(u.email || '').toLowerCase() !== email) { fbParar(); await M.signOut(FBX.auth); u = null; }
+      if (!u) {
+        if (!GW.valido()) { FBX.estado = ''; return; } // se reintenta cuando haya sesión de Google
+        FBX.estado = 'conectando'; pintarFB();
+        const cred = window.FB_EMU ? M.GoogleAuthProvider.credential(JSON.stringify({ sub: 'u-' + email, email, email_verified: true })) : M.GoogleAuthProvider.credential(null, GW.tok);
+        await M.signInWithCredential(FBX.auth, cred);
+      }
+      FBX.email = email; FBX.estado = 'ok'; FBX.msg = '';
+      fbEscuchar(); fbPublicarUsuario(true);
+    } catch (e) { FBX.estado = 'error'; FBX.msg = fbErrTxt(e); console.warn('Firebase', e); }
+    finally { FBX.pend = null; pintarFB(); }
+  })();
+  return FBX.pend;
+}
+// Si faltaban los permisos o se cayó la conexión, vuelve a intentar (p. ej. cuando el administrador ya pegó las reglas)
+function fbReintentar() { if (FBX.estado === 'permisos' && FBX.M && FBX.auth && FBX.auth.currentUser) { FBX.estado = 'ok'; fbEscuchar(); fbPublicarUsuario(true); } else if (!fbListo()) fbConectar(); }
+function fbParar() { for (const f of FBX.subs) { try { f(); } catch {} } FBX.subs = []; FBX.usr = null; FBX.remotoAct = undefined; FBX.usrH = ''; FBX.accesoH = ''; }
+function fbSalir() { fbParar(); FBX.estado = ''; FBX.email = ''; try { if (FBX.auth) FBX.M.signOut(FBX.auth); } catch {} }
+function fbEscuchar() {
+  fbParar(); const M = FBX.M, db = FBX.db;
+  FBX.subs.push(M.onSnapshot(M.doc(db, 'config', 'empresa'), d => { FBX.remotoAct = d.exists() ? String(d.data().actualizado || '') : ''; if (d.exists()) fbAplicarCentral(d.data()); if (esAdminPrincipal()) fbSubirConfig(); }, fbFallo));
+  if (esAdminPrincipal()) FBX.subs.push(M.onSnapshot(M.collection(db, 'usuarios'), sn => fbUsuarios(sn).catch(console.error), fbFallo));
+}
+const centralAct = () => { try { return localStorage.getItem('central:act') || ''; } catch { return ''; } };
+// Configuración central que llega de Firebase: se aplica solo si es más nueva que la que ya tiene este celular
+function fbAplicarCentral(d) {
+  const act = String(d.actualizado || '');
+  if (!act || act <= centralAct()) return;
+  if (Array.isArray(d.aprobadores)) { const antes = esAdmin(); ponerListaAprob(d.aprobadores); if (antes !== esAdmin()) { leerModoAdmin(); if (esAdmin()) admCargar(); } }
+  ponerCentral(d); render();
+}
+// Solo el administrador: sube la configuración central si la de Firebase falta o es más vieja
+async function fbSubirConfig() {
+  if (!esAdminPrincipal() || !fbListo() || FBX.remotoAct === undefined) return;
+  const act = centralAct(), M = FBX.M;
+  try {
+    if (act && FBX.remotoAct < act) { await M.setDoc(M.doc(FBX.db, 'config', 'empresa'), { ...central(), aprobadores: listaAprob(), admin: ADMIN_CORREO, actualizado: act }); FBX.remotoAct = act; }
+    await fbSubirAcceso();
+  } catch (e) { fbFallo(e); }
+}
+const bloqMapa = () => { try { return JSON.parse(localStorage.getItem('bloq:correos') || '{}') || {}; } catch { return {}; } };
+// Quién entra y quién aprueba, con correos (las reglas del servidor no pueden usar huellas)
+async function fbSubirAcceso() {
+  if (!esAdminPrincipal() || !fbListo()) return;
+  const bl = central().bloqueados || [], mapa = bloqMapa();
+  for (const u of USR.lista || []) if (u.sha && bl.includes(u.sha)) mapa[u.sha] = u.email;
+  const datos = { aprobadores: listaAprob(), externos: listaExt(), bloqueados: [...new Set(bl.map(x => mapa[x]).filter(Boolean))] }, h = JSON.stringify(datos);
+  if (h === FBX.accesoH) return;
+  try { await FBX.M.setDoc(FBX.M.doc(FBX.db, 'config', 'acceso'), { ...datos, actualizado: new Date().toISOString() }); FBX.accesoH = h; } catch (e) { fbFallo(e); }
+}
+const rolDe = e => e === ADMIN_CORREO ? 'Administrador' : listaAprob().includes(e) ? 'Aprobador' : 'Trabajador';
+// Perfil y resumen de esta persona en usuarios/{correo}. Solo escribe si algo cambió (o al conectarse).
+function fbProgramar() { clearTimeout(FBX.timer); FBX.timer = setTimeout(() => fbPublicarUsuario(), 4000); }
+async function fbPublicarUsuario(forzar) {
+  if (!fbListo() || !S) return;
+  const email = correoActual(); if (!email || email !== FBX.email) return;
+  try {
+    const d = datosResumen();
+    d.ia = iaLista() ? { h: (await sha256Hex('viaticos-ia|' + IA.key.trim())).slice(0, 16), propia: !!IA.propia } : null;
+    const datos = { ...d, email, rol: rolDe(email), firma: S.firma && S.firma.length < 300000 ? S.firma : '' }, h = JSON.stringify(datos);
+    if (!forzar && h === FBX.usrH) return;
+    await FBX.M.setDoc(FBX.M.doc(FBX.db, 'usuarios', email), { ...datos, ultima: new Date().toISOString(), t: FBX.M.serverTimestamp() });
+    FBX.usrH = h;
+  } catch (e) { fbFallo(e); }
+}
+// Administrador: lista de usuarios en vivo
+async function fbUsuarios(sn) {
+  const l = [];
+  for (const d of sn.docs) { const x = d.data(); l.push({ email: d.id, nombre: x.nombre || d.id.split('@')[0], ultima: x.ultima || '', version: x.version || '', leg: x.leg || {}, viajes: Array.isArray(x.viajes) ? x.viajes : [], ia: 'ia' in x ? x.ia : undefined, fb: true, sha: await shaCorreo(d.id) }); }
+  FBX.usr = l; USR.fecha = Date.now(); usrCombinar(); fbSubirAcceso();
+  if (tab === 'admin') render();
+}
+// Une lo de Firebase (manda) con los resúmenes de Drive de quienes aún no abren la versión nueva
+function usrCombinar() {
+  const m = new Map((USR.drive || []).map(u => [u.email, { ...u, fb: false }]));
+  for (const u of FBX.usr || []) m.set(u.email, u);
+  USR.lista = [...m.values()].sort((a, b) => String(b.ultima).localeCompare(String(a.ultima)));
+}
+function vFBLinea() {
+  if (!enAndroidGoogle()) return '';
+  const e = FBX.estado;
+  if (e === 'ok') return '<div class="note ok fb-l">☁️ <b>Base central de Sistronic: conectada.</b><br><small>Su perfil, su resumen y su firma se guardan ahí. Sus viajes y gastos siguen como hoy hasta la próxima fase.</small></div>';
+  if (e === 'conectando' || FBX.pend) return '<div class="note fb-l"><span class="spin"></span> Conectando con la base central…</div>';
+  if (e === 'permisos') return `<div class="note fb-l">⚠ Base central: ${esAdminPrincipal() ? 'faltan las reglas de permisos en Firebase' : 'pendiente de activar por el administrador'}. La app funciona igual.</div>`;
+  if (e === 'error') return `<div class="note fb-l">⚠ Base central sin conectar: ${esc(FBX.msg)} La app funciona igual.</div>`;
+  return '';
+}
+function pintarFB() { const c = $('#sync-cfg'); if (c) c.innerHTML = vSyncCfg(); if (tab === 'admin' && admVista === 'usuarios') render(); }
 
 /* ----- Resumen de cada persona (lo lee el administrador) ----- */
 const Q_RES = "appProperties has { key='viaticosResumen' and value='1' } and trashed = false";
@@ -4076,8 +4209,8 @@ async function cargarResumenes() {
     const vistos = new Set(), lista = [];
     for (const f of fs) { const o = (f.owners || [])[0] || {}, e = String(o.emailAddress || '').toLowerCase(); if (!e || vistos.has(e)) continue; vistos.add(e); lista.push({ f, e, nombreG: o.displayName || '' }); }
     const out = await Promise.all(lista.map(async x => { try { const d = await GW.api('GET', `${DRIVE}/${x.f.id}?alt=media`); return { email: x.e, nombre: d.nombre || x.nombreG || x.e.split('@')[0], ultima: d.ultima || x.f.modifiedTime, version: d.version || '', leg: d.leg || {}, viajes: Array.isArray(d.viajes) ? d.viajes : [], ia: 'ia' in d ? d.ia : undefined, sha: await shaCorreo(x.e) }; } catch { return null; } }));
-    USR.lista = out.filter(Boolean).sort((a, b) => String(b.ultima).localeCompare(String(a.ultima)));
-    USR.fecha = Date.now();
+    USR.drive = out.filter(Boolean); usrCombinar();
+    USR.fecha = Date.now(); fbSubirAcceso();
   } catch (e) { USR.error = e.message || 'No se pudo cargar'; }
   USR.cargando = false; if (tab === 'admin') render();
 }
@@ -4155,17 +4288,18 @@ function iaUsrTxt(u, comp) {
 }
 function vAdmUsuarios() {
   const ocup = admEstado && admEstado.estado === 'guardando', comp = clavesCompartidas(), nComp = Object.keys(comp).length;
-  let h = `<h2>Usuarios (${USR.lista.length})</h2>${barraUsr()}${vAdmEstado()}${nComp ? `<div class="note ia-comp-aviso">⚠️ <b>${nComp} personas comparten clave de IA.</b> Cada una debería crear la suya (es gratis): así nadie gasta el cupo de otro. Están marcadas abajo.</div>` : ''}`;
+  let h = `<h2>Usuarios (${USR.lista.length})</h2>${FBX.usr ? '<div class="note ok" style="margin:0 0 10px">🟢 <b>En vivo desde la base central.</b> Lo que cada persona guarda aparece aquí en segundos.</div>' : ''}${barraUsr()}${vAdmEstado()}${nComp ? `<div class="note ia-comp-aviso">⚠️ <b>${nComp} personas comparten clave de IA.</b> Cada una debería crear la suya (es gratis): así nadie gasta el cupo de otro. Están marcadas abajo.</div>` : ''}`;
   if (!USR.lista.length && !USR.cargando) return h + `<div class="empty">Todavía no hay datos.<br><small>Cada persona aparece aquí cuando abre la versión 59 (o una más nueva) con internet.</small></div>`;
   h += `<div class="list">${USR.lista.map(u => { const b = usrBloqueado(u), L = u.leg || {}, yo = u.email === ADMIN_CORREO; return `<div class="item usr ${b ? 'usr-bloq' : ''}">
     <span class="t">${b ? '🚫 ' : ''}${esc(u.nombre)}</span><span class="a"><small>${esc(haceCuanto(u.ultima))}</small></span>
     <span class="s" style="grid-column:1/-1">${esc(u.email)}</span>
     <span class="s" style="grid-column:1/-1">Última vez: ${fmtFH(u.ultima)}${u.version ? ' · app v' + esc(String(u.version).split(' ')[0]) : ''}</span>
+    <span class="s" style="grid-column:1/-1">${u.fb ? '☁️ En la base central' : '⏳ Aún no abre la versión 68'} · Rol: <b>${rolDe(u.email)}</b></span>
     ${iaUsrTxt(u, comp)}
     <span class="s" style="grid-column:1/-1">Legalizaciones: <b>${L.enviadas || 0}</b> enviadas · ${L.aprobadas || 0} aprobadas · ${L.devueltas || 0} devueltas · ${L.pendientes || 0} por aprobar</span>
     ${yo ? '<span class="s" style="grid-column:1/-1">👑 Administrador</span>' : `<span style="grid-column:1/-1;margin-top:6px"><button class="btn ${b ? '' : admBloq === u.email ? 'danger' : ''}" data-act="${b ? 'usr-desbloquear' : 'usr-bloquear'}" data-e="${esc(u.email)}" ${ocup ? 'disabled' : ''}>${b ? 'Desbloquear' : admBloq === u.email ? '¿Bloquear? Toque otra vez' : 'Bloquear'}</button></span>`}
   </div>`; }).join('')}</div>
-  <p class="hint">Una cuenta bloqueada queda por fuera la próxima vez que abra la app con internet. Sus datos no se borran. Aquí aparecen las personas que han abierto la versión 59 o una más nueva.</p>`;
+  <p class="hint">Una cuenta bloqueada queda por fuera de inmediato si tiene la app abierta con internet (versión 68 o más nueva); si no, la próxima vez que la abra. Sus datos no se borran. Aquí aparecen las personas que han abierto la versión 59 o una más nueva.</p>`;
   return h;
 }
 function vAdmAnticipos() {
@@ -4214,6 +4348,7 @@ async function admGuardar(parcial, msgOk) {
 async function bloquearUsuario(email, si) {
   const sha = await shaCorreo(email), l = new Set(central().bloqueados || []);
   if (si) l.add(sha); else l.delete(sha);
+  if (si) { const m = bloqMapa(); m[sha] = email; try { localStorage.setItem('bloq:correos', JSON.stringify(m)); } catch {} }
   admBloq = '';
   await admGuardar({ bloqueados: [...l] }, si ? `${email} quedó bloqueado.` : `${email} puede volver a entrar.`);
   if (si && listaExt().includes(email)) guardarExternos(listaExt().filter(c => c !== email));
@@ -4262,7 +4397,7 @@ function pintarLogin() {
     <p class="hint">Sus gastos se guardan en este equipo y en una carpeta privada de la app en su Google Drive, para verlos desde cualquier equipo con la misma cuenta.</p>
   </div>`;
 }
-window.onLoginOk = email => { programarSync(300); setTimeout(() => publicarResumen(true), 6000); leerModoAdmin(); if (esAdmin()) admCargar(); setTimeout(cargarAprobadores, 1500); setTimeout(cargarExternosAdmin, 2000); setTimeout(() => revisarFichas(true), 4000); loginEstado = { cargando: false, msg: '', config: false }; const p = perfil(); toast('Bienvenido, ' + (p ? p.corto : email)); pintarLogin(); render(); };
+window.onLoginOk = email => { programarSync(300); setTimeout(fbConectar, 1200); setTimeout(() => publicarResumen(true), 6000); leerModoAdmin(); if (esAdmin()) admCargar(); setTimeout(cargarAprobadores, 1500); setTimeout(cargarExternosAdmin, 2000); setTimeout(() => revisarFichas(true), 4000); loginEstado = { cargando: false, msg: '', config: false }; const p = perfil(); toast('Bienvenido, ' + (p ? p.corto : email)); pintarLogin(); render(); };
 window.onLoginError = (msg, config) => { loginEstado = { cargando: false, msg, config: config === 'config' }; pintarLogin(); };
 window.onLogout = () => { pintarLogin(); render(); };
 
@@ -4808,14 +4943,14 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#sheet'
   setTimeout(() => revisarFichas(true), 5000);
   setTimeout(() => { if (enAndroidGoogle() && GW.valido()) carpetaSistema().catch(() => {}); }, 7000);
   setTimeout(() => programarVivo(1000), 12000);
-  setTimeout(() => publicarResumen(), 9000); setInterval(() => { if (document.visibilityState === 'visible') publicarResumen(); }, 120000);
+  setTimeout(() => publicarResumen(), 9000); setInterval(() => { if (document.visibilityState === 'visible') { publicarResumen(); fbReintentar(); } }, 120000); setTimeout(fbConectar, 2500);
   setInterval(() => { if (document.visibilityState !== 'visible') return; revisarFichas(); if (modoAdmin && !ADM.cargando && Date.now() - ADM.fecha > 110000) admCargar(); }, 30000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { setTimeout(() => revisarFichas(true), 3000); if (modoAdmin) setTimeout(admCargar, 1000); } });
   const revisarIA = () => { if ((!iaLista() || !IA.propia) && !syncCorriendo) ofrecerClaveIA(); };
   setTimeout(revisarIA, 6000); setInterval(revisarIA, 60000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(revisarIA, 2500); });
   limpiarEjemplo().then(c => { if (c) render(); }).catch(() => {}).then(() => metaSync()).then(() => sellar()).then(() => programarSync(1200)).catch(e => console.error(e));
-  window.addEventListener('online', () => { programarSync(500); programarVivo(3000); pintarVivo(); });
+  window.addEventListener('online', () => { setTimeout(fbConectar, 1500); programarSync(500); programarVivo(3000); pintarVivo(); });
   window.addEventListener('offline', () => pintarVivo());
   window.addEventListener('offline', () => { if (syncActivo()) { syncEstado = { ...syncEstado, estado: 'offline' }; pintarSyncChip(); } });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') programarSync(500); else if (syncActivo() && SM && SM.pendiente) guardarYa(); });
