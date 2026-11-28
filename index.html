@@ -4424,7 +4424,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '87 (28/11/2026)';
+const APP_VERSION = '88 (28/11/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -4493,13 +4493,7 @@ function vConfig() {
     ${vDriveEstado()}
     <p class="hint" style="margin:0">Si el archivo ya existe en esa carpeta, se reemplaza por la versión nueva. Para subir a una carpeta compartida, la persona que la compartió debe darle permiso de Editor.</p>
     </div>
-    ${puede('emp') ? '' : `<h2>Aviso por correo (Gmail)</h2>
-    <div class="card form">${avisoCentral() ? `<div class="note ok" style="margin:0">✉ Al enviar la legalización a revisión, la app ${avisoCentral().auto ? 'avisa automáticamente' : 'ofrece avisar'} a <b>${esc(avisoCentral().correos.join(', ') || 'nadie')}</b>. <small>(lo fija el administrador)</small></div>
-    <p class="hint" style="margin:0">El aviso sale desde su Gmail${p ? ' (' + esc(p.email) + ')' : ''} con el enlace al archivo y a la carpeta.</p></div>` : `
-    <label class="field"><span>Avisar a (separe los correos con comas)</span><textarea id="dr-correos" rows="2" placeholder="revisor@sistronic.com.co, contabilidad@sistronic.com.co" inputmode="email" autocapitalize="off">${esc(c.correos)}</textarea></label>
-    <label class="row" style="align-items:center;gap:10px;flex-wrap:nowrap"><input id="dr-avisar" type="checkbox" ${c.avisar ? 'checked' : ''} style="width:22px;height:22px;flex:0 0 22px;min-width:0"> <span style="flex:1">Enviar el aviso automáticamente al subir la legalización a Drive</span></label>
-    <p class="hint" style="margin:0">El aviso sale desde su Gmail${p ? ' (' + esc(p.email) + ')' : ''} con el enlace al archivo y a la carpeta.</p>
-    </div>`}`}`;
+    `;
   }
   if (puede('emp')) h += vAvisoCentralCfg();
   if (puede('emp') || haceViaticos()) h += `<h2>Empresa</h2>
