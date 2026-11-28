@@ -3175,7 +3175,7 @@ function datosFicha(d) {
     inicio: v.inicio || '', fin: v.fin || '', enviado: new Date().toISOString(), archivos: [...(d.archivos || []), ...pdfSubidos.map(p => ({ ...p, pdf: true }))], carpetaLink: d.carpetaLink || '', ruta: d.ruta || '' };
   { const ta = totalesAnticipo(v0); base.anticipos = anticiposYMov(v0).filter(a => a.mov !== 'usado').map(a => ({ fecha: a.fecha || '', valor: Number(a.valor) || 0, destino: a.destino === 'tarjeta' ? 'tarjeta' : 'empleado', nota: a.nota || '' })); base.antEmpleado = ta.empleado; base.antTarjeta = ta.tarjeta; }
   base.centro = v0.centroCosto || '';
-  { const C = solComparar(v0); if (C) base.sol = { cons: C.cons, sol: C.sol, leg: C.leg, filas: C.filas.map(f => ({ c: f.c, sol: f.sol, leg: f.leg })) }; }
+  { const C = solComparar(v0); if (C) base.sol = { cons: C.cons, sol: C.sol, leg: C.leg }; }
   base.nGastos = conValor(v).length; base.nFotos = v.gastos.filter(g => g.foto).length;
   base.sistronic = sum(conValor(v).filter(g => g.pagadoPor === 'Sistronic'), g => g.valor);
   if (fin) {
@@ -3324,7 +3324,7 @@ function vFichaDetalle(f) {
   if (p.estado !== 'pendiente') h += `<div class="note ${p.estado === 'aprobado' ? 'ok' : ''}">${p.estado === 'aprobado' ? '✔ Aprobada' : '↩ Devuelta'} el ${fmtFH(p.decididoEn)}${p.decididoPor ? ' por ' + esc(p.decididoPor) : ''}${p.nota ? '<br>Motivo: ' + esc(p.nota) : ''}</div>`;
   const arch = d.archivos || [];
   h += `<div class="row adm-arch">${arch.map((a, i) => a.link ? `<button class="btn" data-act="adm-link" data-i="${i}">${a.pdf ? '📄 PDF de facturas' : arch.filter(x => !x.pdf).length > 1 && /^Resumen/.test(a.nombre) ? '📊 Resumen de cortes' : '📊 Excel de legalización'}</button>` : '').join('')}${d.carpetaLink ? `<button class="btn" data-act="adm-link" data-i="carpeta">📁 Carpeta</button>` : ''}</div>`;
-  if (d.sol && Array.isArray(d.sol.filas)) h += `<h2>Solicitud ${esc(d.sol.cons || '')}: solicitado vs legalizado</h2><div class="tbl-wrap"><table><tr><th>Concepto</th><th class="r">Solicitado</th><th class="r">Legalizado</th></tr>${d.sol.filas.map(f => `<tr><td>${esc(f.c)}</td><td class="r">${f.sol ? fmtCOP(f.sol) : '—'}</td><td class="r" ${f.sol && f.leg > f.sol ? 'style="color:var(--amber);font-weight:700"' : ''}>${fmtCOP(f.leg)}</td></tr>`).join('')}<tr class="tot"><td><b>Total</b></td><td class="r"><b>${fmtCOP(d.sol.sol)}</b></td><td class="r"><b>${fmtCOP(d.sol.leg)}</b></td></tr></table></div>`;
+  if (d.sol) h += `<h2>Solicitud ${esc(d.sol.cons || '')}</h2><div class="tbl-wrap"><table><tr><th>Aprobado en la solicitud</th><th class="r">Legalizado</th><th class="r">Diferencia</th></tr><tr><td><b>${fmtCOP(d.sol.sol)}</b></td><td class="r"><b>${fmtCOP(d.sol.leg)}</b></td><td class="r" ${d.sol.leg > d.sol.sol ? 'style="color:var(--amber);font-weight:700"' : ''}>${fmtCOP(d.sol.sol - d.sol.leg)}</td></tr></table></div>`;
   if (d.lineas) h += `<h2>Formato FO-AD-03</h2><div class="tbl-wrap"><table><tr><th>Concepto</th><th class="r">Cant.</th><th>Factura</th><th class="r">Valor</th></tr>${d.lineas.map(l => `<tr><td>${esc(l.d)}</td><td class="r">${l.n}</td><td>${esc(l.f)}</td><td class="r">${fmtCOP(l.t)}</td></tr>`).join('')}<tr class="tot"><td colspan="3"><b>Total</b></td><td class="r"><b>${fmtCOP(d.total)}</b></td></tr></table></div>`;
   if (d.cortes) h += `<h2>Cortes del proyecto</h2><div class="tbl-wrap"><table><tr><th>Corte</th><th class="r">Gastos</th><th class="r">Legalizado</th><th class="r">Saldo</th><th>Estado</th></tr>${d.cortes.map(c => `<tr><td>${esc(c.nombre)}</td><td class="r">${c.n}</td><td class="r">${fmtCOP(c.total)}</td><td class="r">${fmtCOP(c.saldo)}</td><td>${esc(c.estado)}</td></tr>`).join('')}</table></div>`;
   if (d.porOS && d.porOS.length) h += `<h2>Resumen por orden de servicio</h2><div class="tbl-wrap"><table><tr><th>OS</th><th>Cliente</th><th class="r">Gastos</th><th class="r">Empleado</th><th class="r">Sistronic</th></tr>${d.porOS.map(o => `<tr><td>${esc(o.os || 'Sin OS')}</td><td>${esc(o.cliente)}</td><td class="r">${o.n}</td><td class="r">${fmtCOP(o.emp)}</td><td class="r">${fmtCOP(o.sis)}</td></tr>`).join('')}</table></div>`;
@@ -4900,11 +4900,10 @@ function solComparar(v0) {
 }
 function vSolComparar(v0) {
   const C = solComparar(v0); if (!C) return '';
-  const bar = f => { const p = f.sol ? Math.min(100, f.leg / f.sol * 100) : 100; return `<div class="bar2"><i class="${f.leg > f.sol ? 'w' : ''}" style="width:${p}%"></i></div>`; };
-  const dif = C.sol - C.leg;
+  const dif = C.sol - C.leg, p = C.sol ? Math.min(100, C.leg / C.sol * 100) : 100;
   return `<div class="no-print sol-cmp-box"><div class="sec-h"><h2>Solicitado vs legalizado</h2><span class="chip st-LEGALIZADO">${esc(C.cons)}</span></div>
-  ${C.filas.map(f => `<div class="cmp"><div class="h"><span>${cpIcono(f.c)} ${esc(f.c)}</span><b class="num">${fmtCOP(f.leg)} <small>/ ${f.sol ? fmtCOP(f.sol) : 'no solicitado'}</small></b></div>${bar(f)}${f.sol && f.leg > f.sol ? `<small class="cmp-w">⚠ ${fmtCOP(f.leg - f.sol)} por encima de lo solicitado</small>` : ''}</div>`).join('')}
-  <div class="cmp cmp-tot"><div class="h"><b>Total</b><b class="num">${fmtCOP(C.leg)} <small>/ ${fmtCOP(C.sol)}</small></b></div><small>${dif >= 0 ? 'Queda por legalizar del monto aprobado' : 'Gastado por encima del monto aprobado'}: <b>${fmtCOP(Math.abs(dif))}</b>. Solo cuenta lo pagado por el empleado.</small></div></div>`;
+  <div class="cmp cmp-tot"><div class="h"><span>Legalizado / aprobado</span><b class="num">${fmtCOP(C.leg)} <small>/ ${fmtCOP(C.sol)}</small></b></div><div class="bar2"><i class="${dif < 0 ? 'w' : ''}" style="width:${p}%"></i></div>
+  <small>${dif >= 0 ? 'Queda por legalizar del monto aprobado' : 'Gastado por encima del monto aprobado'}: <b>${fmtCOP(Math.abs(dif))}</b>. Solo cuenta lo pagado por el empleado.</small></div></div>`;
 }
 
 /* ---------- FO-AD-02 en PDF (carta, una página) ---------- */
