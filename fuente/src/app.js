@@ -5,7 +5,7 @@
    Legalización FO-AD-03 -> Legalización  |  Listas -> Ajustes (Viaje) */
 
 const LISTAS_DEF = {
-  'Transporte': ['Taxi','Uber','DiDi','InDrive','Bus','Transporte público','Transporte intermunicipal','Transporte municipal','Transporte aeropuerto','Combustible','Peajes','Parqueadero','Otros transportes'],
+  'Transporte': ['Tiquete aéreo','Taxi','Uber','DiDi','InDrive','Bus','Transporte público','Transporte intermunicipal','Transporte municipal','Transporte aeropuerto','Combustible','Peajes','Parqueadero','Otros transportes'],
   'Alimentación': ['Desayuno','Almuerzo','Cena','Refrigerio','Bebidas','Otros alimentos'],
   'Alojamiento': ['Hotel','Hostal','Airbnb','Apartamento','Otros alojamientos'],
   'Otros gastos': ['Lavandería','Papelería','Materiales','Herramientas','Mensajería','Internet','Imprevistos','Otros']
@@ -362,7 +362,7 @@ function render() {
   $('#tabs').innerHTML = TABS.slice(0, 2).map(bt).join('') + `<button class="tab-nuevo" data-act="nuevo-gasto" aria-label="Registrar gasto" ${viajeBloqueado(v) ? 'aria-disabled="true"' : ''}><i>${ICON.plus}</i><span>Registrar</span></button>` + TABS.slice(2).map(bt).join('');
   $('#fab').hidden = true; // el botón de registrar ahora va en el centro de la barra inferior
   const main = $('#main');
-  main.innerHTML = vVolverOS() + (tb === 'gastos' ? vVistasG() : '') + (tab === 'legal' && !viajeBloqueado(v) ? vFaltanDatos(v) : '') + ({ inicio: vInicio, gastos: vGastos, resumen: vResumen, facturas: vFacturas, legal: vLegal, viaje: vViaje, config: vConfig, conceptos: vConceptos, admin: vAdmin })[tab](v);
+  main.innerHTML = vVolverOS() + (tb === 'gastos' ? vVistasG() : '') + (tab === 'legal' && !viajeBloqueado(v) ? vFaltanDatos(v) : '') + ({ inicio: vInicio, gastos: vGastos, resumen: vResumen, facturas: vFacturas, legal: vLegal, viaje: vViaje, config: vConfig, conceptos: vConceptos, admin: vAdmin, tiquetes: vTiquetes })[tab](v);
   if (tab === 'legal' && viajeBloqueado(v)) main.querySelectorAll('[data-vf]').forEach(x => { x.disabled = true; });
   pintarAvatar(); pintarAvisosBtn(); if (tab === 'inicio') activarCarrusel();
   main.focus({ preventScroll: true });
@@ -385,7 +385,7 @@ function vInicio(v) {
   const qa = (act, ic, l, cls = '') => `<button class="qa-b ${cls}" data-act="${act}"><i>${ic}</i><span>${l}</span></button>`;
   const qaTab = (tb, ic, l) => `<button class="qa-b" data-tab="${tb}"><i>${ic}</i><span>${l}</span></button>`;
   return `${vMigCard()}<div class="hola">${p ? `Hola, ${esc(p.corto)} 👋` : 'Hola 👋'}<span id="sync-dot">${syncDotHTML()}</span></div>
-  ${bloq ? vAvisoBloqueo(v) : ''}
+  ${bloq ? vAvisoBloqueo(v) : ''}${vTqBanner()}
   <div class="carrusel" id="carrusel">${tarjetas.join('')}</div>
   <div class="puntos" id="puntos">${tarjetas.map((_, i) => `<i class="${i ? '' : 'on'}"></i>`).join('')}</div>
   <div class="qa">${bloq ? qa('new-trip', ICON.plus, 'Nuevo viaje', 'rojo') : qa('nuevo-gasto', ICON.plus, 'Registrar gasto', 'rojo') + qa('escanear', ICON.cam, 'Escanear factura')}${qaTab('resumen', ICON.resumen, 'Resumen')}${bloq ? qaTab('legal', ICON.legal, 'Ver legalización') : qa('ir-enviar', ICON.send, 'Enviar a revisión')}</div>
@@ -414,6 +414,7 @@ function listaAvisos() {
   if (nDup) out.push({ c: 'red', h: `<div class="note dup">⛔ <b>${nDup === 1 ? 'Hay una factura registrada más de una vez' : `Hay ${nDup} facturas registradas más de una vez`}</b> en este viaje.<div class="row" style="margin-top:8px"><button class="btn dup-btn" data-act="dup-abrir">Revisar y eliminar repetidas</button></div></div>` });
   if (!viajeBloqueado(v)) { const f = vFaltanDatos(v); if (f) out.push({ h: f }); }
   const r = vRecordatorio(); if (r) out.push({ h: r });
+  try { const a = tqAviso(); if (a) out.push(a); } catch (e) { console.error(e); }
   if (esAdmin()) { const n = admPend(); if (n) out.push({ h: `<div class="note">✅ Tiene <b>${n} legalizaci${n === 1 ? 'ón' : 'ones'} por aprobar</b>.<div class="row" style="margin-top:8px"><button class="btn" data-act="adm-modo" data-m="aprob">Ir a Aprobaciones</button></div></div>` }); }
   const sc = syncChipHTML(); if (sc && /s-(auth|espera|error|offline)/.test(sc)) out.push({ h: `<div class="note">${sc}</div>` });
   if (vivoActivo()) { const vc = vivoChipHTML(v); if (/vivo (pend|err)/.test(vc)) out.push({ h: vc }); }
@@ -456,6 +457,7 @@ function pintarMenu() {
       ${it('data-tab="inicio"', '🏠', 'Inicio', '', !modoAdmin && tb === 'inicio')}
       ${it('data-tab="resumen"', '📊', 'Resumen y gráficas', '', !modoAdmin && tab === 'resumen')}
       ${it('data-tab="facturas"', '🧾', 'Facturas y proveedores', '', !modoAdmin && tab === 'facturas')}
+      ${it('data-act="tq-ir"', '✈️', 'Tiquetes aéreos', tqPendientes().length ? `<b class="n">${tqPendientes().length}</b>` : '', !modoAdmin && tab === 'tiquetes')}
       ${it('data-act="xlsx"', '📤', 'Exportar a Excel')}
       ${it('data-act="print-go"', '🖨️', 'Imprimir / guardar PDF')}
     </div>
@@ -2355,9 +2357,9 @@ const GW = {
     if (!GOOGLE_CLIENT_ID) return Promise.reject(Object.assign(new Error('Falta configurar el acceso de la app en Google Cloud (ID de cliente web).'), { config: true }));
     const go = () => new Promise((res, rej) => {
       const c = google.accounts.oauth2.initTokenClient({
-        client_id: GOOGLE_CLIENT_ID, scope: G_SCOPES, include_granted_scopes: true,
+        client_id: GOOGLE_CLIENT_ID, scope: G_SCOPES + (tqOn() ? ' ' + GMAIL_RO : ''), include_granted_scopes: true,
         callback: r => {
-          if (r && r.access_token) { this.tok = r.access_token; this.exp = Date.now() + (Number(r.expires_in) || 3600) * 1000; try { localStorage.setItem('g:tok', JSON.stringify([this.tok, this.exp])); } catch {} res(this.tok); setTimeout(() => { window.programarSync && programarSync(800); window.programarVivo && programarVivo(5000); window.fbConectar && fbConectar(); }, 0); }
+          if (r && r.access_token) { this.ls('scope', r.scope || ''); this.tok = r.access_token; this.exp = Date.now() + (Number(r.expires_in) || 3600) * 1000; try { localStorage.setItem('g:tok', JSON.stringify([this.tok, this.exp])); } catch {} res(this.tok); setTimeout(() => { window.programarSync && programarSync(800); window.programarVivo && programarVivo(5000); window.fbConectar && fbConectar(); window.tqAuto && setTimeout(tqAuto, 15000); }, 0); }
           else rej(new Error(r && r.error === 'access_denied' ? 'Inicio de sesión cancelado.' : 'Google no entregó el permiso (' + ((r && r.error) || 'sin respuesta') + ').'));
         },
         error_callback: e => rej(new Error(e && e.type === 'popup_closed' ? 'Inicio de sesión cancelado.' : e && e.type === 'popup_failed_to_open' ? 'El navegador bloqueó la ventana de Google. Toque el botón otra vez.' : 'No se pudo abrir el inicio de sesión de Google.'))
@@ -2538,6 +2540,8 @@ function registros() {
     });
   }
   for (const [k, p] of Object.entries(S.proveedores || {})) R['p:' + k] = p;
+  for (const [k, t] of Object.entries(S.tiquetes || {})) R['tq:' + k] = t;
+  if (S.tqVistos && Object.keys(S.tqVistos).length) R.tqx = { v: S.tqVistos };
   R.cfg = { listas: S.listas || null, empresa: S.empresa || null, conceptosCfg: S.conceptosCfg || null, conceptosOff: S.conceptosOff || null, firma: S.firma || '', firmaQuitada: S.firmaQuitada || 0, osClientes: S.osClientes || null };
   for (const [k, x] of Object.entries(S.perfil || {})) R.cfg['perfil.' + k] = x;
   for (const [k, x] of Object.entries(S.drive || {})) R.cfg['drive.' + k] = x;
@@ -2612,6 +2616,8 @@ function aplicarRegistros(F) {
   S.viajes = ids.map(id => vs[id]);
   const P = {}; for (const [k, x] of Object.entries(F.recs)) if (k.startsWith('p:')) P[k.slice(2)] = x.d;
   S.proveedores = P;
+  const T = {}; for (const [k, x] of Object.entries(F.recs)) if (k.startsWith('tq:') && x.d && x.d.id) T[k.slice(3)] = x.d;
+  S.tiquetes = T; if (F.recs.tqx && F.recs.tqx.d && F.recs.tqx.d.v) S.tqVistos = F.recs.tqx.d.v;
   const c = F.recs.cfg && F.recs.cfg.d;
   const ia = F.recs.ia && F.recs.ia.d;
   if (ia) { IA = Object.assign(IA, ia); DB.set('ia', IA); }
@@ -3378,7 +3384,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '71 (28/11/2026)';
+const APP_VERSION = '72 (28/11/2026)';
 function abrirConfig() {
   if (cfgAbierta) { tab = 'config'; render(); window.scrollTo(0, 0); return; }
   $('#sheet').innerHTML = `<div class="sheet-back" data-close="1"><form class="sheet anim" id="cfg-form" autocomplete="off">
@@ -4676,6 +4682,16 @@ document.addEventListener('click', async e => {
     case 'menu-cerrar': cerrarMenu(); break;
     case 'menu-viajes': cerrarMenu(); if (modoAdmin) ponerModoAdmin(false); abrirViajes(); break;
     case 'avisos': abrirAvisos(); break;
+    case 'tq-ir': if (modoAdmin) ponerModoAdmin(false); tab = 'tiquetes'; render(); window.scrollTo(0, 0); break;
+    case 'tq-activar': tqActivar(); break;
+    case 'tq-no': try { localStorage.setItem('tq:no:' + correoActual(), '1'); } catch {} pintarAvisosBtn(); break;
+    case 'tq-buscar': tqBuscar(true); break;
+    case 'tq-asignar': tqElegirViaje(t.dataset.id); break;
+    case 'tq-a-viaje': tqAsignar(t.dataset.id, t.dataset.v); break;
+    case 'tq-descartar': tqEstado(t.dataset.id, 'descartado'); break;
+    case 'tq-recuperar': tqEstado(t.dataset.id, 'pendiente'); break;
+    case 'tq-correo': { const x = (S.tiquetes || {})[t.dataset.id]; if (x) window.open(`https://mail.google.com/mail/?authuser=${encodeURIComponent(correoActual())}#all/${encodeURIComponent(x.hilo || x.msg)}`, '_blank', 'noopener'); break; }
+    case 'tq-ver-todos': tqVerTodos = !tqVerTodos; render(); break;
     case 'nuevo-gasto': cerrarMenu(); abrirGasto(); break;
     case 'escanear': { const v = viaje(); if (viajeBloqueado(v)) { abrirGasto(); break; } abrirGasto(); const f = $('#g-file'); if (f) f.click(); break; }
     case 'ir-enviar': tab = 'legal'; render(); window.scrollTo(0, 0); setTimeout(() => { const b = document.querySelector('[data-act="drive-xlsx"]'); if (b) b.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 120); break;
@@ -4868,6 +4884,269 @@ document.addEventListener('change', async e => {
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#sheet').innerHTML) cerrarSheet(); });
 
+
+/* ---------- Tiquetes aéreos desde el correo (v72) ----------
+   Con permiso del usuario, la app revisa su Gmail al abrirse, lee con Gemini las confirmaciones de compra de tiquetes
+   y las deja como gasto "Pagado por Sistronic" en "Tiquetes por asignar". El usuario solo escoge el viaje.
+   Cada tiquete es un registro 'tq:<id>' (se sincroniza como los gastos); los correos revisados que no eran tiquetes van en 'tqx'. */
+const GMAIL_RO = 'https://www.googleapis.com/auth/gmail.readonly';
+const GM_API = 'https://gmail.googleapis.com/gmail/v1/users/me';
+const TQ_Q = 'newer_than:45d -in:sent -in:drafts -in:chats {from:avianca from:latam from:latamairlines from:jetsmart from:satena from:wingo from:clicair from:copaair from:copa from:iberia from:aa.com from:united from:aviatur from:despegar from:viajala from:kiwi.com from:expedia from:almundo subject:tiquete subject:tiquetes subject:"e-ticket" subject:eticket subject:itinerario subject:boleto subject:"confirmación de compra" subject:"confirmacion de compra" subject:"reserva confirmada" subject:vuelo}';
+const TQ_CADA = 30 * 60000;
+let TQ = { corriendo: false, msg: '', error: '' }, tqVerTodos = false;
+function tqOn() { try { return localStorage.getItem('tq:on:' + (GW.ls('email') || '').toLowerCase()) === '1'; } catch { return false; } }
+const tqPermiso = () => /gmail\.readonly/.test(GW.ls('scope') || '');
+const tqUlt = () => { try { return Number(localStorage.getItem('tq:ult:' + correoActual()) || 0); } catch { return 0; } };
+const tqTodos = () => Object.values(S.tiquetes || {}).filter(x => x && x.id && x.g);
+// Si dos celulares registraron el mismo correo a la vez, se muestra uno solo
+function tqUnicos(l) {
+  const vistos = new Set(), out = [];
+  for (const x of [...l].sort((a, b) => (a.creado || '').localeCompare(b.creado || ''))) { const k = x.msg || x.id, n = normFact(x.numero); if (vistos.has(k) || (n && vistos.has('n:' + n))) continue; vistos.add(k); if (n) vistos.add('n:' + n); out.push(x); }
+  return out;
+}
+const tqPendientes = () => S ? tqUnicos(tqTodos()).filter(x => x.estado === 'pendiente') : [];
+
+function tqActivar() {
+  if (!(window.Android && Android.web && GW.ls('email'))) { toast('Primero inicie sesión con Google'); return; }
+  try { localStorage.setItem('tq:on:' + correoActual(), '1'); } catch {}
+  TQ.error = '';
+  if (tqPermiso() && GW.valido()) { tqBuscar(true); return; }
+  GW.tok = ''; GW.exp = 0; // pide un permiso nuevo que incluya leer el correo
+  GW.pedir().then(() => {
+    if (!tqPermiso()) { TQ.error = 'Google no entregó el permiso para leer el correo. Toque "Permitir" otra vez y marque la casilla de Gmail.'; render(); return; }
+    toast('Listo: la app buscará sus tiquetes aéreos cada vez que la abra'); render(); tqBuscar(true);
+  }).catch(e => { TQ.error = e.message || 'No se pudo pedir el permiso'; render(); });
+}
+function tqAuto() {
+  if (!S || TQ.corriendo || document.visibilityState !== 'visible' || !tqOn() || !tqPermiso() || !GW.valido() || !navigator.onLine) return;
+  if (Date.now() - tqUlt() < TQ_CADA) return;
+  if (syncActivo() && syncEstado.estado !== 'ok') return; // espera a tener los datos de la nube al día, para no repetir tiquetes
+  tqBuscar(false);
+}
+function pintarTQ() { const el = $('#tq-estado'); if (el) el.innerHTML = vTqEstado(); }
+
+const b64url = s => String(s || '').replace(/-/g, '+').replace(/_/g, '/');
+function htmlATexto(h) {
+  try { const d = new DOMParser().parseFromString(h, 'text/html'); d.querySelectorAll('style,script,head').forEach(x => x.remove()); d.querySelectorAll('br,p,div,tr,li,h1,h2,h3,td').forEach(x => x.append(' \n')); return (d.body ? d.body.textContent : '').replace(/[ \t ]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim(); }
+  catch { return String(h).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '); }
+}
+const utf8De = b64 => { try { return new TextDecoder().decode(b64Bytes(b64url(b64))); } catch { return ''; } };
+// Lee un correo: asunto, remitente, texto y el primer PDF adjunto
+async function tqCorreo(id, conPdf = true) {
+  const m = await GW.api('GET', `${GM_API}/messages/${encodeURIComponent(id)}?format=full`);
+  const H = n => (((m.payload && m.payload.headers) || []).find(h => h.name.toLowerCase() === n) || {}).value || '';
+  let plano = '', html = '', pdf = null;
+  (function rec(p) {
+    if (!p) return;
+    const mt = (p.mimeType || '').toLowerCase(), fn = p.filename || '';
+    if ((mt === 'application/pdf' || /\.pdf$/i.test(fn)) && !pdf && p.body && (p.body.attachmentId || p.body.data) && (p.body.size || 0) < 8e6) pdf = { nombre: fn || 'tiquete.pdf', att: p.body.attachmentId || '', data: p.body.data || '' };
+    else if (mt === 'text/plain' && !fn && p.body && p.body.data) plano += utf8De(p.body.data) + '\n';
+    else if (mt === 'text/html' && !fn && p.body && p.body.data) html += utf8De(p.body.data) + '\n';
+    (p.parts || []).forEach(rec);
+  })(m.payload);
+  let pdfB64 = '';
+  if (pdf && conPdf) { const d = pdf.data || (await GW.api('GET', `${GM_API}/messages/${encodeURIComponent(id)}/attachments/${encodeURIComponent(pdf.att)}`)).data || ''; pdfB64 = b64url(d).replace(/\s+/g, ''); while (pdfB64.length % 4) pdfB64 += '='; }
+  const texto = (html ? htmlATexto(html) : '') || plano.trim();
+  return { id: m.id, hilo: m.threadId || '', asunto: H('subject'), de: H('from'), fecha: m.internalDate ? new Date(Number(m.internalDate)).toISOString() : '', texto, pdfNombre: pdf ? pdf.nombre : '', pdfB64 };
+}
+async function leerTiqueteIA(c) {
+  const prompt = `Eres un asistente contable en Colombia. Te paso un correo electrónico (y su PDF adjunto si lo trae). Decide si es la CONFIRMACIÓN DE COMPRA o EMISIÓN de un tiquete aéreo (con valor pagado, número de tiquete o código de reserva) y devuelve SOLO un JSON con:
+- es_tiquete: true solo si es la compra/emisión de un tiquete aéreo. false si es publicidad, recordatorio de check-in, pasabordo, encuesta, cambio de itinerario sin pago, reserva de hotel o carro, o cualquier otra cosa.
+- aerolinea: nombre de la aerolínea (ej. "Avianca", "LATAM", "JetSMART", "Satena", "Wingo", "Clic").
+- agencia: agencia de viajes si la compra fue por agencia, si no "".
+- emisor_nit y emisor_razon_social: NIT (solo dígitos, sin dígito de verificación) y razón social de quien vende/factura (aerolínea o agencia), si aparecen. NUNCA los del comprador SISTRONIC (${empresaCfg().razon || 'SISTEMAS ELECTRONICOS S.A.S.'}${soloDig(empresaCfg().nit) ? ', NIT ' + soloDig(empresaCfg().nit) : ''}).
+- numero_tiquete: número de tiquete electrónico (normalmente 13 dígitos, ej. "1342100123456"); si hay varios, sepárelos con coma.
+- codigo_reserva: código de reserva/PNR (6 letras y números).
+- numero_factura y cufe: si el correo trae factura electrónica.
+- pasajeros: lista con el nombre de cada pasajero.
+- ruta: códigos IATA de la ruta completa separados por guion (ej. "BOG-CLO-BOG"). Si no hay códigos, use las ciudades.
+- origen y destino: ciudades del primer trayecto de ida.
+- fecha_compra, fecha_ida, fecha_regreso: AAAA-MM-DD ("" si no hay regreso).
+- valor_total: valor TOTAL pagado (tarifa + impuestos + tasas + cargos) como número sin puntos ni símbolos.
+- moneda: "COP", "USD", etc.
+- tarifa_base, iva_valor, tasas_impuestos: números (0 si no aparecen).
+- medio_pago: uno de: ${MEDIOS_PAGO.join(', ')} o "".
+No invente datos: si algo no aparece deje "" o 0.`;
+  const props = {}; for (const k of ['aerolinea', 'agencia', 'emisor_nit', 'emisor_razon_social', 'numero_tiquete', 'codigo_reserva', 'numero_factura', 'cufe', 'ruta', 'origen', 'destino', 'fecha_compra', 'fecha_ida', 'fecha_regreso', 'moneda', 'medio_pago']) props[k] = { type: 'STRING' };
+  for (const k of ['valor_total', 'tarifa_base', 'iva_valor', 'tasas_impuestos']) props[k] = { type: 'NUMBER' };
+  props.es_tiquete = { type: 'BOOLEAN' }; props.pasajeros = { type: 'ARRAY', items: { type: 'STRING' } };
+  const parts = [];
+  if (c.pdfB64) parts.push({ inline_data: { mime_type: 'application/pdf', data: c.pdfB64 } });
+  parts.push({ text: `${prompt}\n\nDe: ${c.de}\nAsunto: ${c.asunto}\nFecha del correo: ${c.fecha.slice(0, 10)}\n\nTexto del correo:\n${c.texto.slice(0, 20000)}` });
+  let r;
+  try { r = await iaFetch({ contents: [{ role: 'user', parts }], generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: { type: 'OBJECT', properties: props, required: ['es_tiquete'] } } }, { intentos: 2, porLlamada: 45000, total: 90000, progreso: () => {} }); }
+  catch (e) { throw new Error(iaErrorExc(e)); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(iaErrorES(r.status, j && j.error && j.error.message)), { status: r.status });
+  const txt = ((j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || []).map(p => p.text || '').join('');
+  const mm = txt.match(/\{[\s\S]*\}/); if (!mm) throw new Error('Gemini no devolvió datos del tiquete');
+  const d = JSON.parse(mm[0]), s = x => (x == null ? '' : String(x)).trim();
+  const f = x => { const t = s(x), a = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/); const iso = a ? `${a[1]}-${pad(a[2])}-${pad(a[3])}` : ''; return iso && !isNaN(parseISO(iso)) ? iso : ''; };
+  const n = x => { const v = typeof x === 'number' ? x : parseValor(x); return v > 0 ? Math.round(v) : ''; };
+  return { es: d.es_tiquete === true, aerolinea: s(d.aerolinea), agencia: s(d.agencia), nit: soloDig(d.emisor_nit).slice(0, 10), razon: s(d.emisor_razon_social), numero: s(d.numero_tiquete).replace(/\s+/g, ''), reserva: s(d.codigo_reserva).toUpperCase(), factura: s(d.numero_factura), cufe: s(d.cufe).replace(/\s+/g, ''),
+    pasajeros: (Array.isArray(d.pasajeros) ? d.pasajeros : []).map(s).filter(Boolean).slice(0, 9), ruta: s(d.ruta).toUpperCase(), origen: s(d.origen), destino: s(d.destino), compra: f(d.fecha_compra), ida: f(d.fecha_ida), regreso: f(d.fecha_regreso),
+    valor: n(d.valor_total), moneda: s(d.moneda).toUpperCase() || 'COP', base: n(d.tarifa_base), iva: n(d.iva_valor), tasas: n(d.tasas_impuestos), medio: MEDIOS_PAGO.find(o => o.toLowerCase() === s(d.medio_pago).toLowerCase()) || '' };
+}
+// Concepto y subconcepto para el tiquete, según las listas del usuario
+function tqConcepto() {
+  for (const [c, subs] of Object.entries(S.listas || {})) { const x = (subs || []).find(y => /a[eé]re|tiquete|vuelo|avi[oó]n/i.test(y)); if (x) return [c, x]; }
+  const tr = S.listas && S.listas['Transporte'];
+  if (tr) { if (!conceptosFijos()) { tr.unshift('Tiquete aéreo'); return ['Transporte', 'Tiquete aéreo']; } return ['Transporte', tr.find(y => /otros/i.test(y)) || tr[0] || '']; }
+  const c = Object.keys(S.listas || {})[0] || 'Transporte'; return [c, ((S.listas || {})[c] || [])[0] || ''];
+}
+// ¿Ya está registrado? (mismo número de tiquete o reserva, en tiquetes o en gastos de cualquier viaje)
+function tqYaExiste(d, msgId) {
+  const nums = [...d.numero.split(','), d.reserva].map(normFact).filter(x => x.length >= 5);
+  for (const x of tqTodos()) { if (x.msg === msgId) return true; if (nums.some(k => k === normFact(x.reserva) || String(x.numero || '').split(',').map(normFact).includes(k))) return true; }
+  for (const v of S.viajes) for (const g of v.gastos) {
+    if (g.tq && (S.tiquetes || {})[g.tq] && S.tiquetes[g.tq].msg === msgId) return true;
+    const gf = normFact(g.factura), go = normFact(g.obs);
+    if (nums.some(k => k === gf || (go && go.includes(k)))) return true;
+  }
+  return false;
+}
+async function tqProcesar(id) {
+  const c = await tqCorreo(id);
+  const d = await leerTiqueteIA(c);
+  if (!d.es || !(d.valor || d.numero || d.reserva)) { (S.tqVistos = S.tqVistos || {})[id] = Date.now(); return false; }
+  if (tqYaExiste(d, id)) { (S.tqVistos = S.tqVistos || {})[id] = Date.now(); return false; }
+  const [concepto, sub] = tqConcepto(), tid = uid(), gid = uid(), prov = d.aerolinea || d.agencia || 'Aerolínea';
+  const obs = [d.reserva && 'Reserva ' + d.reserva, d.numero && 'Tiquete ' + d.numero, d.pasajeros.length && 'Pasajero' + (d.pasajeros.length > 1 ? 's' : '') + ': ' + d.pasajeros.join(', '), d.ida && 'Ida ' + fmtFecha(d.ida), d.regreso && 'Regreso ' + fmtFecha(d.regreso), d.compra && 'Comprado ' + fmtFecha(d.compra), d.agencia && d.aerolinea && 'Agencia ' + d.agencia, d.moneda !== 'COP' && 'Valor en ' + d.moneda].filter(Boolean).join(' · ');
+  const g = { id: gid, fecha: d.ida || d.compra || (c.fecha || '').slice(0, 10) || todayISO(), concepto, sub, proveedor: prov, desc: ('Tiquete aéreo ' + (d.ruta || [d.origen, d.destino].filter(Boolean).join('-'))).trim(), valor: d.valor, pagadoPor: 'Sistronic',
+    factura: d.factura || d.numero.split(',')[0] || d.reserva, soporte: c.pdfB64 ? 'Sí' : 'No', obs, foto: false, tq: tid };
+  if (d.nit) g.nit = d.nit; if (d.razon) g.razon = d.razon; if (d.cufe) g.cufe = d.cufe; if (d.iva) g.iva = d.iva; if (d.base) g.subtotal = d.base; if (d.medio) g.medioPago = d.medio;
+  if (d.factura) g.tipoDoc = 'Factura electrónica de venta';
+  const tq = { id: tid, msg: id, hilo: c.hilo, asunto: c.asunto.slice(0, 200), de: c.de.slice(0, 120), recibido: c.fecha, creado: new Date().toISOString(), estado: 'pendiente', numero: d.numero, reserva: d.reserva, ruta: d.ruta, origen: d.origen, destino: d.destino, ida: d.ida, regreso: d.regreso, pasajeros: d.pasajeros, pdf: c.pdfNombre || '', g };
+  if (c.pdfB64) { try { const p = await pdfAImagen(new Blob([b64Bytes(c.pdfB64)], { type: 'application/pdf' })); await DB.set('foto:' + gid, p.src); } catch (e) { console.warn('No se pudo convertir el PDF del tiquete', e); } }
+  (S.tiquetes = S.tiquetes || {})[tid] = tq;
+  return true;
+}
+async function tqBuscar(manual) {
+  if (TQ.corriendo || !S) return;
+  if (!tqOn()) { if (manual) tqActivar(); return; }
+  if (!tqPermiso() || !GW.valido()) { if (manual) tqActivar(); return; }
+  if (!iaLista()) { TQ.error = 'sinia'; pintarTQ(); if (manual) toast('Para leer los tiquetes necesita su clave de Gemini'); return; }
+  if (!navigator.onLine) { if (manual) toast('Sin internet'); return; }
+  TQ.corriendo = true; TQ.error = ''; TQ.msg = 'Buscando tiquetes en su correo…'; pintarTQ();
+  let nuevos = 0, revisados = 0;
+  try {
+    const l = (await GW.api('GET', `${GM_API}/messages?maxResults=40&q=${encodeURIComponent(TQ_Q)}`)).messages || [];
+    const vistos = new Set([...Object.keys(S.tqVistos || {}), ...tqTodos().map(x => x.msg)]);
+    const errs = (() => { try { return JSON.parse(localStorage.getItem('tq:err') || '{}') || {}; } catch { return {}; } })();
+    const pend = l.filter(m => !vistos.has(m.id) && (errs[m.id] || 0) < 3).slice(0, manual ? 8 : 5);
+    for (let i = 0; i < pend.length; i++) {
+      TQ.msg = `Leyendo correo ${i + 1} de ${pend.length}…`; pintarTQ();
+      try { if (await tqProcesar(pend[i].id)) nuevos++; revisados++; }
+      catch (e) {
+        console.warn('Tiquete', pend[i].id, e); errs[pend[i].id] = (errs[pend[i].id] || 0) + 1;
+        if (e.status === 429 || e.status === 400 || e.status === 401 || e.status === 403 || /cupo|clave/i.test(e.message || '')) { TQ.error = e.message; break; }
+      }
+    }
+    try { localStorage.setItem('tq:err', JSON.stringify(errs)); localStorage.setItem('tq:ult:' + correoActual(), String(Date.now())); } catch {}
+    // Los correos revisados que no eran tiquetes se olvidan a los 90 días (para que la lista no crezca)
+    const lim = Date.now() - 90 * 864e5; for (const [k, t] of Object.entries(S.tqVistos || {})) if (t < lim) delete S.tqVistos[k];
+  } catch (e) {
+    if (e.status === 403 && /scope|insufficient|permission/i.test(e.message || '')) { GW.ls('scope', (GW.ls('scope') || '').replace(GMAIL_RO, '')); TQ.error = 'Falta el permiso para leer el correo. Toque "Permitir" otra vez.'; }
+    else TQ.error = e.message || 'No se pudo revisar el correo';
+  } finally { TQ.corriendo = false; TQ.msg = ''; }
+  if (revisados) await guardar();
+  if (nuevos) toast(`✈️ ${nuevos === 1 ? 'Llegó 1 tiquete aéreo' : `Llegaron ${nuevos} tiquetes aéreos`}: solo falta asignarlo${nuevos === 1 ? '' : 's'} al viaje`, 5000);
+  else if (manual && !TQ.error) toast('No hay tiquetes nuevos en su correo');
+  if (!hojaAbierta() && !escribiendo()) render(); else { pintarTQ(); pintarAvisosBtn(); }
+}
+function tqSugeridos(tq) {
+  const f = parseISO(tq.ida || tq.g.fecha), dia = 864e5;
+  return S.viajes.filter(v => !viajeBloqueado(v)).map(v => {
+    const a = parseISO(v.inicio), b = parseISO(v.fin || v.inicio); let dist = 999;
+    if (f && a && b) dist = f < a ? (a - f) / dia : f > b ? (f - b) / dia : 0;
+    return { v, dist };
+  }).sort((x, y) => x.dist - y.dist || (y.v.inicio || '').localeCompare(x.v.inicio || ''));
+}
+function tqElegirViaje(id) {
+  const tq = (S.tiquetes || {})[id]; if (!tq) return;
+  const l = tqSugeridos(tq);
+  $('#sheet').innerHTML = `<div class="sheet-back" data-close="1"><div class="sheet anim"><div class="sheet-head"><h3>¿A qué viaje va este tiquete?</h3><button class="x" data-close="1" aria-label="Cerrar">×</button></div>
+    <p class="hint">✈️ ${esc(tq.g.proveedor)} · ${esc(tq.ruta || tq.g.desc)}${tq.ida ? ' · ida ' + fmtFecha(tq.ida) : ''} · <b class="num">${fmtCOP(tq.g.valor)}</b></p>
+    ${l.length ? `<div class="list">${l.map(({ v, dist }, i) => `<button class="item" data-act="tq-a-viaje" data-id="${esc(id)}" data-v="${esc(v.id)}"><span class="t">${esc(tituloViaje(v))}</span><span class="a">${i === 0 && dist <= 3 ? '<span class="chip st-LEGALIZADO">SUGERIDO</span>' : ''}</span><span class="s">${esc(subViaje(v))}${i === 0 && dist <= 3 ? ' · coincide con la fecha del vuelo' : ''}</span></button>`).join('')}</div>` : '<div class="empty">No tiene viajes abiertos. Cree uno nuevo y vuelva a asignar el tiquete.</div>'}
+    <div class="row" style="margin-top:12px"><button class="btn" data-act="new-trip">➕ Crear un viaje nuevo</button></div>
+    <p class="hint">Los viajes ya enviados a revisión o aprobados no aparecen.</p>
+  </div></div>`;
+}
+async function tqAsignar(id, vid) {
+  const tq = (S.tiquetes || {})[id], v = S.viajes.find(x => x.id === vid);
+  if (!tq || !v) return;
+  if (viajeBloqueado(v)) { toast('Ese viaje ya se envió a revisión: escoja otro'); return; }
+  if (tq.estado === 'asignado' && S.viajes.some(x => x.gastos.some(g => g.id === tq.g.id))) { cerrarSheet(); toast('Ese tiquete ya está en un viaje'); return; }
+  const g = JSON.parse(JSON.stringify(tq.g));
+  let src = await DB.get('foto:' + g.id);
+  if (!src && tq.pdf && GW.valido() && tqPermiso()) { // registrado en otro celular: se vuelve a traer el PDF del correo
+    try { toast('Trayendo el PDF del tiquete…'); const c = await tqCorreo(tq.msg); if (c.pdfB64) src = (await pdfAImagen(new Blob([b64Bytes(c.pdfB64)], { type: 'application/pdf' }))).src; } catch (e) { console.warn(e); }
+  }
+  if (src) { await DB.set('foto:' + g.id, src); g.foto = true; g.fotoV = Date.now(); (await metaSync()).fv[g.id] = g.fotoV; g.soporte = 'Sí'; }
+  if (esServ(v) && !g.os && v.os) g.os = v.os;
+  v.gastos.push(g);
+  try { registrarProveedor(g, g.nit ? { nit: g.nit, razon: g.razon || g.proveedor, tipoId: '31', tipo: 'Empresa' } : null); } catch (e) { console.error(e); }
+  tq.estado = 'asignado'; tq.viaje = v.id; tq.asignado = new Date().toISOString();
+  await guardar(); cerrarSheet(); render();
+  toast(`✔ Tiquete agregado a ${nomViaje(v)} como pagado por Sistronic`, 4000);
+}
+async function tqEstado(id, est) {
+  const tq = (S.tiquetes || {})[id]; if (!tq) return;
+  tq.estado = est; if (est === 'descartado') tq.descartado = new Date().toISOString();
+  await guardar(); render(); toast(est === 'descartado' ? 'Tiquete descartado (no se registra como gasto)' : 'Tiquete de nuevo por asignar');
+}
+function vTqEstado() {
+  if (TQ.corriendo) return `<div class="note ia-busy"><span class="spin"></span> <span class="txt">${esc(TQ.msg)}</span></div>`;
+  let h = '';
+  if (TQ.error === 'sinia' || !iaLista()) h += `<div class="note">🔑 Para leer los tiquetes la app usa su clave de Gemini, y todavía no la tiene.<div class="row" style="margin-top:8px"><button class="btn" data-act="ia-guia">Poner mi clave de Gemini</button></div></div>`;
+  else if (TQ.error) h += `<div class="note">⚠ ${esc(TQ.error)}</div>`;
+  const u = tqUlt();
+  return h + `<div class="row" style="align-items:center"><span class="hint" style="margin:0;flex:1">${u ? 'Última revisión del correo: ' + haceCuanto(new Date(u).toISOString()) : 'Todavía no se ha revisado el correo.'}</span><button class="btn" data-act="tq-buscar">🔄 Buscar ahora</button></div>`;
+}
+const tqTxt = x => [x.ida && 'Ida ' + fmtFecha(x.ida), x.regreso && 'regreso ' + fmtFecha(x.regreso), x.reserva && 'Reserva ' + x.reserva, (x.pasajeros || []).join(', ')].filter(Boolean).join(' · ');
+function vTqItem(x) {
+  const v = x.viaje && S.viajes.find(y => y.id === x.viaje);
+  return `<div class="card tq-card ${x.estado}"><div class="tq-h"><span class="tq-ic">✈️</span><div class="tq-t"><b>${esc(x.g.proveedor)} · ${esc(x.ruta || [x.origen, x.destino].filter(Boolean).join(' → ') || 'Tiquete aéreo')}</b><small>${esc(tqTxt(x))}</small></div><b class="num tq-v">${x.g.valor ? fmtCOP(x.g.valor) : 'Sin valor'}</b></div>
+    <div class="tq-m"><span class="chip st-SIS">PAGADO POR SISTRONIC</span>${x.numero ? `<span class="hint" style="margin:0">Tiquete ${esc(x.numero)}</span>` : ''}${x.pdf ? '<span class="hint" style="margin:0">📎 PDF</span>' : ''}</div>
+    ${x.estado === 'pendiente' ? `<div class="row"><button class="btn primary" data-act="tq-asignar" data-id="${esc(x.id)}">Asignar a viaje</button><button class="btn" data-act="tq-correo" data-id="${esc(x.id)}">Ver correo</button><button class="btn" data-act="tq-descartar" data-id="${esc(x.id)}">No es de trabajo</button></div>`
+      : x.estado === 'asignado' ? `<p class="hint" style="margin:6px 0 0">✔ En ${esc(v ? nomViaje(v) : 'un viaje')}${x.asignado ? ' · ' + fechaCorta(x.asignado) : ''}</p>`
+      : `<div class="row"><span class="hint" style="margin:0;flex:1">Descartado</span><button class="btn" data-act="tq-recuperar" data-id="${esc(x.id)}">Recuperar</button></div>`}
+  </div>`;
+}
+function vTiquetes() {
+  let h = `<h2>✈️ Tiquetes aéreos</h2>`;
+  if (!(window.Android && Android.web && GW.ls('email'))) return h + '<div class="empty">Inicie sesión con Google para usar esta función.</div>';
+  if (!tqOn() || !tqPermiso()) {
+    return h + `<div class="card form"><p style="margin:0 0 8px"><b>Registre sus tiquetes sin digitar nada</b></p>
+      <p class="hint" style="margin:0 0 8px">Cuando gerencia o administración le compre un tiquete y le llegue al correo, la app lo encuentra, lo lee con su clave de Gemini y lo deja registrado como <b>pagado por Sistronic</b>, con el PDF como soporte. Usted solo escoge a qué viaje pertenece.</p>
+      <p class="hint" style="margin:0 0 10px">Google le pedirá una sola vez permiso para leer su correo. La app solo busca correos de aerolíneas y agencias; no guarda ni envía nada más.</p>
+      ${TQ.error && TQ.error !== 'sinia' ? `<div class="note">⚠ ${esc(TQ.error)}</div>` : ''}
+      <div class="row"><button class="btn primary" data-act="tq-activar">Permitir buscar mis tiquetes en el correo</button></div></div>`;
+  }
+  const todos = tqUnicos(tqTodos()).sort((a, b) => (b.recibido || b.creado || '').localeCompare(a.recibido || a.creado || ''));
+  const pend = todos.filter(x => x.estado === 'pendiente'), otros = todos.filter(x => x.estado !== 'pendiente');
+  h += `<div class="card" id="tq-estado">${vTqEstado()}</div>`;
+  h += `<div class="sec-h"><h2>Por asignar (${pend.length})</h2></div>`;
+  h += pend.length ? pend.map(vTqItem).join('') : '<div class="empty">No tiene tiquetes por asignar. Cuando le llegue uno al correo aparecerá aquí.</div>';
+  if (otros.length) {
+    const ver = tqVerTodos ? otros : otros.slice(0, 3);
+    h += `<div class="sec-h"><h2>Ya asignados o descartados</h2>${otros.length > 3 ? `<button class="link" data-act="tq-ver-todos">${tqVerTodos ? 'Ver menos' : `Ver todos (${otros.length}) →`}</button>` : ''}</div>` + ver.map(vTqItem).join('');
+  }
+  return h + `<p class="hint">La app revisa su correo cada vez que la abre (como máximo cada 30 minutos). Solo busca confirmaciones de compra de los últimos 45 días.</p>`;
+}
+function vTqBanner() {
+  const n = tqPendientes().length; if (!n) return '';
+  return `<button class="note tq-banner" data-act="tq-ir">✈️ <b>${n === 1 ? 'Tiene 1 tiquete aéreo por asignar' : `Tiene ${n} tiquetes aéreos por asignar`}</b><span>Ya está registrado como pagado por Sistronic. Toque para escoger el viaje →</span></button>`;
+}
+function tqAviso() {
+  if (!(window.Android && Android.web && GW.ls('email'))) return null;
+  const n = tqPendientes().length;
+  if (n) return { h: `<div class="note">✈️ <b>${n === 1 ? '1 tiquete aéreo por asignar' : n + ' tiquetes aéreos por asignar'}</b>. Llegó a su correo y ya quedó registrado como pagado por Sistronic.<div class="row" style="margin-top:8px"><button class="btn" data-act="tq-ir">Asignar al viaje</button></div></div>` };
+  let no = false; try { no = localStorage.getItem('tq:no:' + correoActual()) === '1'; } catch {}
+  if ((!tqOn() || !tqPermiso()) && !no) return { h: `<div class="note">✈️ <b>Nuevo:</b> la app puede registrar sola los tiquetes aéreos que le lleguen al correo, como pagados por Sistronic.<div class="row" style="margin-top:8px"><button class="btn" data-act="tq-ir">Ver cómo</button><button class="btn" data-act="tq-no">Ahora no</button></div></div>` };
+  return null;
+}
+
 /* ---------- Inicio ---------- */
 (async function init() {
   const t0 = Date.now();
@@ -4882,7 +5161,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#sheet'
   { const ti = $('#trip-ic'); if (ti) ti.innerHTML = ICON.viaje; }
   $('#fab').addEventListener('click', () => abrirGasto());
   $('#fab').innerHTML = ICON.plus + '<span>Registrar gasto</span>';
-  try { const hs = location.hash.slice(1); if (hs && (TABS.some(t => t[0] === hs) || VISTAS_G.some(t => t[0] === hs))) tab = hs; } catch {}
+  try { const hs = location.hash.slice(1); if (hs && (TABS.some(t => t[0] === hs) || VISTAS_G.some(t => t[0] === hs) || hs === 'tiquetes')) tab = hs; } catch {}
   render();
   // Guía de la clave de IA: no depende de que la sincronización termine (puede quedar esperando un toque)
   leerModoAdmin(); if (esAdmin()) setTimeout(admCargar, 1500);
@@ -4911,6 +5190,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#sheet'
   setTimeout(() => revisarFichas(true), 5000);
   setTimeout(() => { if (enAndroidGoogle() && GW.valido()) carpetaSistema().catch(() => {}); }, 7000);
   setTimeout(() => programarVivo(1000), 12000);
+  setTimeout(tqAuto, 20000); setInterval(tqAuto, 300000); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(tqAuto, 6000); });
   setTimeout(() => publicarResumen(), 9000); setInterval(() => { if (document.visibilityState === 'visible') { publicarResumen(); fbReintentar(); } }, 120000); setTimeout(fbConectar, 2500);
   setInterval(() => { if (document.visibilityState !== 'visible') return; revisarFichas(); if (modoAdmin && !ADM.cargando && Date.now() - ADM.fecha > 110000) admCargar(); }, 30000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { setTimeout(() => revisarFichas(true), 3000); if (modoAdmin) setTimeout(admCargar, 1000); } });

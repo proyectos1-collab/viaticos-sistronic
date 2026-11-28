@@ -558,3 +558,16 @@ input:disabled, select:disabled { opacity: .7; }
 .di .tg .sdot { font-size: 11px; }
 .drw-ver { text-align: center; margin: 12px 0 0; }
 @media print { #drawer, .vistas-g, .hdr-ib { display: none !important; } }
+/* Tiquetes aéreos desde el correo (v72) */
+.tq-card { margin-top: 10px; }
+.tq-card.descartado { opacity: .7; }
+.tq-h { display: flex; gap: 10px; align-items: flex-start; }
+.tq-ic { font-size: 22px; line-height: 1; padding-top: 2px; }
+.tq-t { flex: 1; min-width: 0; }
+.tq-t b { display: block; }
+.tq-t small { display: block; color: var(--muted); font-size: 13px; margin-top: 2px; }
+.tq-v { white-space: nowrap; }
+.tq-m { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0 4px; }
+.tq-card .row { margin-top: 8px; flex-wrap: wrap; }
+.tq-banner { display: block; width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; margin: 0 0 12px; background: var(--blue-bg); border: 1px solid var(--line); }
+.tq-banner span { display: block; font-size: 13px; color: var(--muted); margin-top: 2px; }
