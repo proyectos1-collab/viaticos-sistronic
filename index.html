@@ -1318,7 +1318,7 @@ function pintarMenu() {
       ${it('data-tab="resumen"', '📊', 'Resumen y gráficas', '', !modoAdmin && tab === 'resumen')}
       ${it('data-tab="facturas"', '🧾', 'Facturas y proveedores', '', !modoAdmin && tab === 'facturas')}
       ${puede('tq') ? it('data-act="tq-ir"', '✈️', 'Tiquetes aéreos', tqPendientes().length ? `<b class="n">${tqPendientes().length}</b>` : '', !modoAdmin && tab === 'tiquetes') : ''}
-      ${it('data-act="xlsx"', '📤', 'Exportar a Excel')}
+      ${puede('xls') ? it('data-act="xlsx"', '📤', 'Exportar a Excel') : ''}
       ${puede('pdf') ? it('data-act="print-go"', '🖨️', 'Imprimir / guardar PDF') : ''}
     </div>` : ''}
     ${esAdmin() ? `<div class="dg"><div class="gt">Aprobaciones</div>
@@ -1731,7 +1731,7 @@ function vLegal(v0) {
     </div>
     <div class="note ${L.ok ? 'ok' : ''}">${L.aviso}</div>
     <div class="hint">Agrupa los gastos pagados por el empleado por subconcepto (o concepto si no tiene). ${dif >= 0 ? `Saldo a favor de la empresa: <b>${fmtCOP(dif)}</b>` : `Saldo a favor del colaborador: <b>${fmtCOP(-dif)}</b>`} (anticipo − total viáticos).</div>
-    <div class="row">${puede('pdf') ? '<button class="btn" data-act="print">Imprimir / Guardar PDF</button>' : ''}<button class="btn" data-act="xlsx">Exportar Excel</button>${enAndroidGoogle() && !viajeBloqueado(v0) ? `<button class="btn primary" data-act="drive-xlsx" ${driveSubiendo ? 'disabled' : ''}>${hayCortes ? 'Enviar legalización final' : v0.revision && v0.revision.estado === 'devuelto' ? 'Reenviar a revisión' : 'Enviar a revisión'}</button>` : ''}</div>${viajeBloqueado(v0) ? `<div class="note" style="margin-top:8px">${txtBloqueo(v0)}</div>` : ''}${tab === 'legal' ? vDriveEstado() : ''}
+    <div class="row">${puede('pdf') ? '<button class="btn" data-act="print">Imprimir / Guardar PDF</button>' : ''}${puede('xls') ? '<button class="btn" data-act="xlsx">Exportar Excel</button>' : ''}${enAndroidGoogle() && !viajeBloqueado(v0) ? `<button class="btn primary" data-act="drive-xlsx" ${driveSubiendo ? 'disabled' : ''}>${hayCortes ? 'Enviar legalización final' : v0.revision && v0.revision.estado === 'devuelto' ? 'Reenviar a revisión' : 'Enviar a revisión'}</button>` : ''}</div>${viajeBloqueado(v0) ? `<div class="note" style="margin-top:8px">${txtBloqueo(v0)}</div>` : ''}${tab === 'legal' ? vDriveEstado() : ''}
   </div>
   <div class="no-print" style="margin-bottom:12px">${vRevision(v0)}</div>
   <div class="fo-wrap">${html}</div>`;
@@ -1869,7 +1869,7 @@ function vViajeBase(v) {
   <h2>Archivos</h2>
   <div class="card form">
     ${inIframe ? '<div class="note">En esta vista previa no se pueden descargar archivos ni imprimir. Hágalo desde la app instalada.</div>' : ''}
-    <div class="row"><button class="btn primary" data-act="xlsx">Exportar a Excel</button>${puede('pdf') ? '<button class="btn" data-act="print-go">Formato PDF</button>' : ''}</div>
+    <div class="row">${puede('xls') ? '<button class="btn primary" data-act="xlsx">Exportar a Excel</button>' : ''}${puede('pdf') ? '<button class="btn" data-act="print-go">Formato PDF</button>' : ''}</div>
     <div class="row"><button class="btn" data-act="import">Importar Excel de viáticos</button></div>
     <div class="row"><button class="btn" data-act="backup">Copia de seguridad</button><button class="btn" data-act="restore">Restaurar copia</button></div>
     <p class="hint">Importar Excel lee un archivo con el mismo formato (hoja "Control de Gastos") y lo agrega como viaje nuevo. La copia de seguridad guarda todos los viajes en un archivo .json.</p>
@@ -3950,7 +3950,7 @@ const esAdminPrincipal = () => correoActual() === ADMIN_CORREO;
 /* Perfiles personalizables (v85): cada perfil es una lista de permisos que el administrador prende o apaga.
    Los 5 perfiles base se pueden editar (no borrar); los nuevos se guardan en la configuración central (perfilesDef). */
 const PERMS = [
-  ['Mis viáticos', [['via', '🧳', 'Viajes, gastos y legalización propia'], ['sol', '📝', 'Pedir solicitudes de viáticos'], ['tq', '✈️', 'Tiquetes aéreos desde el correo'], ['pdf', '🖨️', 'Imprimir y guardar la legalización en PDF']]],
+  ['Mis viáticos', [['via', '🧳', 'Viajes, gastos y legalización propia'], ['sol', '📝', 'Pedir solicitudes de viáticos'], ['tq', '✈️', 'Tiquetes aéreos desde el correo'], ['pdf', '🖨️', 'Imprimir y guardar la legalización en PDF'], ['xls', '📤', 'Exportar la legalización a Excel']]],
   ['Aprobar', [['apS', '✅', 'Aprobar solicitudes de otros'], ['apL', '✅', 'Aprobar legalizaciones de otros']]],
   ['Consultar', [['curso', '🟢', 'Gastos de proyectos en tiempo real'], ['verS', '👁️', 'Ver solicitudes de todos'], ['verL', '👁️', 'Ver legalizaciones de todos'], ['rep', '📈', 'Reportes y Excel de todos']]],
   ['Contabilidad', [['nc', '🧾', 'Registrar la nota contable']]],
@@ -3960,7 +3960,7 @@ const PERM_KEYS = PERMS.flatMap(g => g[1].map(x => x[0]));
 const pset = l => Object.fromEntries(l.map(k => [k, true]));
 const PERFILES_BASE = {
   ing: { nombre: 'Ingeniería', desc: 'Legaliza y pide viáticos', p: pset(['via', 'sol', 'tq']) },
-  lider: { nombre: 'Líder de ingeniería', desc: 'Legaliza, pide viáticos y aprueba los de otros', p: pset(['via', 'sol', 'tq', 'pdf', 'apS', 'apL', 'curso', 'rep', 'sync']) },
+  lider: { nombre: 'Líder de ingeniería', desc: 'Legaliza, pide viáticos y aprueba los de otros', p: pset(['via', 'sol', 'tq', 'pdf', 'xls', 'apS', 'apL', 'curso', 'rep', 'sync']) },
   adm: { nombre: 'Administración', desc: 'Aprueba solicitudes y legalizaciones', p: pset(['apS', 'apL', 'curso', 'rep', 'sync']) },
   cont: { nombre: 'Contabilidad', desc: 'Ve gastos de proyectos en tiempo real, solicitudes y legalizaciones, y pone la nota contable', p: pset(['curso', 'verS', 'verL', 'rep', 'nc', 'sync']) },
   admin: { nombre: 'Administrador', desc: 'Todas las pantallas', p: pset(PERM_KEYS) } };
@@ -5336,7 +5336,7 @@ function vPerfilEditor() {
   <div class="card form perf-ed">
     <label class="field"><span>Nombre</span><input id="perf-nombre" maxlength="40" value="${esc(e.nombre)}" placeholder="Ej. Auditoría"></label>
     <label class="field"><span>Descripción</span><input id="perf-desc" maxlength="120" value="${esc(e.desc)}" placeholder="Ej. Consulta legalizaciones y reportes"></label>
-    ${PERMS.map(([g, l]) => `<div class="perf-g"><div class="perf-gt">${esc(g)}</div>${l.map(([k, ic, t]) => { const dep = ['sol', 'tq', 'pdf'].includes(k) && sinVia; return `<label class="perf-p ${dep ? 'off' : ''}"><span class="e">${ic}</span><span class="l">${esc(t)}${dep ? '<small>Requiere "Viajes, gastos y legalización propia"</small>' : ''}</span><input type="checkbox" data-perm="${k}" ${e.p[k] && !dep ? 'checked' : ''} ${dep ? 'disabled' : ''}></label>`; }).join('')}</div>`).join('')}
+    ${PERMS.map(([g, l]) => `<div class="perf-g"><div class="perf-gt">${esc(g)}</div>${l.map(([k, ic, t]) => { const dep = ['sol', 'tq', 'pdf', 'xls'].includes(k) && sinVia; return `<label class="perf-p ${dep ? 'off' : ''}"><span class="e">${ic}</span><span class="l">${esc(t)}${dep ? '<small>Requiere "Viajes, gastos y legalización propia"</small>' : ''}</span><input type="checkbox" data-perm="${k}" ${e.p[k] && !dep ? 'checked' : ''} ${dep ? 'disabled' : ''}></label>`; }).join('')}</div>`).join('')}
     <p class="hint" style="margin:0">Quien aprueba nunca puede aprobar lo suyo. "Usuarios y perfiles" deja cambiar perfiles a otras personas: déselo solo a quien confíe.</p>
     <div class="row"><button class="btn primary" data-act="perf-guardar" ${ocup ? 'disabled' : ''}>${ocup ? '<span class="spin"></span> Guardando…' : 'Guardar perfil'}</button><button class="btn" data-act="perf-cancelar">Cancelar</button></div>
     ${perfMsg && perfMsg.estado === 'error' ? `<div class="note">⚠ ${esc(perfMsg.msg)}</div>` : ''}
@@ -5351,7 +5351,7 @@ async function guardarDefPerfil() {
   const D = defsPerfiles();
   if (Object.entries(D).some(([id, x]) => id !== e.id && x.nombre.trim().toLowerCase() === nombre.toLowerCase())) { perfMsg = { estado: 'error', msg: 'Ya hay un perfil con ese nombre' }; render(); return; }
   const id = e.id || 'p_' + Math.random().toString(36).slice(2, 9), p = {};
-  for (const k of PERM_KEYS) if (e.p[k] && (!['sol', 'tq', 'pdf'].includes(k) || e.p.via)) p[k] = true;
+  for (const k of PERM_KEYS) if (e.p[k] && (!['sol', 'tq', 'pdf', 'xls'].includes(k) || e.p.via)) p[k] = true;
   const defs = { ...(central().perfilesDef || {}), [id]: { nombre, desc: String(e.desc || '').trim().slice(0, 120), p } };
   perfMsg = { estado: 'guardando' }; render();
   try {
@@ -6252,7 +6252,7 @@ document.addEventListener('click', async e => {
     case 'g-del-ok': { if (bloqueado(editando)) { toast(msgBloqueo(editando)); break; } const v = viaje(); v.gastos = v.gastos.filter(x => x.id !== editando.id); await DB.del('foto:' + editando.id); await guardar(); cerrarSheet(); render(); toast('Gasto eliminado'); break; }
     case 'print': if (puede('pdf')) imprimir(); break;
     case 'print-go': if (!puede('pdf')) break; tab = 'legal'; render(); setTimeout(imprimir, 150); break;
-    case 'xlsx': try { await exportarExcel(); } catch (err) { console.error(err); toast('No se pudo exportar: ' + err.message); } break;
+    case 'xlsx': if (!puede('xls')) break; try { await exportarExcel(); } catch (err) { console.error(err); toast('No se pudo exportar: ' + err.message); } break;
     case 'import': importarExcel(); break;
     case 'backup': copiaSeguridad(); break;
     case 'drive-xlsx': if (cortesDe(viaje()).length) enviarFinalCortes(); else subirDrive('xlsx'); break;
