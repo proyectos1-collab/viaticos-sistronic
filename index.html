@@ -1319,7 +1319,6 @@ function pintarMenu() {
     </div>` : ''}
     ${haceViaticos() ? `<div class="dg"><div class="gt">Mis viáticos</div>
       ${it('data-act="new-trip"', '➕', 'Nuevo viaje')}
-      ${it('data-tab="inicio"', '🏠', 'Inicio', '', !modoAdmin && tb === 'inicio')}
       ${it('data-act="menu-viajes"', '🧳', 'Mis viajes y servicios')}
       ${it('data-tab="legal"', '📋', 'Legalización del viaje', '', !modoAdmin && tab === 'legal')}
       ${it('data-tab="resumen"', '📊', 'Resumen y gráficas', '', !modoAdmin && tab === 'resumen')}
