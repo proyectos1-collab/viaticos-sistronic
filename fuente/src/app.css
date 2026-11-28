@@ -573,3 +573,49 @@ input:disabled, select:disabled { opacity: .7; }
 .tq-banner span { display: block; font-size: 13px; color: var(--muted); margin-top: 2px; }
 .tq-diag { margin: 0 0 10px; font-size: 13px; }
 .tq-diag summary { cursor: pointer; color: var(--muted); }
+
+/* Solicitud de viáticos FO-AD-02 (v78) */
+.sol-cons { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: var(--blue-bg); border-radius: 10px; padding: 8px 12px; font-size: 13px; margin-bottom: 10px; }
+.sol-form { margin-bottom: 12px; }
+.sol-t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.sol-t th { background: var(--surface-2); text-align: left; padding: 7px 6px; font-size: 12px; color: var(--muted); font-weight: 700; white-space: nowrap; }
+.sol-t td { padding: 6px; border-top: 1px solid var(--line); vertical-align: top; }
+.sol-t .r { text-align: right; white-space: nowrap; }
+.sol-t select, .sol-t input { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: 6px; background: var(--bg); color: var(--fg); font-size: 13.5px; }
+.sol-t .sol-det { margin-top: 4px; font-size: 12.5px; }
+.sol-t .sol-num { width: 92px; text-align: right; }
+.sol-t .sol-n { width: 44px; text-align: center; }
+.sol-t td.num { padding-top: 12px; }
+.sol-t .sol-del { border: 0; background: none; color: var(--muted); font-size: 20px; line-height: 1; padding: 4px 2px; cursor: pointer; }
+.sol-t tr.tot td { font-weight: 800; background: var(--blue-bg); padding-top: 8px; }
+.sol-firma-ok { display: flex; align-items: center; gap: 10px; }
+.sol-firma-ok img { height: 36px; background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 2px 6px; }
+.sol-firma summary { cursor: pointer; font-weight: 600; }
+.sol-firma[open] summary { margin-bottom: 8px; }
+.adm-tipo { margin-top: -2px; }
+.sol-cmp-box { margin-bottom: 14px; }
+.sol-cmp-box .sec-h { display: flex; justify-content: space-between; align-items: center; }
+.cmp { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; }
+.cmp .h { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; }
+.cmp small { color: var(--muted); font-weight: 500; }
+.cmp .cmp-w { color: var(--amber); display: block; margin-top: 4px; }
+.cmp-tot { background: var(--blue-bg); }
+.bar2 { height: 7px; border-radius: 9px; background: var(--surface-2); overflow: hidden; margin-top: 6px; }
+.bar2 i { display: block; height: 100%; background: var(--green); }
+.bar2 i.w { background: #e8892c; }
+.sol-lins { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); overflow: hidden; }
+.sol-lins-h { display: flex; justify-content: space-between; align-items: baseline; padding: 8px 12px; background: var(--surface-2); font-size: 13px; }
+.sol-lin { padding: 10px 12px; border-top: 1px solid var(--line); display: grid; gap: 8px; }
+.sol-l1 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 6px; align-items: center; }
+.sol-l2 { display: grid; grid-template-columns: minmax(0, 1.4fr) auto minmax(0, .7fr) auto minmax(0, 1.3fr); gap: 6px; align-items: end; }
+.sol-l2 label { display: grid; gap: 2px; min-width: 0; }
+.sol-l2 small { color: var(--muted); font-size: 11.5px; }
+.sol-l2 b { text-align: right; padding-bottom: 8px; white-space: nowrap; }
+.sol-x { color: var(--muted); padding-bottom: 8px; }
+.sol-lin select, .sol-lin input { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: 7px 8px; background: var(--bg); color: var(--fg); font-size: 14px; }
+.sol-lin .sol-num { text-align: right; }
+.sol-lin .sol-n { text-align: center; }
+.sol-del { border: 0; background: none; color: var(--muted); font-size: 22px; line-height: 1; padding: 2px 4px; cursor: pointer; }
+.sol-lins-tot { display: flex; justify-content: space-between; padding: 10px 12px; background: var(--blue-bg); font-weight: 800; border-top: 1px solid var(--line); }
+.adm-kpis b.num { white-space: nowrap; }
+.adm-arch a.btn { text-decoration: none; color: inherit; display: inline-flex; align-items: center; }

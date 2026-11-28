@@ -585,6 +585,52 @@ input:disabled, select:disabled { opacity: .7; }
 .tq-diag { margin: 0 0 10px; font-size: 13px; }
 .tq-diag summary { cursor: pointer; color: var(--muted); }
 
+/* Solicitud de viáticos FO-AD-02 (v78) */
+.sol-cons { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: var(--blue-bg); border-radius: 10px; padding: 8px 12px; font-size: 13px; margin-bottom: 10px; }
+.sol-form { margin-bottom: 12px; }
+.sol-t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.sol-t th { background: var(--surface-2); text-align: left; padding: 7px 6px; font-size: 12px; color: var(--muted); font-weight: 700; white-space: nowrap; }
+.sol-t td { padding: 6px; border-top: 1px solid var(--line); vertical-align: top; }
+.sol-t .r { text-align: right; white-space: nowrap; }
+.sol-t select, .sol-t input { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: 6px; background: var(--bg); color: var(--fg); font-size: 13.5px; }
+.sol-t .sol-det { margin-top: 4px; font-size: 12.5px; }
+.sol-t .sol-num { width: 92px; text-align: right; }
+.sol-t .sol-n { width: 44px; text-align: center; }
+.sol-t td.num { padding-top: 12px; }
+.sol-t .sol-del { border: 0; background: none; color: var(--muted); font-size: 20px; line-height: 1; padding: 4px 2px; cursor: pointer; }
+.sol-t tr.tot td { font-weight: 800; background: var(--blue-bg); padding-top: 8px; }
+.sol-firma-ok { display: flex; align-items: center; gap: 10px; }
+.sol-firma-ok img { height: 36px; background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 2px 6px; }
+.sol-firma summary { cursor: pointer; font-weight: 600; }
+.sol-firma[open] summary { margin-bottom: 8px; }
+.adm-tipo { margin-top: -2px; }
+.sol-cmp-box { margin-bottom: 14px; }
+.sol-cmp-box .sec-h { display: flex; justify-content: space-between; align-items: center; }
+.cmp { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; }
+.cmp .h { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; }
+.cmp small { color: var(--muted); font-weight: 500; }
+.cmp .cmp-w { color: var(--amber); display: block; margin-top: 4px; }
+.cmp-tot { background: var(--blue-bg); }
+.bar2 { height: 7px; border-radius: 9px; background: var(--surface-2); overflow: hidden; margin-top: 6px; }
+.bar2 i { display: block; height: 100%; background: var(--green); }
+.bar2 i.w { background: #e8892c; }
+.sol-lins { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); overflow: hidden; }
+.sol-lins-h { display: flex; justify-content: space-between; align-items: baseline; padding: 8px 12px; background: var(--surface-2); font-size: 13px; }
+.sol-lin { padding: 10px 12px; border-top: 1px solid var(--line); display: grid; gap: 8px; }
+.sol-l1 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 6px; align-items: center; }
+.sol-l2 { display: grid; grid-template-columns: minmax(0, 1.4fr) auto minmax(0, .7fr) auto minmax(0, 1.3fr); gap: 6px; align-items: end; }
+.sol-l2 label { display: grid; gap: 2px; min-width: 0; }
+.sol-l2 small { color: var(--muted); font-size: 11.5px; }
+.sol-l2 b { text-align: right; padding-bottom: 8px; white-space: nowrap; }
+.sol-x { color: var(--muted); padding-bottom: 8px; }
+.sol-lin select, .sol-lin input { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: 7px 8px; background: var(--bg); color: var(--fg); font-size: 14px; }
+.sol-lin .sol-num { text-align: right; }
+.sol-lin .sol-n { text-align: center; }
+.sol-del { border: 0; background: none; color: var(--muted); font-size: 22px; line-height: 1; padding: 2px 4px; cursor: pointer; }
+.sol-lins-tot { display: flex; justify-content: space-between; padding: 10px 12px; background: var(--blue-bg); font-weight: 800; border-top: 1px solid var(--line); }
+.adm-kpis b.num { white-space: nowrap; }
+.adm-arch a.btn { text-decoration: none; color: inherit; display: inline-flex; align-items: center; }
+
 :root{padding-top:env(safe-area-inset-top,0px)}
 [hidden]{display:none!important}
 </style>
@@ -954,7 +1000,7 @@ function render() {
   document.body.classList.toggle('modo-admin', modoAdmin);
   $('#tabs').hidden = modoAdmin;
   if (modoAdmin) {
-    const n = admPend();
+    const n = pendAprob();
     $('#trip-name').textContent = '✅ Aprobaciones';
     $('#trip-sub').textContent = `${n ? n + ' pendiente' + (n === 1 ? '' : 's') : 'Sin pendientes'} · panel de administración`;
     $('#fab').hidden = true;
@@ -967,7 +1013,7 @@ function render() {
   $('#tabs').innerHTML = TABS.slice(0, 2).map(bt).join('') + `<button class="tab-nuevo" data-act="nuevo-gasto" aria-label="Registrar gasto" ${viajeBloqueado(v) ? 'aria-disabled="true"' : ''}><i>${ICON.plus}</i><span>Registrar</span></button>` + TABS.slice(2).map(bt).join('');
   $('#fab').hidden = true; // el botón de registrar ahora va en el centro de la barra inferior
   const main = $('#main');
-  main.innerHTML = vVolverOS() + (tb === 'gastos' ? vVistasG() : '') + (tab === 'legal' && !viajeBloqueado(v) ? vFaltanDatos(v) : '') + ({ inicio: vInicio, gastos: vGastos, resumen: vResumen, facturas: vFacturas, legal: vLegal, viaje: vViaje, config: vConfig, conceptos: vConceptos, admin: vAdmin, tiquetes: vTiquetes })[tab](v);
+  main.innerHTML = vVolverOS() + (tb === 'gastos' ? vVistasG() : '') + (tab === 'legal' && !viajeBloqueado(v) ? vFaltanDatos(v) : '') + ({ inicio: vInicio, gastos: vGastos, resumen: vResumen, facturas: vFacturas, legal: vLegal, viaje: vViaje, config: vConfig, conceptos: vConceptos, admin: vAdmin, tiquetes: vTiquetes, solicitudes: vSolicitudes })[tab](v);
   if (tab === 'legal' && viajeBloqueado(v)) main.querySelectorAll('[data-vf]').forEach(x => { x.disabled = true; });
   pintarAvatar(); pintarAvisosBtn(); if (tab === 'inicio') activarCarrusel();
   main.focus({ preventScroll: true });
@@ -1020,6 +1066,8 @@ function listaAvisos() {
   if (!viajeBloqueado(v)) { const f = vFaltanDatos(v); if (f) out.push({ h: f }); }
   const r = vRecordatorio(); if (r) out.push({ h: r });
   try { const a = tqAviso(); if (a) out.push(a); } catch (e) { console.error(e); }
+  try { out.push(...solAvisos()); } catch (e) { console.error(e); }
+  if (esAdmin()) { const ns = solPend(); if (ns) out.push({ h: `<div class="note">📝 Tiene <b>${ns} solicitud${ns === 1 ? '' : 'es'} de viáticos por aprobar</b>.<div class="row" style="margin-top:8px"><button class="btn" data-act="sol-adm-ir">Ver solicitudes</button></div></div>` }); }
   if (esAdmin()) { const n = admPend(); if (n) out.push({ h: `<div class="note">✅ Tiene <b>${n} legalizaci${n === 1 ? 'ón' : 'ones'} por aprobar</b>.<div class="row" style="margin-top:8px"><button class="btn" data-act="adm-modo" data-m="aprob">Ir a Aprobaciones</button></div></div>` }); }
   const sc = syncChipHTML(); if (sc && /s-(auth|espera|error|offline)/.test(sc)) out.push({ h: `<div class="note">${sc}</div>` });
   if (vivoActivo()) { const vc = vivoChipHTML(v); if (/vivo (pend|err)/.test(vc)) out.push({ h: vc }); }
@@ -1047,7 +1095,7 @@ function abrirAvisos() {
 const menuAbierto = () => !!document.querySelector('#drawer.on');
 function pintarMenu() {
   const d = $('#drawer'); if (!d) return;
-  const p = perfil(), v = S && viaje(), n = esAdmin() ? admPend() : 0;
+  const p = perfil(), v = S && viaje(), n = esAdmin() ? pendAprob() : 0, nSol = solMiasLista().filter(x => x.estado === 'devuelto').length;
   const it = (attr, ic, l, extra = '', on = false) => `<button class="di ${on ? 'on' : ''}" ${attr}><span class="e">${ic}</span><span class="l">${l}</span>${extra}</button>`;
   const tb = tabBarra(tab);
   let sd = syncDotHTML();
@@ -1059,6 +1107,7 @@ function pintarMenu() {
     <div class="dg">
       ${it('data-act="menu-viajes"', '🧳', 'Mis viajes y servicios')}
       ${it('data-act="new-trip"', '➕', 'Nuevo viaje')}
+      ${it('data-act="sol-ir"', '📝', 'Solicitudes de viáticos', nSol ? `<b class="n">${nSol}</b>` : '', !modoAdmin && tab === 'solicitudes')}
       ${it('data-tab="inicio"', '🏠', 'Inicio', '', !modoAdmin && tb === 'inicio')}
       ${it('data-tab="resumen"', '📊', 'Resumen y gráficas', '', !modoAdmin && tab === 'resumen')}
       ${it('data-tab="facturas"', '🧾', 'Facturas y proveedores', '', !modoAdmin && tab === 'facturas')}
@@ -1456,7 +1505,7 @@ function vLegal(v0) {
   const v = vistaAbierta(v0), hayCortes = cortesDe(v0).length > 0;
   const { L, html } = foHTML(v);
   const dif = L.diferencia;
-  return `${vCortes(v0)}<h2 class="no-print">${hayCortes ? 'Legalización final (gastos sin cortar)' : 'Formato FO-AD-03'}</h2>
+  return `${vSolComparar(v0)}${vCortes(v0)}<h2 class="no-print">${hayCortes ? 'Legalización final (gastos sin cortar)' : 'Formato FO-AD-03'}</h2>
   ${hayCortes ? `<div class="no-print note" style="margin-bottom:8px">Incluye ${v.gastos.length} gastos desde el ${fmtFecha(v.inicio)} · Anticipo disponible (saldo de los cortes): <b>${fmtCOP(v.anticipo)}</b></div>` : ''}
   <div class="no-print form card" style="margin-bottom:12px">
     <div class="grid2">
@@ -3777,6 +3826,7 @@ function datosFicha(d) {
     inicio: v.inicio || '', fin: v.fin || '', enviado: new Date().toISOString(), archivos: [...(d.archivos || []), ...pdfSubidos.map(p => ({ ...p, pdf: true }))], carpetaLink: d.carpetaLink || '', ruta: d.ruta || '' };
   { const ta = totalesAnticipo(v0); base.anticipos = anticiposYMov(v0).filter(a => a.mov !== 'usado').map(a => ({ fecha: a.fecha || '', valor: Number(a.valor) || 0, destino: a.destino === 'tarjeta' ? 'tarjeta' : 'empleado', nota: a.nota || '' })); base.antEmpleado = ta.empleado; base.antTarjeta = ta.tarjeta; }
   base.centro = v0.centroCosto || '';
+  { const C = solComparar(v0); if (C) base.sol = { cons: C.cons, sol: C.sol, leg: C.leg, filas: C.filas.map(f => ({ c: f.c, sol: f.sol, leg: f.leg })) }; }
   base.nGastos = conValor(v).length; base.nFotos = v.gastos.filter(g => g.foto).length;
   base.sistronic = sum(conValor(v).filter(g => g.pagadoPor === 'Sistronic'), g => g.valor);
   if (fin) {
@@ -3883,7 +3933,7 @@ async function admCargar() {
 const admPend = () => ADM.fichas.filter(f => f.p.estado === 'pendiente').length;
 function vAdmSwitch() {
   if (!esAdmin()) return '';
-  const n = admPend();
+  const n = pendAprob();
   return `<div class="adm-switch no-print" id="adm-switch"><button class="${modoAdmin ? 'on' : ''}" data-act="adm-modo" data-m="aprob">✅ Aprobaciones${n ? ` <b class="adm-n">${n}</b>` : ''}</button><button class="${modoAdmin ? '' : 'on'}" data-act="adm-modo" data-m="mis">🧾 Mis viáticos</button></div>`;
 }
 function pintarAdmSwitch() { const el = $('#adm-switch'); if (el) el.outerHTML = vAdmSwitch(); try { pintarAvisosBtn(); } catch {} }
@@ -3892,10 +3942,12 @@ const tituloFicha = d => d.servicios ? `🧰 ${SERV}` : [d.cliente || 'Sin clien
 const ADM_EST = { pendiente: ['Pendiente', 'st-SIS'], aprobado: ['Aprobada', 'st-LEGALIZADO'], devuelto: ['Devuelta', 'st-PENDIENTE'] };
 function vAprobaciones() {
   const vi = ADM.vista || 'leg', nC = fbListo() && CURSO.on ? cursoTodos().filter(enCurso).length : 0;
-  const top = `<div class="seg adm-seg adm-vistas" role="group"><button aria-pressed="${vi === 'leg'}" data-act="adm-vista" data-v="leg">Por aprobar${admPend() ? ` <b>${admPend()}</b>` : ''}</button><button aria-pressed="${vi === 'curso'}" data-act="adm-vista" data-v="curso">En curso${nC ? ` <b>${nC}</b>` : ''}</button><button aria-pressed="${vi === 'rep'}" data-act="adm-vista" data-v="rep">Reportes</button></div>`;
+  const top = `<div class="seg adm-seg adm-vistas" role="group"><button aria-pressed="${vi === 'leg'}" data-act="adm-vista" data-v="leg">Por aprobar${pendAprob() ? ` <b>${pendAprob()}</b>` : ''}</button><button aria-pressed="${vi === 'curso'}" data-act="adm-vista" data-v="curso">En curso${nC ? ` <b>${nC}</b>` : ''}</button><button aria-pressed="${vi === 'rep'}" data-act="adm-vista" data-v="rep">Reportes</button></div>`;
   if (vi === 'curso') return (CURSO.abierto ? '' : top) + vCurso();
   if (vi === 'rep') return top + vReportes();
-  return (ADM.abierta ? '' : top) + vAprobacionesLeg();
+  const tp = ADM.tipo || 'leg', sp = solPend(), segT = `<div class="seg adm-seg adm-tipo" role="group"><button aria-pressed="${tp === 'leg'}" data-act="adm-tipo" data-t="leg">Legalizaciones${admPend() ? ` <b>${admPend()}</b>` : ''}</button><button aria-pressed="${tp === 'sol'}" data-act="adm-tipo" data-t="sol">Solicitudes${sp ? ` <b>${sp}</b>` : ''}</button></div>`;
+  if (tp === 'sol') return (SOL.admAbierta ? '' : top + segT) + vSolAprob();
+  return (ADM.abierta ? '' : top + segT) + vAprobacionesLeg();
 }
 function vAprobacionesLeg() {
   if (ADM.abierta) { const f = ADM.fichas.find(x => x.id === ADM.abierta); if (f) return vFichaDetalle(f); ADM.abierta = ''; }
@@ -3923,6 +3975,7 @@ function vFichaDetalle(f) {
   if (p.estado !== 'pendiente') h += `<div class="note ${p.estado === 'aprobado' ? 'ok' : ''}">${p.estado === 'aprobado' ? '✔ Aprobada' : '↩ Devuelta'} el ${fmtFH(p.decididoEn)}${p.decididoPor ? ' por ' + esc(p.decididoPor) : ''}${p.nota ? '<br>Motivo: ' + esc(p.nota) : ''}</div>`;
   const arch = d.archivos || [];
   h += `<div class="row adm-arch">${arch.map((a, i) => a.link ? `<button class="btn" data-act="adm-link" data-i="${i}">${a.pdf ? '📄 PDF de facturas' : arch.filter(x => !x.pdf).length > 1 && /^Resumen/.test(a.nombre) ? '📊 Resumen de cortes' : '📊 Excel de legalización'}</button>` : '').join('')}${d.carpetaLink ? `<button class="btn" data-act="adm-link" data-i="carpeta">📁 Carpeta</button>` : ''}</div>`;
+  if (d.sol && Array.isArray(d.sol.filas)) h += `<h2>Solicitud ${esc(d.sol.cons || '')}: solicitado vs legalizado</h2><div class="tbl-wrap"><table><tr><th>Concepto</th><th class="r">Solicitado</th><th class="r">Legalizado</th></tr>${d.sol.filas.map(f => `<tr><td>${esc(f.c)}</td><td class="r">${f.sol ? fmtCOP(f.sol) : '—'}</td><td class="r" ${f.sol && f.leg > f.sol ? 'style="color:var(--amber);font-weight:700"' : ''}>${fmtCOP(f.leg)}</td></tr>`).join('')}<tr class="tot"><td><b>Total</b></td><td class="r"><b>${fmtCOP(d.sol.sol)}</b></td><td class="r"><b>${fmtCOP(d.sol.leg)}</b></td></tr></table></div>`;
   if (d.lineas) h += `<h2>Formato FO-AD-03</h2><div class="tbl-wrap"><table><tr><th>Concepto</th><th class="r">Cant.</th><th>Factura</th><th class="r">Valor</th></tr>${d.lineas.map(l => `<tr><td>${esc(l.d)}</td><td class="r">${l.n}</td><td>${esc(l.f)}</td><td class="r">${fmtCOP(l.t)}</td></tr>`).join('')}<tr class="tot"><td colspan="3"><b>Total</b></td><td class="r"><b>${fmtCOP(d.total)}</b></td></tr></table></div>`;
   if (d.cortes) h += `<h2>Cortes del proyecto</h2><div class="tbl-wrap"><table><tr><th>Corte</th><th class="r">Gastos</th><th class="r">Legalizado</th><th class="r">Saldo</th><th>Estado</th></tr>${d.cortes.map(c => `<tr><td>${esc(c.nombre)}</td><td class="r">${c.n}</td><td class="r">${fmtCOP(c.total)}</td><td class="r">${fmtCOP(c.saldo)}</td><td>${esc(c.estado)}</td></tr>`).join('')}</table></div>`;
   if (d.porOS && d.porOS.length) h += `<h2>Resumen por orden de servicio</h2><div class="tbl-wrap"><table><tr><th>OS</th><th>Cliente</th><th class="r">Gastos</th><th class="r">Empleado</th><th class="r">Sistronic</th></tr>${d.porOS.map(o => `<tr><td>${esc(o.os || 'Sin OS')}</td><td>${esc(o.cliente)}</td><td class="r">${o.n}</td><td class="r">${fmtCOP(o.emp)}</td><td class="r">${fmtCOP(o.sis)}</td></tr>`).join('')}</table></div>`;
@@ -3989,7 +4042,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '77 (28/11/2026)';
+const APP_VERSION = '78 (28/11/2026)';
 function abrirConfig() {
   if (cfgAbierta) { tab = 'config'; render(); window.scrollTo(0, 0); return; }
   $('#sheet').innerHTML = `<div class="sheet-back" data-close="1"><form class="sheet anim" id="cfg-form" autocomplete="off">
@@ -4359,8 +4412,8 @@ function fbEscuchar() {
   fbParar(); const M = FBX.M, db = FBX.db;
   FBX.subs.push(M.onSnapshot(M.doc(db, 'config', 'empresa'), d => { FBX.remotoAct = d.exists() ? String(d.data().actualizado || '') : ''; if (d.exists()) fbAplicarCentral(d.data()); if (esAdminPrincipal()) fbSubirConfig(); }, fbFallo));
   if (esAdminPrincipal()) FBX.subs.push(M.onSnapshot(M.collection(db, 'usuarios'), sn => fbUsuarios(sn).catch(console.error), fbFallo));
-  fbEscucharDatos(); fbEscucharMisLegs();
-  if (esAdmin()) { fbEscucharLegs(); CURSO.on = false; CURSO.subs = {}; CURSO.recs = {}; CURSO.cache = null; if (modoAdmin && ADM.vista && ADM.vista !== 'leg') cursoIniciar(); }
+  fbEscucharDatos(); fbEscucharMisLegs(); fbEscucharMisSols();
+  if (esAdmin()) { fbEscucharLegs(); fbEscucharSols(); CURSO.on = false; CURSO.subs = {}; CURSO.recs = {}; CURSO.cache = null; if (modoAdmin && ADM.vista && ADM.vista !== 'leg') cursoIniciar(); }
 }
 const centralAct = () => { try { return localStorage.getItem('central:act') || ''; } catch { return ''; } };
 // Configuración central que llega de Firebase: se aplica solo si es más nueva que la que ya tiene este celular
@@ -5222,6 +5275,418 @@ function moneyFormat(el) {
   const raw = el.value.replace(/[^\d]/g, '');
   el.value = raw ? Number(raw).toLocaleString('es-CO') : '';
 }
+/* ---------- Solicitud de viáticos FO-AD-02 (v78) ----------
+   El trabajador pide el anticipo antes del viaje (concepto × valor unitario × días) y la envía de una vez a aprobación.
+   Se guarda en Firebase: solicitudes/{correo__id}, con consecutivo SV-0001 (config/consecutivos, sube de a uno).
+   Un aprobador la aprueba (puede ajustar valores) o la devuelve. Al aprobarse, la app del trabajador crea el viaje
+   (o usa el que eligió) con el anticipo aprobado y guarda v.solicitud para comparar lo solicitado con lo legalizado.
+   La legalización (FO-AD-03) se envía aparte, cuando el viaje ya tenga todos sus gastos. */
+const SOL = { mias: {}, todas: {}, listo: false, error: '', form: null, abierta: '', admAbierta: '', enviando: false, decidiendo: false, devolviendo: false, ajuste: null, filtro: 'pendiente', pideFirma: false, aplicando: {}, subiendo: {}, anulando: '' };
+const SOL_EST = { pendiente: ['Pendiente', 'st-SIS'], aprobado: ['Aprobada', 'st-LEGALIZADO'], devuelto: ['Devuelta', 'st-PENDIENTE'], anulado: ['Anulada', 'st-NO'] };
+const SOL_MAX = 18;
+const solDatos = x => { try { return typeof x.d === 'string' ? JSON.parse(x.d) : x.d || {}; } catch { return {}; } };
+const solLineasAprob = x => { if (x && x.aj) { try { const l = JSON.parse(x.aj); if (Array.isArray(l)) return l; } catch {} } return solDatos(x).lineas || []; };
+const solTotalLin = l => sum(l || [], a => (Number(a.v) || 0) * (Number(a.n) || 0));
+const solTotalAprob = x => Number(x.totalAprobado) || solTotalLin(solLineasAprob(x));
+const solTitulo = d => [d.cliente || 'Sin cliente', d.cot ? 'COT ' + d.cot : ''].filter(Boolean).join(' · ');
+const solDias = (a, b) => { const x = parseISO(a), y = parseISO(b || a); return x && y ? Math.max(1, Math.round((y - x) / 864e5) + 1) : 1; };
+const solPend = () => Object.values(SOL.todas).filter(x => x.estado === 'pendiente').length;
+const pendAprob = () => admPend() + (esAdmin() ? solPend() : 0);
+const solConceptos = () => Object.keys((S && S.listas) || LISTAS_DEF);
+const solTxtLinea = a => a.c + (a.det ? ' - ' + a.det : '');
+const solMiasLista = () => Object.values(SOL.mias).filter(x => x.estado !== 'anulado').sort((a, b) => String(b.enviado).localeCompare(String(a.enviado)));
+const solFirmaOk = f => typeof f === 'string' && /^data:image\/png;base64,/.test(f) ? f : '';
+
+/* Escucha en vivo: el trabajador sus solicitudes; los aprobadores todas */
+function fbEscucharMisSols() {
+  const M = FBX.M, email = FBX.email;
+  FBX.subs.push(M.onSnapshot(M.query(M.collection(FBX.db, 'solicitudes'), M.where('email', '==', email)), sn => {
+    const o = {}; sn.forEach(d => { o[d.id] = { ...d.data(), _id: d.id }; }); SOL.mias = o; SOL.listo = true; SOL.error = '';
+    for (const x of Object.values(o)) {
+      if (x.estado === 'aprobado' && !x.viajeCreado) solAplicarAprobada(x).catch(e => console.warn('solicitud aprobada', e));
+      else if (x.estado === 'aprobado' && !x.arch && GW.valido()) solSubirDrive(x).catch(e => console.warn('FO-AD-02 a Drive', e));
+    }
+    if (tab === 'solicitudes' && !SOL.form && !modoAdmin) render(); else pintarAvisosBtn();
+  }, e => { console.warn('mis solicitudes', e); SOL.error = e && e.code === 'permission-denied' ? 'permisos' : 'error'; if (tab === 'solicitudes' && !SOL.form) render(); }));
+}
+function fbEscucharSols() {
+  const M = FBX.M;
+  FBX.subs.push(M.onSnapshot(M.collection(FBX.db, 'solicitudes'), sn => {
+    const o = {}; sn.forEach(d => { o[d.id] = { ...d.data(), _id: d.id }; }); SOL.todas = o;
+    if (modoAdmin && !SOL.ajuste && !SOL.devolviendo && !SOL.decidiendo) render(); else pintarAdmSwitch();
+  }, e => console.warn('solicitudes', e)));
+}
+
+/* Al aprobarse: viaje (nuevo o el elegido) con el anticipo aprobado y lo solicitado para comparar */
+async function solAplicarAprobada(x) {
+  if (SOL.aplicando[x._id] || !S) return; SOL.aplicando[x._id] = 1;
+  try {
+    const d = solDatos(x), lin = solLineasAprob(x), total = solTotalAprob(x);
+    let v = S.viajes.find(y => y.solicitud && y.solicitud.id === x._id), nuevo = false;
+    if (!v) {
+      const dest = d.viajeId && S.viajes.find(y => y.id === d.viajeId);
+      v = dest && !viajeBloqueado(dest) ? dest : null;
+      if (!v) { v = nuevoViaje({ trabajador: d.responsable || '', cedula: d.cedula || '', cliente: d.cliente || '', servicio: d.servicio || '', cot: d.cot || '', os: d.os || '', ciudad: d.ciudad || '', inicio: d.inicio || todayISO(), fin: d.fin || d.inicio || todayISO(), centroCosto: d.centroCosto || '', anticipos: [] }); S.viajes.push(v); nuevo = true; }
+      const ants = anticiposDe(v);
+      if (!ants.some(a => a.sol === x._id)) ants.push({ id: uid(), fecha: String(x.decididoEn || '').slice(0, 10) || todayISO(), valor: total, destino: d.destino === 'tarjeta' ? 'tarjeta' : 'empleado', nota: 'Solicitud de viáticos ' + (x.consecutivo || ''), sol: x._id });
+      v.solicitud = { id: x._id, consecutivo: x.consecutivo || '', lineas: lin.map(a => ({ c: a.c, det: a.det || '', v: Number(a.v) || 0, n: Number(a.n) || 0 })), total, aprobada: x.decididoEn || '', por: x.decididoPor || '' };
+      if (!v.consecutivo && x.consecutivo) v.consecutivo = x.consecutivo;
+      if (nuevo && !viajeBloqueado(viaje())) S.activo = S.activo || v.id;
+      sincAnticipo(v); await guardar();
+      toast(`Solicitud ${x.consecutivo} aprobada: ${nuevo ? 'se creó el viaje con' : 'se agregó'} el anticipo de ${fmtCOP(total)}`, 4500);
+    }
+    await FBX.M.setDoc(FBX.M.doc(FBX.db, 'solicitudes', x._id), { viajeCreado: v.id }, { merge: true });
+    if (GW.valido()) solSubirDrive({ ...x, viajeCreado: v.id }).catch(e => console.warn('FO-AD-02 a Drive', e));
+    render();
+  } finally { delete SOL.aplicando[x._id]; }
+}
+const solNombreArch = (x, ext) => `Solicitud de viáticos ${x.consecutivo || ''} - ${solTitulo(solDatos(x))}`.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) + '.' + ext;
+// Deja el FO-AD-02 aprobado (PDF y Excel) en la carpeta del proyecto en Drive
+async function solSubirDrive(x) {
+  if (SOL.subiendo[x._id] || !enAndroidGoogle() || !GW.valido()) return; SOL.subiendo[x._id] = 1;
+  try {
+    const v = S.viajes.find(y => y.id === x.viajeCreado) || S.viajes.find(y => y.solicitud && y.solicitud.id === x._id); if (!v) return;
+    const c = driveCfg(), carpeta = c.carpetaId ? c.carpetaNombre || 'Carpeta compartida' : c.carpeta || 'Viáticos Sistronic', sub = carpetaProyecto(v);
+    const pdf = await GW.subir(await solPDF(x), solNombreArch(x, 'pdf'), 'application/pdf', carpeta, c.carpetaId || '', sub);
+    const xl = await GW.subir(await solXLSX(x), solNombreArch(x, 'xlsx'), XLSX_MIME, carpeta, c.carpetaId || '', sub);
+    await FBX.M.setDoc(FBX.M.doc(FBX.db, 'solicitudes', x._id), { arch: { pdf: pdf.link || '', xlsx: xl.link || '', carpeta: pdf.carpetaLink || '' } }, { merge: true });
+  } finally { delete SOL.subiendo[x._id]; }
+}
+
+/* ---------- Formulario del trabajador ---------- */
+function solNuevoForm(base) {
+  const v = viaje(), p = perfil(), usarViaje = v && !viajeBloqueado(v) && !esServ(v) && !v.solicitud && !v.gastos.length && (v.cliente || v.cot);
+  const ini = usarViaje ? v.inicio : todayISO(), fin = usarViaje ? v.fin : todayISO(), dias = solDias(ini, fin);
+  const f = Object.assign({ id: '', ciudad: usarViaje ? v.ciudad || '' : '', fecha: todayISO(), responsable: (S.perfil && S.perfil.trabajador) || (p && p.nombre) || '', cedula: (S.perfil && S.perfil.cedula) || '',
+    cliente: usarViaje ? v.cliente || '' : '', cot: usarViaje ? v.cot || '' : '', servicio: usarViaje ? v.servicio || '' : '', os: usarViaje ? v.os || '' : '', inicio: ini, fin, centroCosto: usarViaje ? v.centroCosto || '' : '',
+    destino: 'empleado', viajeId: usarViaje ? v.id : '',
+    lineas: ['Alimentación', 'Alojamiento', 'Transporte'].filter(c => solConceptos().includes(c)).map(c => ({ c, det: '', v: 0, n: solDiasDe(c, dias), auto: true })) }, base || {});
+  return f;
+}
+function solFormDe(x) {
+  const d = solDatos(x);
+  return solNuevoForm({ id: x.id, ciudad: d.ciudad || '', fecha: d.fecha || todayISO(), responsable: d.responsable || '', cedula: d.cedula || '', cliente: d.cliente || '', cot: d.cot || '', servicio: d.servicio || '', os: d.os || '',
+    inicio: d.inicio || todayISO(), fin: d.fin || d.inicio || todayISO(), centroCosto: d.centroCosto || '', destino: d.destino || 'empleado', viajeId: d.viajeId || '', lineas: (d.lineas || []).map(a => ({ ...a })) });
+}
+// Días sugeridos: el alojamiento son las noches (un día menos); lo demás, todos los días del viaje
+const solDiasDe = (c, dias) => /alojamiento|hotel|hosped/i.test(c) ? Math.max(1, dias - 1) : dias;
+const SOL_OBLIG = { ciudad: 'Ciudad', fecha: 'Fecha', responsable: 'Responsable', cliente: 'Cliente', servicio: 'Actividad / servicio', inicio: 'Fecha de salida' };
+function solFalta(f) {
+  const l = Object.entries(SOL_OBLIG).filter(([k]) => !String(f[k] || '').trim()).map(([, t]) => t);
+  if (centrosCosto().length && !f.centroCosto) l.push('Centro de costo');
+  if (f.fin && f.inicio && f.fin < f.inicio) l.push('Regreso antes de la salida');
+  if (!f.lineas.some(a => a.c && Number(a.v) > 0 && Number(a.n) > 0)) l.push('al menos un concepto con valor y días');
+  return l;
+}
+const solViajesElegibles = () => S.viajes.filter(v => !viajeBloqueado(v) && !esServ(v) && !v.solicitud);
+function vSolForm() {
+  const f = SOL.form, dias = solDias(f.inicio, f.fin), tot = solTotalLin(f.lineas), falta = solFalta(f), prev = f.id ? SOL.mias[correoActual() + '__' + f.id] : null;
+  const inp = (k, l, t = 'text', extra = '') => `<label class="field"><span>${l}${SOL_OBLIG[k] ? ' *' : ''}</span><input type="${t}" data-sf="${k}" value="${esc(f[k] || '')}" ${extra}></label>`;
+  const cps = solConceptos();
+  return `<button class="btn adm-volver" data-act="sol-cancelar">← ${f.id ? 'Volver sin reenviar' : 'Cancelar'}</button>
+  <div class="sol-cons"><span>Consecutivo</span><b>${prev && prev.consecutivo ? esc(prev.consecutivo) : 'Se asigna al enviar'}</b></div>
+  ${prev && prev.estado === 'devuelto' ? `<div class="note">↩ Devuelta${prev.nota ? ': ' + esc(prev.nota) : ''}. Corrija y toque <b>Reenviar a aprobación</b>.</div>` : ''}
+  <div class="form card sol-form">
+    <label class="field"><span>Viaje</span><select data-sf="viajeId"><option value="">Crear un viaje nuevo cuando se apruebe</option>${solViajesElegibles().map(v => `<option value="${v.id}" ${v.id === f.viajeId ? 'selected' : ''}>Usar: ${esc(tituloViaje(v))} · ${fmtFecha(v.inicio)}</option>`).join('')}</select></label>
+    <div class="grid2">${inp('ciudad', 'Ciudad')}${inp('fecha', 'Fecha', 'date')}</div>
+    <div class="grid2">${inp('responsable', 'Responsable')}${inp('cedula', 'Cédula', 'text', 'inputmode="numeric"')}</div>
+    <div class="grid2">${inp('cliente', 'Cliente', 'text', 'list="dl-clientes"')}${inp('cot', 'COT (opcional)')}</div>
+    ${inp('servicio', 'Actividad / servicio', 'text', 'list="dl-proyectos"')}
+    <div class="grid2">${inp('os', 'OS No. (opcional)')}${centrosCosto().length ? `<label class="field"><span>Centro de costo *</span><select data-sf="centroCosto"><option value="">— Elija —</option>${[...new Set([...centrosCosto(), ...(f.centroCosto ? [f.centroCosto] : [])])].map(c => `<option ${c === f.centroCosto ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>` : '<span></span>'}</div>
+    <div class="grid2">${inp('inicio', 'Fecha de salida', 'date')}${inp('fin', 'Fecha de regreso', 'date')}</div>
+    <p class="hint" style="margin:-4px 0 0" id="sf-dias">${dias} día${dias === 1 ? '' : 's'} de viaje</p>
+    <div class="sol-lins"><div class="sol-lins-h"><b>Conceptos</b><span class="hint" style="margin:0">valor unitario × días</span></div>
+      ${f.lineas.map((a, i) => `<div class="sol-lin">
+        <div class="sol-l1"><select data-sl="${i}" data-k="c" aria-label="Concepto">${[...new Set([...cps, ...(a.c ? [a.c] : [])])].map(c => `<option ${c === a.c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select><input class="sol-det" data-sl="${i}" data-k="det" value="${esc(a.det || '')}" placeholder="Detalle (opcional)" aria-label="Detalle"><button type="button" class="sol-del" data-act="sol-lin-del" data-i="${i}" aria-label="Quitar concepto">×</button></div>
+        <div class="sol-l2"><label><small>Valor unitario</small><input class="sol-num" inputmode="numeric" data-money data-sl="${i}" data-k="v" value="${a.v ? Number(a.v).toLocaleString('es-CO') : ''}" placeholder="$ 0"></label><span class="sol-x">×</span><label><small>Días</small><input class="sol-n" inputmode="numeric" data-sl="${i}" data-k="n" value="${a.n || ''}"></label><span class="sol-x">=</span><b class="num" id="sf-t-${i}">${fmtCOP((Number(a.v) || 0) * (Number(a.n) || 0))}</b></div>
+      </div>`).join('')}
+      <div class="sol-lins-tot"><span>TOTAL SOLICITADO</span><b class="num" id="sf-total">${fmtCOP(tot)}</b></div>
+    </div>
+    ${f.lineas.length < SOL_MAX ? '<button type="button" class="btn block" data-act="sol-lin-add">+ Agregar concepto</button>' : ''}
+    <div class="field"><span>Consignar el anticipo a</span><div class="seg" role="group">${Object.entries(DEST_ANT).map(([k, [ic, tx]]) => `<button type="button" data-act="sol-destino" data-d="${k}" aria-pressed="${f.destino === k}">${ic} ${tx}</button>`).join('')}</div></div>
+    ${S.firma ? `<div class="sol-firma-ok"><img src="${S.firma}" alt="Firma"><span class="hint" style="margin:0">Su firma va en <b>ELABORÓ</b>.</span></div>` : `<details class="card sol-firma"><summary>✍️ Agregar su firma (va en ELABORÓ)</summary>${vFirmaCfg()}</details>`}
+    <div class="note" id="sf-falta" ${falta.length ? '' : 'hidden'}>Falta: ${esc(falta.join(', '))}</div>
+    <button class="btn primary block" data-act="sol-enviar" id="sf-ok" ${falta.length || SOL.enviando ? 'disabled' : ''}>${SOL.enviando ? '<span class="spin"></span> Enviando…' : prev ? 'Reenviar a aprobación' : 'Enviar a aprobación'}</button>
+    <p class="hint" style="margin:0">Se envía de una vez a los aprobadores. Cuando la aprueben, el anticipo queda en el viaje y la legalización se envía después, cuando tenga todos los gastos.</p>
+  </div>`;
+}
+function solPintarTotales() {
+  const f = SOL.form; if (!f) return;
+  f.lineas.forEach((a, i) => { const c = $('#sf-t-' + i); if (c) c.textContent = fmtCOP((Number(a.v) || 0) * (Number(a.n) || 0)); });
+  const t = $('#sf-total'); if (t) t.textContent = fmtCOP(solTotalLin(f.lineas));
+  const d = $('#sf-dias'); if (d) { const n = solDias(f.inicio, f.fin); d.textContent = `${n} día${n === 1 ? '' : 's'} de viaje`; }
+  const l = solFalta(f), m = $('#sf-falta'), b = $('#sf-ok'); if (m) { m.hidden = !l.length; m.textContent = 'Falta: ' + l.join(', '); } if (b && !SOL.enviando) b.disabled = !!l.length;
+}
+async function solEnviar() {
+  const f = SOL.form; if (!f || SOL.enviando) return;
+  const falta = solFalta(f); if (falta.length) { toast('Falta: ' + falta.join(', ')); return; }
+  if (!fbListo()) { toast('Para enviar la solicitud necesita conexión con la base central. Revise el internet e intente otra vez.', 4500); fbReintentar(); return; }
+  SOL.enviando = true; render();
+  try {
+    const M = FBX.M, db = FBX.db, email = correoActual(), id = f.id || uid(), docId = email + '__' + id, ref = M.doc(db, 'solicitudes', docId);
+    const prev = SOL.mias[docId];
+    if (prev && !['pendiente', 'devuelto'].includes(prev.estado)) throw new Error('Esta solicitud ya fue ' + SOL_EST[prev.estado][0].toLowerCase() + ': no se puede cambiar.');
+    const lineas = f.lineas.filter(a => a.c && Number(a.v) > 0 && Number(a.n) > 0).map(a => ({ c: a.c, det: String(a.det || '').trim(), v: Number(a.v), n: Number(a.n) }));
+    const d = { ver: 1, ciudad: f.ciudad.trim(), fecha: f.fecha, responsable: f.responsable.trim(), cedula: String(f.cedula || '').trim(), cliente: f.cliente.trim(), cot: String(f.cot || '').trim(), servicio: f.servicio.trim(), os: String(f.os || '').trim(),
+      inicio: f.inicio, fin: f.fin || f.inicio, dias: solDias(f.inicio, f.fin), centroCosto: f.centroCosto || '', destino: f.destino === 'tarjeta' ? 'tarjeta' : 'empleado', viajeId: f.viajeId || '', lineas, total: solTotalLin(lineas), firma: S.firma || '' };
+    const ahora = new Date().toISOString(), doc = { email, id, nombre: d.responsable, estado: 'pendiente', enviado: ahora, enviadoMs: Date.now(), envios: (Number(prev && prev.envios) || 0) + 1,
+      nota: '', decididoPor: '', decididoEn: '', aprob: null, aj: '', totalAprobado: 0, viajeCreado: '', arch: null, total: d.total, d: JSON.stringify(d) };
+    if (prev && prev.consecutivo) { Object.assign(doc, { consecutivo: prev.consecutivo, num: prev.num }); await M.setDoc(ref, doc); }
+    else { // consecutivo nuevo: el contador sube de a uno en la misma escritura (si otro envió al tiempo, se reintenta)
+      for (let i = 0; ; i++) {
+        const cr = M.doc(db, 'config', 'consecutivos'), s = await M.getDocFromServer(cr), n = (s.exists() ? Number(s.data().sv) || 0 : 0) + 1;
+        Object.assign(doc, { num: n, consecutivo: 'SV-' + String(n).padStart(4, '0') });
+        const b = M.writeBatch(db); b.set(cr, { sv: n }); b.set(ref, doc);
+        try { await b.commit(); break; } catch (e) { if (i >= 4 || !e || e.code !== 'permission-denied') throw e; await espera(300 + Math.random() * 700); }
+      }
+    }
+    S.perfil = Object.assign(S.perfil || {}, { trabajador: d.responsable, cedula: d.cedula || (S.perfil && S.perfil.cedula) || '' }); guardar();
+    SOL.mias[docId] = { ...doc, _id: docId }; SOL.form = null; SOL.abierta = docId; SOL.enviando = false;
+    toast(`Solicitud ${doc.consecutivo} enviada a aprobación`, 3500); render(); window.scrollTo(0, 0);
+    const para = correosAviso().length ? correosAviso() : aprobadores();
+    if (para.length && GW.valido()) GW.mail(para, `Solicitud de viáticos ${doc.consecutivo}: ${d.responsable} · ${solTitulo(d)}`, `<div style="font-family:Arial,sans-serif;font-size:14px;color:#1a1a1a;max-width:560px"><p><b>${esc(d.responsable)}</b> envió la solicitud de viáticos <b>${esc(doc.consecutivo)}</b> por <b>${fmtCOP(d.total)}</b>.</p><p>${esc(solTitulo(d))} · ${esc(d.servicio)}<br>${esc(d.ciudad)} · ${fmtFecha(d.inicio)} a ${fmtFecha(d.fin)}</p><p>Revísela en la app Viáticos Sistronic › Aprobaciones › Solicitudes.</p></div>`).catch(e => console.warn('aviso solicitud', e));
+  } catch (e) { SOL.enviando = false; console.warn('enviar solicitud', e); toast(e && e.code === 'permission-denied' ? 'La base central no aceptó la solicitud. El administrador debe actualizar las reglas de Firebase.' : (e && e.message) || 'No se pudo enviar la solicitud', 5000); render(); }
+}
+
+/* ---------- Pantalla "Solicitudes de viáticos" del trabajador ---------- */
+function vSolicitudes() {
+  if (SOL.form) return vSolForm();
+  if (SOL.abierta) { const x = SOL.mias[SOL.abierta]; if (x) return vSolDetalle(x, false); SOL.abierta = ''; }
+  const l = solMiasLista();
+  let h = `<h2 style="margin-top:4px">Solicitudes de viáticos</h2>
+  <p class="hint" style="margin-top:0">Pida el anticipo antes de viajar (formato FO-AD-02). Al aprobarse, el anticipo queda en el viaje y luego legaliza los gastos como siempre.</p>
+  <button class="btn primary block" data-act="sol-nueva" style="margin-bottom:12px">+ Nueva solicitud</button>`;
+  if (!fbListo()) h += `<div class="note">${FBX.estado === 'conectando' ? '<span class="spin"></span> Conectando con la base central…' : 'Las solicitudes necesitan conexión con la base central (Firebase). Revise el internet.'}</div>`;
+  else if (SOL.error === 'permisos') h += `<div class="note">La base central todavía no tiene permiso para solicitudes. El administrador debe actualizar las reglas de Firebase.</div>`;
+  if (!l.length) return h + (SOL.listo ? '<div class="empty">Todavía no ha enviado solicitudes.</div>' : '');
+  return h + `<div class="list">${l.map(x => vSolItem(x, 'sol-abrir')).join('')}</div>`;
+}
+function vSolItem(x, act) {
+  const d = solDatos(x), e = SOL_EST[x.estado] || SOL_EST.pendiente;
+  return `<button class="item sol-item" data-act="${act}" data-id="${esc(x._id)}">
+    <span class="t">${esc(x.consecutivo || 'SV')} · ${esc(act === 'sol-adm-abrir' ? x.nombre || d.responsable || x.email : solTitulo(d))}</span><span class="a num">${fmtCOP(x.estado === 'aprobado' ? solTotalAprob(x) : x.total)}</span>
+    <span class="s">${esc(act === 'sol-adm-abrir' ? solTitulo(d) : d.servicio || '')}</span><span class="s" style="text-align:right">${esc(d.ciudad || '')}</span>
+    <span class="s" style="grid-column:1/-1">${fechaCorta(d.inicio)} a ${fechaCorta(d.fin)} · ${(d.lineas || []).length} concepto${(d.lineas || []).length === 1 ? '' : 's'}</span>
+    <span class="s" style="grid-column:1/-1;margin-top:3px"><span class="chip ${e[1]}">${e[0].toUpperCase()}</span> ${x.estado === 'pendiente' ? 'Enviada ' + fmtFH(x.enviado) + (Number(x.envios) > 1 ? ` · <b>reenvío ${x.envios}</b>` : '') : x.decididoEn ? fmtFH(x.decididoEn) + (x.decididoPor ? ' por ' + esc(x.decididoPor.split('@')[0]) : '') : ''}</span></button>`;
+}
+function vSolTabla(x, editar) {
+  const d = solDatos(x), orig = d.lineas || [], lin = editar ? SOL.ajuste : x.estado === 'aprobado' ? solLineasAprob(x) : orig, aj = !editar && x.estado === 'aprobado' && x.aj;
+  return `<div class="tbl-wrap"><table class="sol-t"><tr><th>Concepto</th><th class="r">Valor unit.</th><th class="r">Días</th><th class="r">Total</th></tr>
+    ${lin.map((a, i) => `<tr><td>${esc(solTxtLinea(a))}</td>${editar ? `<td><input class="sol-num" inputmode="numeric" data-money data-aj="${i}" data-k="v" value="${a.v ? Number(a.v).toLocaleString('es-CO') : ''}"></td><td><input class="sol-n" inputmode="numeric" data-aj="${i}" data-k="n" value="${a.n || ''}"></td>` : `<td class="r num">${fmtCOP(a.v)}</td><td class="r">${a.n}</td>`}<td class="r num" id="aj-t-${i}">${fmtCOP((Number(a.v) || 0) * (Number(a.n) || 0))}</td></tr>`).join('')}
+    <tr class="tot"><td colspan="3">${x.estado === 'aprobado' || editar ? 'TOTAL APROBADO' : 'TOTAL SOLICITADO'}</td><td class="r num" id="aj-total">${fmtCOP(solTotalLin(lin))}</td></tr></table></div>
+    ${aj ? `<p class="hint">El aprobador ajustó los valores. Se había solicitado <b>${fmtCOP(solTotalLin(orig))}</b>.</p>` : ''}`;
+}
+function vSolDetalle(x, adm) {
+  const d = solDatos(x), e = SOL_EST[x.estado] || SOL_EST.pendiente, fila = (k, t) => t ? `<tr><td>${esc(k)}</td><td><b>${esc(t)}</b></td></tr>` : '';
+  const v = !adm && x.viajeCreado && S.viajes.find(y => y.id === x.viajeCreado);
+  let h = `<button class="btn adm-volver" data-act="${adm ? 'sol-adm-volver' : 'sol-volver'}">← Volver a la lista</button>
+  <div class="card adm-cab"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:nowrap"><b>Solicitud ${esc(x.consecutivo || '')}</b><span class="chip ${e[1]}">${e[0].toUpperCase()}</span></div>
+  <div class="adm-quien">${esc(d.responsable || x.nombre || '')}<small>${esc(x.email || '')}</small></div>
+  <div class="adm-kpis"><div><small>${x.estado === 'aprobado' ? 'Total aprobado' : 'Total solicitado'}</small><b class="num">${fmtCOP(x.estado === 'aprobado' ? solTotalAprob(x) : x.total)}</b></div><div><small>Días</small><b class="num">${solDias(d.inicio, d.fin)}</b></div><div><small>Consignar a</small><b>${d.destino === 'tarjeta' ? '🛠️ Tarjeta' : '💳 Empleado'}</b></div></div>
+  <table class="adm-datos">${fila('Proyecto', solTitulo(d))}${fila('Actividad', d.servicio)}${fila('Ciudad', d.ciudad)}${fila('OS', d.os)}${fila('Centro de costo', d.centroCosto)}${fila('Fechas', `${fechaCorta(d.inicio)} a ${fechaCorta(d.fin)}`)}${fila('Fecha de la solicitud', fechaCorta(d.fecha))}${fila('Cédula', d.cedula)}</table></div>
+  <h2>Formato FO-AD-02</h2>${vSolTabla(x, adm && !!SOL.ajuste)}`;
+  if (x.estado === 'aprobado') h += `<div class="note ok">✔ Aprobada el ${fmtFH(x.decididoEn)}${x.aprob && x.aprob.nombre ? ' por ' + esc(x.aprob.nombre) : x.decididoPor ? ' por ' + esc(x.decididoPor) : ''}.${!adm ? v ? ` El anticipo de <b>${fmtCOP(solTotalAprob(x))}</b> quedó en el viaje <b>${esc(tituloViaje(v))}</b>.` : ' Se está creando el viaje con el anticipo…' : x.viajeCreado ? ' El trabajador ya tiene el anticipo en su viaje.' : ''}</div>`;
+  if (x.estado === 'devuelto') h += `<div class="note">↩ Devuelta el ${fmtFH(x.decididoEn)}${x.decididoPor ? ' por ' + esc(x.decididoPor) : ''}${x.nota ? '<br>Motivo: ' + esc(x.nota) : ''}</div>`;
+  h += `<div class="row adm-arch"><button class="btn" data-act="sol-pdf" data-id="${esc(x._id)}" data-a="${adm ? 1 : ''}">📄 PDF FO-AD-02</button><button class="btn" data-act="sol-xlsx" data-id="${esc(x._id)}" data-a="${adm ? 1 : ''}">📊 Excel</button>${x.arch && x.arch.carpeta ? `<a class="btn" href="${esc(x.arch.carpeta)}" target="_blank" rel="noopener">📁 Carpeta en Drive</a>` : ''}</div>`;
+  if (!adm) {
+    if (v) h += `<button class="btn primary block" data-act="sol-ir-viaje" data-v="${v.id}">Ir al viaje</button>`;
+    if (['pendiente', 'devuelto'].includes(x.estado)) h += `<div class="row adm-dec"><button class="btn ${x.estado === 'devuelto' ? 'primary' : ''}" data-act="sol-editar" data-id="${esc(x._id)}">✎ ${x.estado === 'devuelto' ? 'Corregir y reenviar' : 'Corregir'}</button><button class="btn ${SOL.anulando === x._id ? 'danger' : ''}" data-act="sol-anular" data-id="${esc(x._id)}">${SOL.anulando === x._id ? '¿Anular? Toque otra vez' : 'Anular solicitud'}</button></div>`;
+    return h;
+  }
+  if (SOL.pideFirma && !S.firma && x.estado !== 'aprobado') h += `<div class="card form" id="sol-firma"><b>Para aprobar necesita su firma</b><p class="hint" style="margin:0">Se pondrá en <b>REVISÓ</b> y <b>APROBÓ</b> del formato. Se guarda una sola vez.</p>${vFirmaCfg().replace(/<p class="hint"[^>]*>Se pone en[\s\S]*?<\/p>/, '')}</div>`;
+  if (SOL.devolviendo) h += `<div class="card form adm-dec"><label class="field"><span>Motivo de la devolución</span><textarea id="sol-nota" rows="3" placeholder="Ej.: el hotel en Barranquilla está en $120.000"></textarea></label><div class="row"><button class="btn danger" data-act="sol-devolver-ok" ${SOL.decidiendo ? 'disabled' : ''}>↩ Devolver al trabajador</button><button class="btn" data-act="sol-adm-cancelar">Cancelar</button></div></div>`;
+  else if (SOL.ajuste) h += `<div class="row adm-dec"><button class="btn primary" data-act="sol-aprobar" ${SOL.decidiendo ? 'disabled' : ''}>✔ Aprobar con estos valores</button><button class="btn" data-act="sol-adm-cancelar">Cancelar</button></div>`;
+  else if (x.estado === 'pendiente') h += `<div class="row adm-dec"><button class="btn primary" data-act="sol-aprobar" ${SOL.decidiendo ? 'disabled' : ''}>✔ Aprobar y firmar</button><button class="btn" data-act="sol-ajustar">✎ Ajustar valores</button><button class="btn" data-act="sol-devolver">↩ Devolver</button></div>
+    <p class="hint">Al aprobar, su firma va en REVISÓ y APROBÓ del FO-AD-02 y el trabajador recibe el anticipo en su viaje.</p>`;
+  if (SOL.decidiendo) h += `<div class="note ia-busy"><span class="spin"></span> <span class="txt">Guardando la decisión…</span></div>`;
+  return h;
+}
+
+/* ---------- Panel de aprobaciones: pestaña Solicitudes ---------- */
+function vSolAprob() {
+  if (SOL.admAbierta) { const x = SOL.todas[SOL.admAbierta]; if (x) return vSolDetalle(x, true); SOL.admAbierta = ''; }
+  const todas = Object.values(SOL.todas).filter(x => x.estado !== 'anulado'), cuenta = e => todas.filter(x => x.estado === e).length;
+  const lista = todas.filter(x => x.estado === SOL.filtro).sort((a, b) => String(b.enviado).localeCompare(String(a.enviado)));
+  let h = `<div class="seg adm-seg" role="group">${['pendiente', 'aprobado', 'devuelto'].map(e => `<button aria-pressed="${SOL.filtro === e}" data-act="sol-filtro" data-f="${e}">${e === 'pendiente' ? 'Pendientes' : e === 'aprobado' ? 'Aprobadas' : 'Devueltas'} <b>${cuenta(e)}</b></button>`).join('')}</div>`;
+  if (!fbListo()) h += `<div class="note">Las solicitudes llegan por la base central (Firebase). ${FBX.estado === 'conectando' ? 'Conectando…' : 'Revise la conexión.'}</div>`;
+  if (!lista.length) h += `<div class="empty">${SOL.filtro === 'pendiente' ? 'No hay solicitudes de viáticos por aprobar. 🎉<br><small>Aquí aparecen las que los trabajadores envían antes de viajar.</small>' : 'No hay solicitudes en esta lista.'}</div>`;
+  return h + `<div class="list adm-list">${lista.map(x => vSolItem(x, 'sol-adm-abrir')).join('')}</div>`;
+}
+async function solDecidir(estado, nota) {
+  const x = SOL.todas[SOL.admAbierta]; if (!x || SOL.decidiendo) return;
+  if (!fbListo()) { toast('Sin conexión con la base central. Intente otra vez en un momento.'); return; }
+  if (estado === 'aprobado' && !S.firma) { SOL.pideFirma = true; render(); setTimeout(() => $('#sol-firma')?.scrollIntoView({ block: 'center' }), 50); return; }
+  if (estado === 'aprobado' && SOL.ajuste && !SOL.ajuste.some(a => Number(a.v) > 0 && Number(a.n) > 0)) { toast('Ponga al menos un valor'); return; }
+  SOL.decidiendo = true; render();
+  try {
+    const pf = perfil(), ahora = new Date().toISOString(), d = solDatos(x);
+    const upd = { estado, nota: String(nota || '').slice(0, 300), decididoPor: correoActual(), decididoEn: ahora, aprob: estado === 'aprobado' ? { por: correoActual(), nombre: (pf && pf.nombre) || correoActual(), fecha: ahora, firma: S.firma || '' } : null };
+    if (estado === 'aprobado') {
+      const l = SOL.ajuste ? SOL.ajuste.filter(a => Number(a.v) > 0 && Number(a.n) > 0).map(a => ({ c: a.c, det: a.det || '', v: Number(a.v), n: Number(a.n) })) : d.lineas || [];
+      const cambio = SOL.ajuste && JSON.stringify(l) !== JSON.stringify((d.lineas || []).map(a => ({ c: a.c, det: a.det || '', v: Number(a.v), n: Number(a.n) })));
+      upd.aj = cambio ? JSON.stringify(l) : ''; upd.totalAprobado = solTotalLin(l);
+    }
+    await FBX.M.setDoc(FBX.M.doc(FBX.db, 'solicitudes', x._id), upd, { merge: true });
+    Object.assign(x, upd); SOL.decidiendo = false; SOL.devolviendo = false; SOL.ajuste = null; SOL.pideFirma = false;
+    toast(estado === 'aprobado' ? `Solicitud ${x.consecutivo} aprobada` : `Solicitud ${x.consecutivo} devuelta al trabajador`);
+    if (x.email && GW.valido()) {
+      const ap = estado === 'aprobado';
+      GW.mail([x.email], `Solicitud de viáticos ${x.consecutivo} ${ap ? 'APROBADA' : 'DEVUELTA'}: ${solTitulo(d)}`, `<div style="font-family:Arial,sans-serif;font-size:14px;color:#1a1a1a;max-width:560px"><p>Hola${d.responsable ? ' ' + esc(d.responsable.split(' ')[0]) : ''},</p>
+<p>Su solicitud de viáticos <b>${esc(x.consecutivo)}</b> (${esc(solTitulo(d))}, ${fechaCorta(d.inicio)} a ${fechaCorta(d.fin)}) fue <b style="color:${ap ? '#1a7f37' : '#b42318'}">${ap ? 'aprobada por ' + fmtCOP(upd.totalAprobado) : 'devuelta'}</b>.</p>
+${ap ? '<p>Al abrir la app, el anticipo queda en su viaje. Cuando tenga todos los gastos, envíe la legalización como siempre.</p>' : nota ? `<p><b>Motivo:</b> ${esc(nota)}</p><p>Corrija la solicitud en la app (menú › Solicitudes de viáticos) y vuelva a enviarla.</p>` : ''}
+<p style="color:#777;font-size:12px">Enviado desde el panel de aprobación de la app Viáticos Sistronic por ${esc(correoActual())}.</p></div>`).catch(() => toast('La decisión quedó guardada, pero no se pudo enviar el correo al trabajador'));
+    }
+    SOL.admAbierta = ''; render(); window.scrollTo(0, 0);
+  } catch (e) { SOL.decidiendo = false; console.warn('decidir solicitud', e); toast(e && e.code === 'permission-denied' ? 'La base central no aceptó la decisión (permisos). Revise las reglas de Firebase.' : (e && e.message) || 'No se pudo guardar la decisión', 5000); render(); }
+}
+
+/* ---------- Solicitado vs legalizado (en Legalizar y en la ficha que ve el aprobador) ---------- */
+function solComparar(v0) {
+  const s = v0 && v0.solicitud; if (!s) return null;
+  const m = new Map();
+  for (const a of s.lineas || []) { const o = m.get(a.c) || { c: a.c, sol: 0, leg: 0 }; o.sol += (Number(a.v) || 0) * (Number(a.n) || 0); m.set(a.c, o); }
+  for (const g of v0.gastos) { if (g.valor === '' || g.valor == null || g.pagadoPor === 'Sistronic') continue; const c = g.concepto || 'Otros gastos', o = m.get(c) || { c, sol: 0, leg: 0 }; o.leg += Number(g.valor) || 0; m.set(c, o); }
+  const filas = [...m.values()];
+  return { cons: s.consecutivo, filas, sol: sum(filas, f => f.sol), leg: sum(filas, f => f.leg) };
+}
+function vSolComparar(v0) {
+  const C = solComparar(v0); if (!C) return '';
+  const bar = f => { const p = f.sol ? Math.min(100, f.leg / f.sol * 100) : 100; return `<div class="bar2"><i class="${f.leg > f.sol ? 'w' : ''}" style="width:${p}%"></i></div>`; };
+  const dif = C.sol - C.leg;
+  return `<div class="no-print sol-cmp-box"><div class="sec-h"><h2>Solicitado vs legalizado</h2><span class="chip st-LEGALIZADO">${esc(C.cons)}</span></div>
+  ${C.filas.map(f => `<div class="cmp"><div class="h"><span>${cpIcono(f.c)} ${esc(f.c)}</span><b class="num">${fmtCOP(f.leg)} <small>/ ${f.sol ? fmtCOP(f.sol) : 'no solicitado'}</small></b></div>${bar(f)}${f.sol && f.leg > f.sol ? `<small class="cmp-w">⚠ ${fmtCOP(f.leg - f.sol)} por encima de lo solicitado</small>` : ''}</div>`).join('')}
+  <div class="cmp cmp-tot"><div class="h"><b>Total</b><b class="num">${fmtCOP(C.leg)} <small>/ ${fmtCOP(C.sol)}</small></b></div><small>${dif >= 0 ? 'Queda por legalizar del monto aprobado' : 'Gastado por encima del monto aprobado'}: <b>${fmtCOP(Math.abs(dif))}</b>. Solo cuenta lo pagado por el empleado.</small></div></div>`;
+}
+
+/* ---------- FO-AD-02 en PDF (carta, una página) ---------- */
+async function solJPEG(src, ancho) {
+  const im = await cargarImagen(src), k = Math.min(1, (ancho || 900) / im.width), c = lienzo(Math.max(1, Math.round(im.width * k)), Math.max(1, Math.round(im.height * k))), x = c.getContext('2d');
+  x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height);
+  return { bytes: b64Bytes(c.toDataURL('image/jpeg', 0.92).split(',')[1]), w: c.width, h: c.height };
+}
+function pdfUnaPagina(cont, imgs) { // una página carta con varias imágenes JPEG (/Im1, /Im2…)
+  const partes = [], offs = []; let largo = 0;
+  const add = x => { const b = typeof x === 'string' ? Uint8Array.from(x, c => c.charCodeAt(0) & 255) : x; partes.push(b); largo += b.length; };
+  const obj = (n, cuerpo) => { offs[n] = largo; add(`${n} 0 obj\n`); for (const c of [].concat(cuerpo)) add(c); add('\nendobj\n'); };
+  add('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
+  obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
+  obj(2, '<< /Type /Pages /Kids [5 0 R] /Count 1 >>');
+  obj(3, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
+  obj(4, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
+  obj(5, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> /XObject << ${imgs.map((_, i) => `/Im${i + 1} ${7 + i} 0 R`).join(' ')} >> >> /Contents 6 0 R >>`);
+  const c = Uint8Array.from(cont, ch => ch.charCodeAt(0) & 255);
+  obj(6, [`<< /Length ${c.length} >>\nstream\n`, c, '\nendstream']);
+  imgs.forEach((im, i) => obj(7 + i, [`<< /Type /XObject /Subtype /Image /Width ${im.w} /Height ${im.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${im.bytes.length} >>\nstream\n`, im.bytes, '\nendstream']));
+  const total = 7 + imgs.length, xref = largo;
+  let tabla = `xref\n0 ${total}\n0000000000 65535 f \n`; for (let n = 1; n < total; n++) tabla += String(offs[n] || 0).padStart(10, '0') + ' 00000 n \n';
+  add(tabla + `trailer\n<< /Size ${total} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  const out = new Uint8Array(largo); let p = 0; for (const b of partes) { out.set(b, p); p += b.length; }
+  return out;
+}
+const pdfAncho = (t, tam, bold) => String(t).length * tam * (bold ? 0.54 : 0.5);
+const pdfCen = (f, tam, x0, x1, y, t) => pdfT(f, tam, (x0 + x1) / 2 - pdfAncho(t, tam, f === 'F1') / 2, y, t);
+const pdfRect = (x, y, w, h) => `${x} ${y} ${w} ${h} re S\n`;
+const pdfLinea = (x0, y0, x1, y1) => `${x0} ${y0} m ${x1} ${y1} l S\n`;
+const solFirmaTxt = (nombre, fecha) => [nombre || '', fecha ? fechaCorta(fecha) : ''].filter(Boolean).join(' · ');
+async function solPDF(x) {
+  const d = solDatos(x), lin = x.estado === 'aprobado' ? solLineasAprob(x) : d.lineas || [], total = solTotalLin(lin), imgs = [];
+  const L = 40, R = 572; let c = '0 G 0.8 w\n';
+  // Encabezado: logo | título | Pg, código y versión
+  let top = 752; const hH = 72;
+  c += pdfRect(L, top - hH, R - L, hH) + pdfLinea(220, top, 220, top - hH) + pdfLinea(452, top, 452, top - hH) + pdfLinea(452, top - 24, R, top - 24) + pdfLinea(452, top - 48, R, top - 48);
+  try { const lg = await solJPEG(logoEmp(), 600), k = Math.min(160 / lg.w, 56 / lg.h), w = lg.w * k, h = lg.h * k; imgs.push(lg); c += `q ${w.toFixed(2)} 0 0 ${h.toFixed(2)} ${(L + (180 - w) / 2).toFixed(2)} ${(top - hH + (hH - h) / 2).toFixed(2)} cm /Im${imgs.length} Do Q\n`; } catch (e) { console.warn('logo PDF', e); }
+  c += pdfCen('F1', 12, 220, 452, top - 40, 'SOLICITUD DE VIATICOS') + pdfCen('F1', 9, 452, R, top - 16, 'Pg 1/1') + pdfCen('F1', 9, 452, R, top - 40, 'FO-AD-02') + pdfCen('F1', 9, 452, R, top - 64, 'Versión 2');
+  // Consecutivo
+  top -= hH + 16; c += pdfRect(330, top - 18, R - 330, 18) + pdfLinea(450, top, 450, top - 18) + pdfT('F2', 9, 336, top - 13, 'CONSECUTIVO') + pdfCen('F1', 10, 450, R, top - 13, x.consecutivo || '');
+  // Datos
+  top -= 32; const rh = 19, datos = [['Ciudad y Fecha:', [d.ciudad, fmtFecha(d.fecha)].filter(Boolean).join(', ')], ['Responsable:', d.responsable + (d.cedula ? ' · C.C. ' + d.cedula : '')], ['Cliente-Cot-Proyecto:', [d.cliente, d.cot ? 'COT ' + d.cot : ''].filter(Boolean).join(' · ')], ['Actividad/Servicio:', `${d.servicio || ''} (${fmtFecha(d.inicio)} a ${fmtFecha(d.fin)})`], ['OS No. :', d.os || '']];
+  c += pdfRect(L, top - rh * datos.length, R - L, rh * datos.length) + pdfLinea(170, top, 170, top - rh * datos.length);
+  datos.forEach(([k, t], i) => { const y = top - rh * (i + 1); if (i) c += pdfLinea(L, y + rh, R, y + rh); c += pdfT('F1', 9.5, L + 5, y + 6, k) + pdfT('F2', 9.5, 176, y + 6, cortoPDF(t, 76)); });
+  // Conceptos
+  top -= rh * datos.length + 16; const filas = Math.max(11, lin.length), th = 17, x1 = 340, x2 = 470;
+  c += pdfRect(L, top - th * (filas + 1), R - L, th * (filas + 1)) + pdfLinea(x1, top, x1, top - th * (filas + 1)) + pdfLinea(x2, top, x2, top - th * (filas + 1));
+  c += pdfCen('F1', 9.5, L, x1, top - 12, 'CONCEPTO') + pdfCen('F1', 9.5, x1, x2, top - 12, 'VALOR UNITARIO') + pdfCen('F1', 9.5, x2, R, top - 12, 'DIAS');
+  for (let i = 0; i < filas; i++) { const y = top - th * (i + 1); c += pdfLinea(L, y, R, y); const a = lin[i]; if (a) c += pdfT('F2', 9.5, L + 5, y - 12, cortoPDF(solTxtLinea(a), 58)) + pdfDer('F2', 9.5, x2 - 6, y - 12, fmtCOP(a.v).replace(/\s/g, ' ')) + pdfCen('F2', 9.5, x2, R, y - 12, String(a.n)); }
+  top -= th * (filas + 1); c += pdfRect(220, top - th, R - 220, th) + pdfLinea(x2, top, x2, top - th) + pdfT('F1', 9.5, 226, top - 12, x.estado === 'aprobado' ? 'TOTAL APROBADO' : 'TOTAL SOLICITADO') + pdfDer('F1', 9.5, R - 6, top - 12, fmtCOP(total).replace(/\s/g, ' '));
+  if (x.estado === 'aprobado' && x.aj) c += pdfT('F2', 8, L, top - 12, `Solicitado: ${fmtCOP(solTotalLin(d.lineas || [])).replace(/\s/g, ' ')} (ajustado al aprobar)`, true);
+  top -= th;
+  // Firmas: ELABORÓ (trabajador), REVISÓ y APROBÓ (aprobador)
+  top -= 26; const fh = 76, cols = [[L, 230, 'ELABORÓ'], [230, 420, 'REVISÓ'], [420, R, 'APROBÓ']];
+  c += pdfRect(L, top - fh, R - L, fh) + pdfLinea(230, top, 230, top - fh) + pdfLinea(420, top, 420, top - fh);
+  const ap = x.estado === 'aprobado' && x.aprob ? x.aprob : null;
+  const firmas = [[solFirmaOk(d.firma), solFirmaTxt(d.responsable, d.fecha)], [ap && solFirmaOk(ap.firma), ap ? solFirmaTxt(ap.nombre, ap.fecha) : ''], [ap && solFirmaOk(ap.firma), ap ? solFirmaTxt(ap.nombre, ap.fecha) : '']];
+  for (let i = 0; i < 3; i++) {
+    const [x0, xx1, lb] = cols[i], [png, txt] = firmas[i];
+    if (png) { try { const im = await solJPEG(png, 500), k = Math.min((xx1 - x0 - 20) / im.w, 34 / im.h), w = im.w * k, h = im.h * k; imgs.push(im); c += `q ${w.toFixed(2)} 0 0 ${h.toFixed(2)} ${((x0 + xx1) / 2 - w / 2).toFixed(2)} ${(top - 8 - h).toFixed(2)} cm /Im${imgs.length} Do Q\n`; } catch (e) { console.warn('firma PDF', e); } }
+    if (txt) c += pdfCen('F2', 7.5, x0, xx1, top - fh + 24, cortoPDF(txt, 40));
+    c += pdfT('F1', 10, x0 + 8, top - fh + 8, lb);
+  }
+  if (x.estado !== 'aprobado') c += pdfT('F2', 8, L, top - fh - 14, x.estado === 'devuelto' ? 'Solicitud devuelta: sin aprobar.' : 'Pendiente de aprobación.', true);
+  c += pdfT('F2', 7, L, 30, `Generado por la app Viáticos Sistronic · ${x.email || ''}${x.enviado ? ' · enviada ' + fmtFH(x.enviado) : ''}`, true);
+  return pdfUnaPagina(c, imgs);
+}
+
+/* ---------- FO-AD-02 en Excel (libro hecho desde cero, protegido como los demás) ---------- */
+async function solXLSX(x) {
+  const d = solDatos(x), lin = x.estado === 'aprobado' ? solLineasAprob(x) : d.lineas || [], total = solTotalLin(lin), filas = Math.max(11, lin.length);
+  const JSZip = await cargarScript('vendor/jszip.min.js', 'JSZip'), zip = new JSZip();
+  const celdas = {}, put = (r, t, s, num) => { celdas[r] = { t, s, num }; }, merges = [], alto = {};
+  const S0 = 0, BOR = 1, BOLD = 2, BC = 3, MON = 4, CEN = 5, TIT = 6, MONB = 7, FIRMA = 8, PEQ = 9;
+  for (const r of ['A1', 'A2', 'A3', 'B1', 'C1', 'B2', 'C2', 'B3', 'C3']) put(r, '', BOR);
+  merges.push('A1:A3', 'B1:C3'); put('B1', 'SOLICITUD DE VIATICOS', TIT); put('D1', 'Pg 1/1', BC); put('D2', 'FO-AD-02', BC); put('D3', 'Versión 2', BC);
+  put('C5', 'CONSECUTIVO', BOR); put('D5', x.consecutivo || '', BC);
+  const dat = [['Ciudad y Fecha:', [d.ciudad, fmtFecha(d.fecha)].filter(Boolean).join(', ')], ['Responsable:', d.responsable + (d.cedula ? ' · C.C. ' + d.cedula : '')], ['Cliente-Cot-Proyecto:', [d.cliente, d.cot ? 'COT ' + d.cot : ''].filter(Boolean).join(' · ')], ['Actividad/Servicio:', `${d.servicio || ''} (${fmtFecha(d.inicio)} a ${fmtFecha(d.fin)})`], ['OS No. :', d.os || '']];
+  dat.forEach(([k, t], i) => { const r = 7 + i; put('A' + r, k, BOLD); put('B' + r, t, BOR); put('C' + r, '', BOR); put('D' + r, '', BOR); merges.push(`B${r}:D${r}`); });
+  const h0 = 13; put('A' + h0, 'CONCEPTO', BC); put('B' + h0, '', BC); merges.push(`A${h0}:B${h0}`); put('C' + h0, 'VALOR UNITARIO', BC); put('D' + h0, 'DIAS', BC);
+  for (let i = 0; i < filas; i++) { const r = h0 + 1 + i, a = lin[i]; put('A' + r, a ? solTxtLinea(a) : '', BOR); put('B' + r, '', BOR); merges.push(`A${r}:B${r}`); put('C' + r, a ? Number(a.v) || 0 : '', MON, !!a); put('D' + r, a ? Number(a.n) || 0 : '', CEN, !!a); }
+  const rt = h0 + 1 + filas; put('B' + rt, x.estado === 'aprobado' ? 'TOTAL APROBADO' : 'TOTAL SOLICITADO', BOLD); put('C' + rt, '', BOLD); merges.push(`B${rt}:C${rt}`); put('D' + rt, total, MONB, true);
+  if (x.estado === 'aprobado' && x.aj) put('A' + (rt + 1), `Solicitado: ${fmtCOP(solTotalLin(d.lineas || []))} (ajustado al aprobar)`, PEQ);
+  const rf = rt + 3, ap = x.estado === 'aprobado' && x.aprob ? x.aprob : null; alto[rf] = 62;
+  put('A' + rf, 'ELABORÓ', FIRMA); put('B' + rf, 'REVISÓ', FIRMA); put('C' + rf, 'APROBÓ', FIRMA); put('D' + rf, '', FIRMA); merges.push(`C${rf}:D${rf}`);
+  put('A' + (rf + 1), solFirmaTxt(d.responsable, d.fecha), PEQ); if (ap) { put('B' + (rf + 1), solFirmaTxt(ap.nombre, ap.fecha), PEQ); put('C' + (rf + 1), solFirmaTxt(ap.nombre, ap.fecha), PEQ); }
+  alto[1] = alto[2] = alto[3] = 22;
+  const col = r => r.match(/^[A-Z]+/)[0], fil = r => Number(r.match(/\d+$/)[0]);
+  const porFila = {}; for (const r of Object.keys(celdas)) (porFila[fil(r)] = porFila[fil(r)] || []).push(r);
+  const rows = Object.keys(porFila).map(Number).sort((a, b) => a - b).map(n => `<row r="${n}"${alto[n] ? ` ht="${alto[n]}" customHeight="1"` : ''}>${porFila[n].sort((a, b) => col(a).localeCompare(col(b))).map(r => { const k = celdas[r]; return k.num ? `<c r="${r}" s="${k.s}"><v>${k.t}</v></c>` : k.t === '' ? `<c r="${r}" s="${k.s}"/>` : `<c r="${r}" s="${k.s}" t="inlineStr"><is><t xml:space="preserve">${xesc(k.t)}</t></is></c>`; }).join('')}</row>`).join('');
+  // Imágenes: logo y firmas
+  const media = [], EMU = 9525, anc = [];
+  const imagen = async (src, nombre, c0, r0, cx, cy, maxW, maxH) => { const im = await cargarImagen(src), k = Math.min(maxW / im.width, maxH / im.height), w = Math.round(im.width * k), h = Math.round(im.height * k); const i = media.length + 1; media.push({ n: nombre, b64: src.split(',')[1] }); anc.push(`<xdr:oneCellAnchor><xdr:from><xdr:col>${c0}</xdr:col><xdr:colOff>${Math.round((cx + (maxW - w) / 2) * EMU)}</xdr:colOff><xdr:row>${r0}</xdr:row><xdr:rowOff>${Math.round((cy + (maxH - h) / 2) * EMU)}</xdr:rowOff></xdr:from><xdr:ext cx="${w * EMU}" cy="${h * EMU}"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${i + 1}" name="${nombre}"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="rIdImg${i}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${w * EMU}" cy="${h * EMU}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>`); };
+  try { await imagen('data:image/png;base64,' + bytesB64(await logoExcelPNG(logoEmp())), 'Logo', 0, 0, 8, 4, 190, 80); } catch (e) { console.warn('logo Excel', e); }
+  const f1 = solFirmaOk(d.firma), f2 = ap && solFirmaOk(ap.firma);
+  if (f1) await imagen(f1, 'Firma elaboró', 0, rf - 1, 6, 4, 190, 40).catch(() => {});
+  if (f2) { await imagen(f2, 'Firma revisó', 1, rf - 1, 6, 4, 150, 40).catch(() => {}); await imagen(f2, 'Firma aprobó', 2, rf - 1, 20, 4, 200, 40).catch(() => {}); }
+  const NS = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
+  zip.file('[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${media.length ? '<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>' : ''}</Types>`);
+  zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
+  zip.file('xl/workbook.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook ${NS}><workbookPr/><bookViews><workbookView/></bookViews><sheets><sheet name="FO-AD-02" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm.Print_Area" localSheetId="0">'FO-AD-02'!$A$1:$D$${rf + 1}</definedName></definedNames></workbook>`);
+  zip.file('xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>');
+  const b = '<border><left style="thin"><color auto="1"/></left><right style="thin"><color auto="1"/></right><top style="thin"><color auto="1"/></top><bottom style="thin"><color auto="1"/></bottom><diagonal/></border>';
+  const xf = (f, bo, al, nf = 0) => `<xf numFmtId="${nf}" fontId="${f}" fillId="0" borderId="${bo}" applyFont="1" applyBorder="1"${nf ? ' applyNumberFormat="1"' : ''} applyAlignment="1" applyProtection="1">${al}<protection locked="1" hidden="0"/></xf>`;
+  const al = (h, v = 'center', w) => `<alignment horizontal="${h}" vertical="${v}"${w ? ' wrapText="1"' : ''}/>`;
+  zip.file('xl/styles.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="&quot;$&quot;\\ #,##0"/></numFmts><fonts count="4"><font><sz val="10"/><name val="Calibri"/><family val="2"/></font><font><b/><sz val="10"/><name val="Calibri"/><family val="2"/></font><font><b/><sz val="13"/><name val="Calibri"/><family val="2"/></font><font><sz val="8"/><color rgb="FF666666"/><name val="Calibri"/><family val="2"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>${b}</borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="10">${[xf(0, 0, al('general')), xf(0, 1, al('left', 'center', 1)), xf(1, 1, al('left')), xf(1, 1, al('center', 'center', 1)), xf(0, 1, al('right'), 164), xf(0, 1, al('center')), xf(2, 1, al('center')), xf(1, 1, al('right'), 164), xf(1, 1, al('left', 'bottom')), xf(3, 0, al('center', 'top', 1))].join('')}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`);
+  zip.file('xl/worksheets/sheet1.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet ${NS}><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0" showGridLines="0"/></sheetViews><sheetFormatPr defaultRowHeight="16"/><cols><col min="1" max="1" width="30" customWidth="1"/><col min="2" max="2" width="26" customWidth="1"/><col min="3" max="3" width="20" customWidth="1"/><col min="4" max="4" width="16" customWidth="1"/></cols><sheetData>${rows}</sheetData><mergeCells count="${merges.length}">${merges.map(m => `<mergeCell ref="${m}"/>`).join('')}</mergeCells><pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/><pageSetup paperSize="1" orientation="portrait" fitToWidth="1" fitToHeight="1"/>${media.length ? '<drawing r:id="rIdDr"/>' : ''}</worksheet>`);
+  if (media.length) {
+    zip.file('xl/worksheets/_rels/sheet1.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdDr" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/></Relationships>');
+    zip.file('xl/drawings/drawing1.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">${anc.join('')}</xdr:wsDr>`);
+    zip.file('xl/drawings/_rels/drawing1.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${media.map((m, i) => `<Relationship Id="rIdImg${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/sol${i + 1}.png"/>`).join('')}</Relationships>`);
+    media.forEach((m, i) => zip.file(`xl/media/sol${i + 1}.png`, m.b64, { base64: true }));
+  }
+  await protegerLibro(zip);
+  return zipCrcFix(await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' }));
+}
+const bytesB64 = u => { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+async function solDescargar(id, adm, tipo) {
+  const x = (adm ? SOL.todas : SOL.mias)[id] || SOL.todas[id] || SOL.mias[id]; if (!x) return;
+  try { toast(tipo === 'pdf' ? 'Armando el PDF…' : 'Armando el Excel…'); const bytes = tipo === 'pdf' ? await solPDF(x) : await solXLSX(x); await entregarArchivo(new Blob([bytes], { type: tipo === 'pdf' ? 'application/pdf' : XLSX_MIME }), solNombreArch(x, tipo === 'pdf' ? 'pdf' : 'xlsx')); }
+  catch (e) { console.error(e); toast('No se pudo armar el archivo: ' + (e.message || e)); }
+}
+/* Avisos de la campana */
+function solAvisos() {
+  const out = [];
+  for (const x of solMiasLista()) if (x.estado === 'devuelto') out.push({ h: `<div class="note">↩ <b>Su solicitud ${esc(x.consecutivo)} fue devuelta</b>${x.nota ? ': ' + esc(x.nota) : ''}.<div class="row" style="margin-top:8px"><button class="btn" data-act="sol-abrir" data-id="${esc(x._id)}">Corregir la solicitud</button></div></div>` });
+  return out;
+}
+
 document.addEventListener('click', async e => {
   const t = e.target.closest('button, [data-edit], [data-close], tr[data-edit]');
   if (!t) return;
@@ -5287,6 +5752,31 @@ document.addEventListener('click', async e => {
     case 'menu-cerrar': cerrarMenu(); break;
     case 'menu-viajes': cerrarMenu(); if (modoAdmin) ponerModoAdmin(false); abrirViajes(); break;
     case 'avisos': abrirAvisos(); break;
+    case 'sol-ir': if (modoAdmin) ponerModoAdmin(false); tab = 'solicitudes'; SOL.abierta = ''; render(); window.scrollTo(0, 0); break;
+    case 'sol-nueva': if (!fbListo()) fbReintentar(); SOL.form = solNuevoForm(); render(); window.scrollTo(0, 0); break;
+    case 'sol-cancelar': SOL.form = null; render(); window.scrollTo(0, 0); break;
+    case 'sol-abrir': if (modoAdmin) ponerModoAdmin(false); tab = 'solicitudes'; SOL.form = null; SOL.abierta = t.dataset.id; SOL.anulando = ''; render(); window.scrollTo(0, 0); break;
+    case 'sol-volver': SOL.abierta = ''; SOL.anulando = ''; render(); window.scrollTo(0, 0); break;
+    case 'sol-editar': { const x = SOL.mias[t.dataset.id]; if (!x) break; SOL.form = solFormDe(x); SOL.abierta = ''; render(); window.scrollTo(0, 0); break; }
+    case 'sol-anular': { const x = SOL.mias[t.dataset.id]; if (!x || !['pendiente', 'devuelto'].includes(x.estado)) break; if (SOL.anulando !== x._id) { SOL.anulando = x._id; render(); break; }
+      try { await FBX.M.setDoc(FBX.M.doc(FBX.db, 'solicitudes', x._id), { estado: 'anulado', enviadoMs: Date.now() }, { merge: true }); x.estado = 'anulado'; SOL.abierta = ''; SOL.anulando = ''; render(); toast('Solicitud anulada'); } catch (err) { toast('No se pudo anular: ' + fbErrTxt(err)); } break; }
+    case 'sol-ir-viaje': { const v = S.viajes.find(x => x.id === t.dataset.v); if (!v) break; S.activo = v.id; await guardar(); tab = 'legal'; render(); window.scrollTo(0, 0); break; }
+    case 'sol-lin-add': { const f = SOL.form; if (!f || f.lineas.length >= SOL_MAX) break; const usados = f.lineas.map(a => a.c); const c = solConceptos().find(c => !usados.includes(c)) || solConceptos()[0]; f.lineas.push({ c, det: '', v: 0, n: solDiasDe(c, solDias(f.inicio, f.fin)), auto: true }); const y = window.scrollY; render(); window.scrollTo(0, y); break; }
+    case 'sol-lin-del': { const f = SOL.form; if (!f) break; f.lineas.splice(Number(t.dataset.i), 1); const y = window.scrollY; render(); window.scrollTo(0, y); break; }
+    case 'sol-destino': if (SOL.form) { SOL.form.destino = t.dataset.d; const y = window.scrollY; render(); window.scrollTo(0, y); } break;
+    case 'sol-enviar': solEnviar(); break;
+    case 'sol-pdf': solDescargar(t.dataset.id, !!t.dataset.a, 'pdf'); break;
+    case 'sol-xlsx': solDescargar(t.dataset.id, !!t.dataset.a, 'xlsx'); break;
+    case 'adm-tipo': ADM.tipo = t.dataset.t; ADM.abierta = ''; SOL.admAbierta = ''; render(); break;
+    case 'sol-adm-ir': ponerModoAdmin(true); ADM.vista = 'leg'; ADM.tipo = 'sol'; SOL.filtro = 'pendiente'; SOL.admAbierta = ''; render(); window.scrollTo(0, 0); break;
+    case 'sol-filtro': SOL.filtro = t.dataset.f; render(); break;
+    case 'sol-adm-abrir': SOL.admAbierta = t.dataset.id; SOL.ajuste = null; SOL.devolviendo = false; SOL.pideFirma = false; render(); window.scrollTo(0, 0); break;
+    case 'sol-adm-volver': SOL.admAbierta = ''; SOL.ajuste = null; SOL.devolviendo = false; render(); window.scrollTo(0, 0); break;
+    case 'sol-adm-cancelar': SOL.ajuste = null; SOL.devolviendo = false; render(); break;
+    case 'sol-ajustar': { const x = SOL.todas[SOL.admAbierta]; if (!x) break; SOL.ajuste = (solDatos(x).lineas || []).map(a => ({ ...a })); render(); break; }
+    case 'sol-aprobar': solDecidir('aprobado'); break;
+    case 'sol-devolver': SOL.devolviendo = true; render(); setTimeout(() => $('#sol-nota')?.focus(), 50); break;
+    case 'sol-devolver-ok': { const n = ($('#sol-nota')?.value || '').trim(); if (!n) { toast('Escriba el motivo para que el trabajador sepa qué corregir'); break; } solDecidir('devuelto', n); break; }
     case 'tq-ir': if (modoAdmin) ponerModoAdmin(false); tab = 'tiquetes'; render(); window.scrollTo(0, 0); break;
     case 'tq-activar': tqActivar(); break;
     case 'tq-no': try { localStorage.setItem('tq:no:' + correoActual(), '1'); } catch {} pintarAvisosBtn(); break;
@@ -5421,6 +5911,9 @@ document.addEventListener('submit', e => { if (e.target.id === 'g-form') { e.pre
 document.addEventListener('input', e => {
   const el = e.target;
   if (el.hasAttribute('data-money')) moneyFormat(el);
+  if (el.dataset.sf && SOL.form) { SOL.form[el.dataset.sf] = el.value; if (el.dataset.sf !== 'viajeId') solPintarTotales(); }
+  if (el.dataset.sl !== undefined && SOL.form) { const a = SOL.form.lineas[Number(el.dataset.sl)], k = el.dataset.k; if (a) { a[k] = k === 'v' ? (el.value === '' ? 0 : parseValor(el.value)) : k === 'n' ? Math.max(0, Number(String(el.value).replace(/[^\d]/g, '')) || 0) : el.value; if (k === 'n') a.auto = false; if (k === 'c' && a.auto) { a.n = solDiasDe(a.c, solDias(SOL.form.inicio, SOL.form.fin)); const ni = $(`[data-sl="${el.dataset.sl}"][data-k="n"]`); if (ni) ni.value = a.n; } solPintarTotales(); } }
+  if (el.dataset.aj !== undefined && SOL.ajuste) { const a = SOL.ajuste[Number(el.dataset.aj)], k = el.dataset.k; if (a) { a[k] = k === 'v' ? (el.value === '' ? 0 : parseValor(el.value)) : Math.max(0, Number(String(el.value).replace(/[^\d]/g, '')) || 0); const c = $('#aj-t-' + el.dataset.aj); if (c) c.textContent = fmtCOP((Number(a.v) || 0) * (Number(a.n) || 0)); const tt = $('#aj-total'); if (tt) tt.textContent = fmtCOP(solTotalLin(SOL.ajuste)); } }
   if (el.dataset.nv && NV) { NV[el.dataset.nv] = el.dataset.nv === 'antValor' ? parseValor(el.value) : el.value; nvRevisar(); }
   if (el.dataset.emp && EMPED) EMPED[el.dataset.emp] = el.dataset.emp === 'nit' ? soloDig(el.value) : el.value;
   if ((el.dataset.ant || el.dataset.vf) && viajeBloqueado(viaje())) return;
@@ -5460,6 +5953,8 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', async e => {
   const el = e.target;
+  if (el.dataset.sf === 'viajeId' && SOL.form) { const v = S.viajes.find(x => x.id === el.value); if (v) Object.assign(SOL.form, { cliente: v.cliente || '', cot: v.cot || '', servicio: v.servicio || '', os: v.os || '', ciudad: v.ciudad || SOL.form.ciudad, inicio: v.inicio || SOL.form.inicio, fin: v.fin || SOL.form.fin, centroCosto: v.centroCosto || SOL.form.centroCosto }); const y = window.scrollY; render(); window.scrollTo(0, y); }
+  if ((el.dataset.sf === 'inicio' || el.dataset.sf === 'fin') && SOL.form) { const f = SOL.form; if (f.inicio && (!f.fin || f.fin < f.inicio)) f.fin = f.inicio; const n = solDias(f.inicio, f.fin); f.lineas.forEach(a => { if (a.auto) a.n = solDiasDe(a.c, n); }); const y = window.scrollY; render(); window.scrollTo(0, y); }
   if (el.id === 'pv-nit') buscarRUESProveedor(false);
   if (el.id === 'g-nit') ruesEnGasto();
   if (['g-factura', 'g-nit', 'g-prov', 'g-razon', 'g-fecha', 'g-valor', 'gx-cufe'].includes(el.id)) avisoDupVivo();
