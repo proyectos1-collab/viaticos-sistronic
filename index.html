@@ -652,6 +652,9 @@ input:disabled, select:disabled { opacity: .7; }
 .drw-perfil{opacity:.85;font-weight:600}
 .nc-card{border-left:4px solid var(--brand,#c8102e)}
 .nc-num{font-size:22px;font-weight:800;letter-spacing:.3px}
+.usr-act button{padding-left:6px;padding-right:6px}
+.usr-on{display:inline-flex;margin-right:4px;vertical-align:middle;background:none!important;padding:0!important}
+.perfiles-d summary{cursor:pointer;font-size:14px;color:var(--muted,#666);margin:2px 0}
 
 :root{padding-top:env(safe-area-inset-top,0px)}
 [hidden]{display:none!important}
@@ -1040,8 +1043,8 @@ function render() {
     $('#main').innerHTML = vVolverOS() + vAprobaciones();
     pintarAvatar(); pintarAvisosBtn(); return;
   }
-  $('#trip-name').textContent = tituloViaje(v);
-  $('#trip-sub').textContent = subViaje(v);
+  $('#trip-name').textContent = tab === 'admin' && admVista === 'usuarios' ? '👥 Usuarios y perfiles' : tituloViaje(v);
+  $('#trip-sub').textContent = tab === 'admin' && admVista === 'usuarios' ? `${USR.lista.filter(u => usrActivo(u, 10)).length} en línea · ${USR.lista.length} personas` : subViaje(v);
   const tb = tabBarra(tab), bt = ([k, l, i]) => `<button role="tab" aria-selected="${tb === k}" data-tab="${k}">${i}<span>${l}</span></button>`;
   $('#tabs').innerHTML = TABS.slice(0, 2).map(bt).join('') + `<button class="tab-nuevo" data-act="nuevo-gasto" aria-label="Registrar gasto" ${viajeBloqueado(v) ? 'aria-disabled="true"' : ''}><i>${ICON.plus}</i><span>Registrar</span></button>` + TABS.slice(2).map(bt).join('');
   $('#fab').hidden = true; // el botón de registrar ahora va en el centro de la barra inferior
@@ -1129,7 +1132,7 @@ const menuAbierto = () => !!document.querySelector('#drawer.on');
 function pintarMenu() {
   const d = $('#drawer'); if (!d) return;
   const p = perfil(), nSol = solMiasLista().filter(x => x.estado === 'devuelto').length, nS = esAdmin() ? solPend() : 0, nL = esAdmin() ? admPend() : 0, nNC = esConta() ? ncPend() : 0;
-  const enP = modoAdmin && !['config', 'conceptos', 'admin'].includes(tab);
+  const enP = modoAdmin && !['config', 'conceptos', 'admin'].includes(tab), nAct = esAdminPrincipal() ? USR.lista.filter(u => usrActivo(u, 10)).length : 0;
   const it = (attr, ic, l, extra = '', on = false) => `<button class="di ${on ? 'on' : ''}" ${attr}><span class="e">${ic}</span><span class="l">${l}</span>${extra}</button>`;
   const tb = tabBarra(tab);
   let sd = syncDotHTML();
@@ -1138,6 +1141,9 @@ function pintarMenu() {
       ${p ? `<div class="drw-u">${avatarHTML(p)}<div><b>${esc(p.nombre)}</b><small>${esc(p.email)}</small><small class="drw-perfil">${esc(esAdminPrincipal() ? 'Administrador principal' : PERFILES[miRol()])}</small></div></div>` : '<div class="drw-u"><div><b>Viáticos Sistronic</b></div></div>'}</div>
     <div class="drw-b">
     ${origenOS() ? `<div class="dg">${it('data-act="volver-os"', '←', `Volver a OS ${esc(origenOS())}`)}</div>` : ''}
+    ${esAdminPrincipal() ? `<div class="dg"><div class="gt">Administrador</div>
+      ${it('data-act="admin-usr"', '👥', 'Usuarios y perfiles', nAct ? `<span class="tg"><span class="sdot ok"><i></i>${nAct} en línea</span></span>` : '', tab === 'admin' && admVista === 'usuarios')}
+    </div>` : ''}
     ${haceViaticos() ? `<div class="dg"><div class="gt">Mis viáticos</div>
       ${it('data-tab="inicio"', '🏠', 'Inicio', '', !modoAdmin && tb === 'inicio')}
       ${it('data-act="menu-viajes"', '🧳', 'Mis viajes y servicios')}
@@ -1168,7 +1174,7 @@ function pintarMenu() {
     <div class="dg"><div class="gt">Ajustes</div>
       ${it('data-act="config"', '⚙️', 'Configuración', '', tab === 'config')}
       ${esAdminPrincipal() ? it('data-act="cp-abrir"', '🏷️', 'Conceptos', '', tab === 'conceptos') : ''}
-      ${esAdminPrincipal() ? it('data-act="drw-admin"', '🛡️', 'Administración y perfiles', '', tab === 'admin') : ''}
+      ${esAdminPrincipal() ? it('data-act="drw-admin"', '🛡️', 'Empresa, proyectos y anticipos', '', tab === 'admin' && admVista !== 'usuarios') : ''}
       ${sd ? it('data-act="avisos"', '☁️', 'Sincronización', `<span class="tg">${sd}</span>`) : ''}
     </div>
     ${p ? `<div class="dg">${it('data-act="logout"', '↩️', 'Cerrar sesión')}</div>` : ''}
@@ -4211,7 +4217,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '81 (28/11/2026)';
+const APP_VERSION = '82 (28/11/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -4605,6 +4611,7 @@ async function fbSubirAcceso() {
 }
 const rolDe = e => PERFILES[rolDeCorreo(e)];
 // Perfil y resumen de esta persona en usuarios/{correo}. Solo escribe si algo cambió (o al conectarse).
+setInterval(() => { if (document.visibilityState === 'visible') fbPublicarUsuario(true); }, 5 * 60000); // "en línea" en Usuarios
 function fbProgramar() { clearTimeout(FBX.timer); FBX.timer = setTimeout(() => fbPublicarUsuario(), 4000); }
 async function fbPublicarUsuario(forzar) {
   if (!fbListo() || !S) return;
@@ -5019,13 +5026,12 @@ function vAdminCfg() {
     ${it('empresa', '🏢', 'Empresa y formato', 'NIT, logo, centros de costo y encabezado del FO-AD-03')}
     ${it('conceptos', '🗂️', 'Conceptos para todos', central().conceptos ? 'Publicada ' + fechaCorta(central().conceptos.fecha) : 'Cada persona usa su propia lista')}
     ${it('proyectos', '📁', 'Proyectos y clientes', `${(central().proyectos || []).length} en la lista`)}
-    ${it('usuarios', '👥', 'Usuarios', Object.keys(clavesCompartidas()).length ? '⚠️ Hay claves de IA compartidas' : 'Quién entra, última vez, legalizaciones y bloqueo')}
     ${it('anticipos', '💰', 'Anticipos y recordatorios', `Saldos por legalizar · aviso a los ${diasRecordatorio()} días`)}
   </div>`;
 }
 function vAdmin() {
   if (!cfgAbierta || !esAdminPrincipal()) { tab = 'gastos'; return vGastos(viaje()); }
-  const volver = `<div class="row" style="margin:0 0 6px"><button class="btn" data-act="cp-volver">‹ Configuración</button></div>`;
+  const volver = admVista === 'usuarios' ? '' : `<div class="row" style="margin:0 0 6px"><button class="btn" data-act="cp-volver">‹ Configuración</button></div>`;
   return volver + ({ empresa: vAdmEmpresa, proyectos: vAdmProyectos, usuarios: vAdmUsuarios, anticipos: vAdmAnticipos }[admVista] || (() => vAdminCfg()))();
 }
 const vAdmEstado = () => { const e = admEstado; if (!e) return ''; return e.estado === 'guardando' ? '<div class="note ia-busy"><span class="spin"></span> <span class="txt">Guardando para todos…</span></div>' : e.estado === 'ok' ? `<div class="note ok">✔ ${esc(e.msg)}</div>` : `<div class="note">⚠ ${esc(e.msg)}</div>`; };
@@ -5060,6 +5066,7 @@ function vAdmProyectos() {
     ${vAdmEstado()}
   </div>`;
 }
+const usrActivo = (u, min) => { const t = Date.parse(u.ultima || ''); return t > 0 && Date.now() - t < min * 60000; };
 const usrBloqueado = u => (central().bloqueados || []).includes(u.sha);
 const barraUsr = () => `<div class="adm-bar"><span class="hint" style="margin:0">${USR.cargando ? '<span class="spin"></span> Actualizando…' : USR.fecha ? 'Actualizado ' + fmtFH(new Date(USR.fecha).toISOString()).slice(-5) : ''}</span><button class="btn" data-act="usr-recargar" ${USR.cargando ? 'disabled' : ''}>↻ Actualizar</button></div>${USR.error ? `<div class="note">⚠ ${esc(USR.error)}</div>` : ''}`;
 // Personas que usan la misma clave de IA (se compara la huella, nunca la clave)
@@ -5077,11 +5084,17 @@ function iaUsrTxt(u, comp) {
 function vAdmUsuarios() {
   const ocup = admEstado && admEstado.estado === 'guardando', comp = clavesCompartidas(), nComp = Object.keys(comp).length;
   const nMig = USR.lista.filter(u => u.mig && u.mig.ok).length, nDif = USR.lista.filter(u => u.mig && !u.mig.ok).length, nFalta = USR.lista.length - nMig - nDif;
-  let h = `<h2>Usuarios (${USR.lista.length})</h2>${FBX.usr ? '<div class="note ok" style="margin:0 0 10px">🟢 <b>En vivo desde la base central.</b> Lo que cada persona guarda aparece aquí en segundos.</div>' : ''}${FBX.usr ? `<div class="note ${nDif ? 'ia-comp-aviso' : ''}" style="margin:0 0 10px">📦 <b>Migración: ${nMig} de ${USR.lista.length} persona${USR.lista.length === 1 ? '' : 's'}.</b> ${nFalta ? `${nFalta} aún no abre${nFalta === 1 ? '' : 'n'} la versión nueva. ` : ''}${nDif ? `<b>${nDif} con diferencia en totales</b> (marcada${nDif === 1 ? '' : 's'} abajo; siguen con Drive).` : 'Ninguna diferencia en totales.'}</div>` : ''}${barraUsr()}${vAdmEstado()}${nComp ? `<div class="note ia-comp-aviso">⚠️ <b>${nComp} personas comparten clave de IA.</b> Cada una debería crear la suya (es gratis): así nadie gasta el cupo de otro. Están marcadas abajo.</div>` : ''}`;
-  h += vPerfilesCfg();
+  const nAhora = USR.lista.filter(u => usrActivo(u, 10)).length, nHoy = USR.lista.filter(u => usrActivo(u, 1440)).length, n7 = USR.lista.filter(u => usrActivo(u, 10080)).length;
+  const fU = USR.filtro || 'todos', lista = USR.lista.filter(u => fU === 'ahora' ? usrActivo(u, 10) : fU === 'hoy' ? usrActivo(u, 1440) : fU === 'semana' ? usrActivo(u, 10080) : true);
+  let h = `<h2>Usuarios activos</h2>
+  <div class="seg adm-seg usr-act" role="group">${[['ahora', 'En línea', nAhora], ['hoy', 'Hoy', nHoy], ['semana', '7 días', n7], ['todos', 'Todos', USR.lista.length]].map(([k, t, n]) => `<button aria-pressed="${fU === k}" data-act="usr-filtro" data-f="${k}">${t} <b>${n}</b></button>`).join('')}</div>
+  <p class="hint" style="margin:0 0 10px">"En línea" = tiene la app abierta en este momento (últimos 10 minutos).</p>
+  ${FBX.usr && (nDif || nFalta) ? `<div class="note ${nDif ? 'ia-comp-aviso' : ''}" style="margin:0 0 10px">📦 <b>Migración: ${nMig} de ${USR.lista.length} persona${USR.lista.length === 1 ? '' : 's'}.</b> ${nFalta ? `${nFalta} aún no abre${nFalta === 1 ? '' : 'n'} la versión nueva. ` : ''}${nDif ? `<b>${nDif} con diferencia en totales</b> (marcada${nDif === 1 ? '' : 's'} abajo; siguen con Drive).` : 'Ninguna diferencia en totales.'}</div>` : ''}${barraUsr()}${vAdmEstado()}${nComp ? `<div class="note ia-comp-aviso">⚠️ <b>${nComp} personas comparten clave de IA.</b> Cada una debería crear la suya (es gratis): así nadie gasta el cupo de otro. Están marcadas abajo.</div>` : ''}`;
+  h += vPerfilesCfg() + `<h2>Personas (${lista.length})</h2>`;
+  if (!lista.length && USR.lista.length) return h + '<div class="empty">Nadie con este filtro.</div>';
   if (!USR.lista.length && !USR.cargando) return h + `<div class="empty">Todavía no hay datos.<br><small>Cada persona aparece aquí cuando abre la versión 59 (o una más nueva) con internet.</small></div>`;
-  h += `<div class="list">${USR.lista.map(u => { const b = usrBloqueado(u), L = u.leg || {}, yo = u.email === ADMIN_CORREO; return `<div class="item usr ${b ? 'usr-bloq' : ''}">
-    <span class="t">${b ? '🚫 ' : ''}${esc(u.nombre)}</span><span class="a"><small>${esc(haceCuanto(u.ultima))}</small></span>
+  h += `<div class="list">${lista.map(u => { const b = usrBloqueado(u), L = u.leg || {}, yo = u.email === ADMIN_CORREO; return `<div class="item usr ${b ? 'usr-bloq' : ''}">
+    <span class="t">${b ? '🚫 ' : ''}${usrActivo(u, 10) ? '<span class="sdot ok usr-on"><i></i></span>' : ''}${esc(u.nombre)}</span><span class="a"><small>${usrActivo(u, 10) ? '<b style="color:var(--green,#1a7f37)">en línea</b>' : esc(haceCuanto(u.ultima))}</small></span>
     <span class="s" style="grid-column:1/-1">${esc(u.email)}</span>
     <span class="s" style="grid-column:1/-1">Última vez: ${fmtFH(u.ultima)}${u.version ? ' · app v' + esc(String(u.version).split(' ')[0]) : ''}</span>
     <span class="s" style="grid-column:1/-1">${u.fb ? '☁️ En la base central' : '⏳ Aún no abre la versión 68'}</span>
@@ -5106,8 +5119,8 @@ function vPerfilesCfg() {
   const ocup = perfilEstado && perfilEstado.estado === 'guardando', listados = new Set(USR.lista.map(u => u.email));
   const faltan = Object.keys(perfilesMapa()).filter(e => !listados.has(e)).sort();
   return `<div class="card form perfiles-card">
-    <b>Perfiles</b>
-    <div class="perfiles-l">${Object.entries(PERFILES).map(([k, t]) => `<div><b>${esc(t)}</b><small>${esc(PERFIL_DESC[k])}</small></div>`).join('')}</div>
+    <b>Asignar perfil</b>
+    <details class="perfiles-d"><summary>Qué puede hacer cada perfil</summary><div class="perfiles-l">${Object.entries(PERFILES).map(([k, t]) => `<div><b>${esc(t)}</b><small>${esc(PERFIL_DESC[k])}</small></div>`).join('')}</div></details>
     <p class="hint" style="margin:0">Quien entra por primera vez queda como <b>Ingeniería</b>. Nadie aprueba sus propias solicitudes ni legalizaciones. Cambie el perfil de cada persona en la lista de abajo, o agréguela aquí antes de que entre.</p>
     <div class="row" style="flex-wrap:nowrap;gap:6px"><input id="perfil-nuevo" type="email" inputmode="email" autocapitalize="off" placeholder="correo@sistronic.com.co" style="flex:1;min-width:0"><select id="perfil-nuevo-r" style="flex:0 0 auto;width:auto">${Object.entries(PERFILES).map(([k, t]) => `<option value="${k}">${esc(t)}</option>`).join('')}</select></div>
     <button class="btn primary" data-act="perfil-agregar" ${ocup ? 'disabled' : ''}>Asignar perfil</button>
@@ -6012,6 +6025,8 @@ document.addEventListener('click', async e => {
     case 'ir-enviar': tab = 'legal'; render(); window.scrollTo(0, 0); setTimeout(() => { const b = document.querySelector('[data-act="drive-xlsx"]'); if (b) b.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 120); break;
     case 'filtro-g': filtroG = t.dataset.v; render(); break;
     case 'drw-admin': cerrarMenu(); cfgAbierta = true; abrirAdmin('menu'); break;
+    case 'admin-usr': cerrarMenu(); cfgAbierta = true; if (modoAdmin) ponerModoAdmin(false); abrirAdmin('usuarios'); break;
+    case 'usr-filtro': USR.filtro = t.dataset.f; render(); break;
     case 'adm-modo': cerrarMenu(); ponerModoAdmin(t.dataset.m === 'aprob'); if (modoAdmin) tab = 'inicio'; ADM.abierta = ''; if (modoAdmin && ADM.vista && ADM.vista !== 'leg') cursoIniciar(); render(); window.scrollTo(0, 0); break;
     case 'adm-filtro': ADM.filtro = t.dataset.f; render(); break;
     case 'adm-vista': ADM.vista = t.dataset.v; if (ADM.vista !== 'leg') cursoIniciar(); render(); window.scrollTo(0, 0); break;

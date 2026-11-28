@@ -641,3 +641,6 @@ input:disabled, select:disabled { opacity: .7; }
 .drw-perfil{opacity:.85;font-weight:600}
 .nc-card{border-left:4px solid var(--brand,#c8102e)}
 .nc-num{font-size:22px;font-weight:800;letter-spacing:.3px}
+.usr-act button{padding-left:6px;padding-right:6px}
+.usr-on{display:inline-flex;margin-right:4px;vertical-align:middle;background:none!important;padding:0!important}
+.perfiles-d summary{cursor:pointer;font-size:14px;color:var(--muted,#666);margin:2px 0}
