@@ -1137,7 +1137,7 @@ function vInicio(v) {
     `<div class="tj"><div class="l">Todos sus viajes y servicios (${S.viajes.length})</div><div class="v num ${ant - con < 0 ? 'neg' : ''}">${fmtCOP(ant - con)}</div><div class="f"><span>Anticipos <b class="num">${fmtCOP(ant)}</b></span><span>Consumido <b class="num">${fmtCOP(con)}</b></span></div><div class="f"><span>Saldo de todos sus viajes</span></div></div>`];
   const qa = (act, ic, l, cls = '') => `<button class="qa-b ${cls}" data-act="${act}"><i>${ic}</i><span>${l}</span></button>`;
   const qaTab = (tb, ic, l) => `<button class="qa-b" data-tab="${tb}"><i>${ic}</i><span>${l}</span></button>`;
-  return `${vMigCard()}<div class="hola">${p ? `Hola, ${esc(p.corto)} 👋` : 'Hola 👋'}<span id="sync-dot">${syncDotHTML()}</span></div>
+  return `${vMigCard()}<div class="hola">${p ? `Hola, ${esc(p.corto)} 👋` : 'Hola 👋'}<span id="sync-dot">${puede('sync') ? syncDotHTML() : ''}</span></div>
   ${bloq ? vAvisoBloqueo(v) : ''}${vTqBanner()}
   ${vSaldos(v, I, ant, con)}
   <div class="qa">${bloq ? qa('new-trip', ICON.plus, 'Nuevo viaje', 'rojo') : qa('nuevo-gasto', ICON.plus, 'Registrar gasto', 'rojo') + qa('escanear', ICON.cam, 'Escanear factura')}${qaTab('resumen', ICON.resumen, 'Resumen')}${bloq ? qaTab('legal', ICON.legal, 'Ver legalización') : qa('ir-enviar', ICON.send, 'Enviar a revisión')}</div>
@@ -1274,7 +1274,7 @@ function pintarAvisosBtn() {
   b.setAttribute('aria-label', n ? `Avisos (${n})` : 'Avisos');
   const m = $('#menu-btn'); if (m && !m.innerHTML) m.innerHTML = ICON.menu;
   const ch = $('#trip-chev'); if (ch && !ch.innerHTML) ch.innerHTML = ICON.down;
-  const sd = $('#sync-dot'); if (sd) sd.innerHTML = syncDotHTML();
+  const sd = $('#sync-dot'); if (sd) sd.innerHTML = puede('sync') ? syncDotHTML() : '';
   if (menuAbierto()) pintarMenu();
 }
 function abrirAvisos() {
@@ -1283,7 +1283,7 @@ function abrirAvisos() {
     <div class="sheet-head"><h3>Avisos${l.length ? ` (${l.length})` : ''}</h3><button class="x" data-close="1" aria-label="Cerrar">×</button></div>
     ${l.length ? `<div class="avisos-l">${l.map(a => a.h).join('')}</div>${notiNoLeidas().length ? '<div class="row" style="margin:-4px 0 10px"><button class="btn" data-act="noti-leidas">Marcar notificaciones como leídas</button></div>' : ''}` : '<div class="empty" style="margin-bottom:12px">🎉 No tiene avisos pendientes.</div>'}
     ${(() => { const r = NOTI.lista.filter(x => x.leido).slice(0, 5); return r.length ? `<h2>Notificaciones anteriores</h2><div class="avisos-l">${r.map(n => `<button class="note noti-it leido" data-act="noti-ir" data-id="${esc(n.id)}"><b>${esc(n.titulo)}</b>${n.cuerpo ? `<small>${esc(n.cuerpo)}</small>` : ''}<small class="noti-f">${esc(haceCuanto(n.f))}</small></button>`).join('')}</div>` : ''; })()}
-    <h2>Estado</h2><div class="avisos-l"><div>${syncDotHTML() || '<span class="hint">Sus gastos se guardan en este equipo.</span>'}</div>${vivoActivo() && /vivo ok/.test(vivoChipHTML(v)) ? vivoChipHTML(v) : ''}</div>
+    ${!puede('sync') ? '' : `<h2>Estado</h2><div class="avisos-l"><div>${syncDotHTML() || '<span class="hint">Sus gastos se guardan en este equipo.</span>'}</div>${vivoActivo() && /vivo ok/.test(vivoChipHTML(v)) ? vivoChipHTML(v) : ''}</div>`}
   </div></div>`;
 }
 /* Menú lateral */
@@ -1303,6 +1303,10 @@ function pintarMenu() {
       ${p ? `<div class="drw-u">${avatarHTML(p)}<div><b>${esc(p.nombre)}</b><small>${esc(p.email)}</small><small class="drw-perfil">${esc(esAdminPrincipal() ? 'Administrador principal' : nombrePerfil(miRol()))}</small></div></div>` : '<div class="drw-u"><div><b>Viáticos Sistronic</b></div></div>'}</div>
     <div class="drw-b">
     ${origenOS() ? `<div class="dg">${it('data-act="volver-os"', '←', `Volver a OS ${esc(origenOS())}`)}</div>` : ''}
+    ${puede('sol') ? `<div class="dg"><div class="gt">Solicitudes de viáticos</div>
+      ${it('data-act="sol-ir"', '📝', 'Mis solicitudes', nSol ? `<b class="n">${nSol}</b>` : '', !modoAdmin && tab === 'solicitudes')}
+      ${it('data-act="sol-nueva-menu"', '➕', 'Nueva solicitud')}
+    </div>` : ''}
     ${puede('usr') ? `<div class="dg"><div class="gt">Administrador</div>
       ${it('data-act="admin-usr"', '👥', 'Usuarios y perfiles', nAct ? `<span class="tg"><span class="sdot ok"><i></i>${nAct} en línea</span></span>` : '', tab === 'admin' && admVista === 'usuarios')}
     </div>` : ''}
@@ -1315,11 +1319,7 @@ function pintarMenu() {
       ${it('data-tab="facturas"', '🧾', 'Facturas y proveedores', '', !modoAdmin && tab === 'facturas')}
       ${puede('tq') ? it('data-act="tq-ir"', '✈️', 'Tiquetes aéreos', tqPendientes().length ? `<b class="n">${tqPendientes().length}</b>` : '', !modoAdmin && tab === 'tiquetes') : ''}
       ${it('data-act="xlsx"', '📤', 'Exportar a Excel')}
-      ${it('data-act="print-go"', '🖨️', 'Imprimir / guardar PDF')}
-    </div>` : ''}
-    ${puede('sol') ? `<div class="dg"><div class="gt">Solicitudes de viáticos</div>
-      ${it('data-act="sol-ir"', '📝', 'Mis solicitudes', nSol ? `<b class="n">${nSol}</b>` : '', !modoAdmin && tab === 'solicitudes')}
-      ${it('data-act="sol-nueva-menu"', '➕', 'Nueva solicitud')}
+      ${puede('pdf') ? it('data-act="print-go"', '🖨️', 'Imprimir / guardar PDF') : ''}
     </div>` : ''}
     ${esAdmin() ? `<div class="dg"><div class="gt">Aprobaciones</div>
       ${puede('apS') ? it('data-act="panel-ir" data-v="leg" data-t="sol" data-f="pendiente"', '📝', 'Aprobar solicitudes', nS ? `<b class="n">${nS}</b>` : '', enP && ADM.vista === 'leg' && ADM.tipo === 'sol') : ''}
@@ -1336,7 +1336,7 @@ function pintarMenu() {
       ${it('data-act="config"', '⚙️', 'Configuración', '', tab === 'config')}
       ${puede('emp') ? it('data-act="cp-abrir"', '🏷️', 'Conceptos', '', tab === 'conceptos') : ''}
       ${puede('emp') || puede('ant') ? it('data-act="drw-admin"', '🛡️', puede('emp') && puede('ant') ? 'Empresa, proyectos y anticipos' : puede('emp') ? 'Empresa y proyectos' : 'Anticipos y recordatorios', '', tab === 'admin' && admVista !== 'usuarios') : ''}
-      ${sd ? it('data-act="avisos"', '☁️', 'Sincronización', `<span class="tg">${sd}</span>`) : ''}
+      ${sd && puede('sync') ? it('data-act="avisos"', '☁️', 'Sincronización', `<span class="tg">${sd}</span>`) : ''}
     </div>
     ${p ? `<div class="dg">${it('data-act="logout"', '↩️', 'Cerrar sesión')}</div>` : ''}
     <p class="hint drw-ver">Versión ${APP_VERSION}</p>
@@ -1731,7 +1731,7 @@ function vLegal(v0) {
     </div>
     <div class="note ${L.ok ? 'ok' : ''}">${L.aviso}</div>
     <div class="hint">Agrupa los gastos pagados por el empleado por subconcepto (o concepto si no tiene). ${dif >= 0 ? `Saldo a favor de la empresa: <b>${fmtCOP(dif)}</b>` : `Saldo a favor del colaborador: <b>${fmtCOP(-dif)}</b>`} (anticipo − total viáticos).</div>
-    <div class="row"><button class="btn" data-act="print">Imprimir / Guardar PDF</button><button class="btn" data-act="xlsx">Exportar Excel</button>${enAndroidGoogle() && !viajeBloqueado(v0) ? `<button class="btn primary" data-act="drive-xlsx" ${driveSubiendo ? 'disabled' : ''}>${hayCortes ? 'Enviar legalización final' : v0.revision && v0.revision.estado === 'devuelto' ? 'Reenviar a revisión' : 'Enviar a revisión'}</button>` : ''}</div>${viajeBloqueado(v0) ? `<div class="note" style="margin-top:8px">${txtBloqueo(v0)}</div>` : ''}${tab === 'legal' ? vDriveEstado() : ''}
+    <div class="row">${puede('pdf') ? '<button class="btn" data-act="print">Imprimir / Guardar PDF</button>' : ''}<button class="btn" data-act="xlsx">Exportar Excel</button>${enAndroidGoogle() && !viajeBloqueado(v0) ? `<button class="btn primary" data-act="drive-xlsx" ${driveSubiendo ? 'disabled' : ''}>${hayCortes ? 'Enviar legalización final' : v0.revision && v0.revision.estado === 'devuelto' ? 'Reenviar a revisión' : 'Enviar a revisión'}</button>` : ''}</div>${viajeBloqueado(v0) ? `<div class="note" style="margin-top:8px">${txtBloqueo(v0)}</div>` : ''}${tab === 'legal' ? vDriveEstado() : ''}
   </div>
   <div class="no-print" style="margin-bottom:12px">${vRevision(v0)}</div>
   <div class="fo-wrap">${html}</div>`;
@@ -1869,7 +1869,7 @@ function vViajeBase(v) {
   <h2>Archivos</h2>
   <div class="card form">
     ${inIframe ? '<div class="note">En esta vista previa no se pueden descargar archivos ni imprimir. Hágalo desde la app instalada.</div>' : ''}
-    <div class="row"><button class="btn primary" data-act="xlsx">Exportar a Excel</button><button class="btn" data-act="print-go">Formato PDF</button></div>
+    <div class="row"><button class="btn primary" data-act="xlsx">Exportar a Excel</button>${puede('pdf') ? '<button class="btn" data-act="print-go">Formato PDF</button>' : ''}</div>
     <div class="row"><button class="btn" data-act="import">Importar Excel de viáticos</button></div>
     <div class="row"><button class="btn" data-act="backup">Copia de seguridad</button><button class="btn" data-act="restore">Restaurar copia</button></div>
     <p class="hint">Importar Excel lee un archivo con el mismo formato (hoja "Control de Gastos") y lo agrega como viaje nuevo. La copia de seguridad guarda todos los viajes en un archivo .json.</p>
@@ -3950,18 +3950,19 @@ const esAdminPrincipal = () => correoActual() === ADMIN_CORREO;
 /* Perfiles personalizables (v85): cada perfil es una lista de permisos que el administrador prende o apaga.
    Los 5 perfiles base se pueden editar (no borrar); los nuevos se guardan en la configuración central (perfilesDef). */
 const PERMS = [
-  ['Mis viáticos', [['via', '🧳', 'Viajes, gastos y legalización propia'], ['sol', '📝', 'Pedir solicitudes de viáticos'], ['tq', '✈️', 'Tiquetes aéreos desde el correo']]],
+  ['Mis viáticos', [['via', '🧳', 'Viajes, gastos y legalización propia'], ['sol', '📝', 'Pedir solicitudes de viáticos'], ['tq', '✈️', 'Tiquetes aéreos desde el correo'], ['pdf', '🖨️', 'Imprimir y guardar la legalización en PDF']]],
   ['Aprobar', [['apS', '✅', 'Aprobar solicitudes de otros'], ['apL', '✅', 'Aprobar legalizaciones de otros']]],
   ['Consultar', [['curso', '🟢', 'Gastos de proyectos en tiempo real'], ['verS', '👁️', 'Ver solicitudes de todos'], ['verL', '👁️', 'Ver legalizaciones de todos'], ['rep', '📈', 'Reportes y Excel de todos']]],
   ['Contabilidad', [['nc', '🧾', 'Registrar la nota contable']]],
-  ['Administrar', [['usr', '👥', 'Usuarios y perfiles'], ['emp', '🏢', 'Empresa, conceptos y proyectos'], ['ant', '💰', 'Anticipos y recordatorios']]]];
+  ['Administrar', [['usr', '👥', 'Usuarios y perfiles'], ['emp', '🏢', 'Empresa, conceptos y proyectos'], ['ant', '💰', 'Anticipos y recordatorios']]],
+  ['Ajustes', [['sync', '☁️', 'Ver la sincronización']]]];
 const PERM_KEYS = PERMS.flatMap(g => g[1].map(x => x[0]));
 const pset = l => Object.fromEntries(l.map(k => [k, true]));
 const PERFILES_BASE = {
   ing: { nombre: 'Ingeniería', desc: 'Legaliza y pide viáticos', p: pset(['via', 'sol', 'tq']) },
-  lider: { nombre: 'Líder de ingeniería', desc: 'Legaliza, pide viáticos y aprueba los de otros', p: pset(['via', 'sol', 'tq', 'apS', 'apL', 'curso', 'rep']) },
-  adm: { nombre: 'Administración', desc: 'Aprueba solicitudes y legalizaciones', p: pset(['apS', 'apL', 'curso', 'rep']) },
-  cont: { nombre: 'Contabilidad', desc: 'Ve gastos de proyectos en tiempo real, solicitudes y legalizaciones, y pone la nota contable', p: pset(['curso', 'verS', 'verL', 'rep', 'nc']) },
+  lider: { nombre: 'Líder de ingeniería', desc: 'Legaliza, pide viáticos y aprueba los de otros', p: pset(['via', 'sol', 'tq', 'pdf', 'apS', 'apL', 'curso', 'rep', 'sync']) },
+  adm: { nombre: 'Administración', desc: 'Aprueba solicitudes y legalizaciones', p: pset(['apS', 'apL', 'curso', 'rep', 'sync']) },
+  cont: { nombre: 'Contabilidad', desc: 'Ve gastos de proyectos en tiempo real, solicitudes y legalizaciones, y pone la nota contable', p: pset(['curso', 'verS', 'verL', 'rep', 'nc', 'sync']) },
   admin: { nombre: 'Administrador', desc: 'Todas las pantallas', p: pset(PERM_KEYS) } };
 function defsPerfiles() {
   const o = JSON.parse(JSON.stringify(PERFILES_BASE)), d = central().perfilesDef || {};
@@ -4419,7 +4420,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '85 (28/11/2026)';
+const APP_VERSION = '86 (28/11/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -4463,7 +4464,7 @@ function vConfig() {
       <div class="pc-txt"><b>${esc(p ? p.nombre : 'Sin sesión')}</b><span>${esc(p ? p.email : '')}</span><span class="pc-perfil">Perfil: <b>${esc(esAdminPrincipal() ? 'Administrador principal' : nombrePerfil(miRol()))}</b></span></div>
       <button class="btn" data-act="logout" style="flex:0 0 auto">Cerrar sesión</button>
     </div>
-    <div class="card" id="sync-cfg" style="margin-top:12px">${vSyncCfg()}</div>
+    ${puede('sync') ? `<div class="card" id="sync-cfg" style="margin-top:12px">${vSyncCfg()}</div>` : ''}
     ${vAdminCfg()}
     ${puede('emp') ? `<h2>Conceptos de gasto</h2>
     <div class="card form"><div class="row"><button class="btn" data-act="cp-abrir">Administrar conceptos y publicarlos para todos</button></div></div>` : ''}
@@ -5335,7 +5336,7 @@ function vPerfilEditor() {
   <div class="card form perf-ed">
     <label class="field"><span>Nombre</span><input id="perf-nombre" maxlength="40" value="${esc(e.nombre)}" placeholder="Ej. Auditoría"></label>
     <label class="field"><span>Descripción</span><input id="perf-desc" maxlength="120" value="${esc(e.desc)}" placeholder="Ej. Consulta legalizaciones y reportes"></label>
-    ${PERMS.map(([g, l]) => `<div class="perf-g"><div class="perf-gt">${esc(g)}</div>${l.map(([k, ic, t]) => { const dep = (k === 'sol' || k === 'tq') && sinVia; return `<label class="perf-p ${dep ? 'off' : ''}"><span class="e">${ic}</span><span class="l">${esc(t)}${dep ? '<small>Requiere "Viajes, gastos y legalización propia"</small>' : ''}</span><input type="checkbox" data-perm="${k}" ${e.p[k] && !dep ? 'checked' : ''} ${dep ? 'disabled' : ''}></label>`; }).join('')}</div>`).join('')}
+    ${PERMS.map(([g, l]) => `<div class="perf-g"><div class="perf-gt">${esc(g)}</div>${l.map(([k, ic, t]) => { const dep = ['sol', 'tq', 'pdf'].includes(k) && sinVia; return `<label class="perf-p ${dep ? 'off' : ''}"><span class="e">${ic}</span><span class="l">${esc(t)}${dep ? '<small>Requiere "Viajes, gastos y legalización propia"</small>' : ''}</span><input type="checkbox" data-perm="${k}" ${e.p[k] && !dep ? 'checked' : ''} ${dep ? 'disabled' : ''}></label>`; }).join('')}</div>`).join('')}
     <p class="hint" style="margin:0">Quien aprueba nunca puede aprobar lo suyo. "Usuarios y perfiles" deja cambiar perfiles a otras personas: déselo solo a quien confíe.</p>
     <div class="row"><button class="btn primary" data-act="perf-guardar" ${ocup ? 'disabled' : ''}>${ocup ? '<span class="spin"></span> Guardando…' : 'Guardar perfil'}</button><button class="btn" data-act="perf-cancelar">Cancelar</button></div>
     ${perfMsg && perfMsg.estado === 'error' ? `<div class="note">⚠ ${esc(perfMsg.msg)}</div>` : ''}
@@ -5350,7 +5351,7 @@ async function guardarDefPerfil() {
   const D = defsPerfiles();
   if (Object.entries(D).some(([id, x]) => id !== e.id && x.nombre.trim().toLowerCase() === nombre.toLowerCase())) { perfMsg = { estado: 'error', msg: 'Ya hay un perfil con ese nombre' }; render(); return; }
   const id = e.id || 'p_' + Math.random().toString(36).slice(2, 9), p = {};
-  for (const k of PERM_KEYS) if (e.p[k] && (k !== 'sol' && k !== 'tq' || e.p.via)) p[k] = true;
+  for (const k of PERM_KEYS) if (e.p[k] && (!['sol', 'tq', 'pdf'].includes(k) || e.p.via)) p[k] = true;
   const defs = { ...(central().perfilesDef || {}), [id]: { nombre, desc: String(e.desc || '').trim().slice(0, 120), p } };
   perfMsg = { estado: 'guardando' }; render();
   try {
@@ -6249,8 +6250,8 @@ document.addEventListener('click', async e => {
     case 'rev-devuelto-ok': { const n = ($('#rev-nota')?.value || '').trim(); revDevolviendo = false; marcarRevision(viaje(), 'devuelto', n); await guardar(); render(); toast('Viaje marcado como devuelto'); break; }
     case 'g-dup-no': $('#g-dup').innerHTML = ''; $('#g-factura')?.focus(); break;
     case 'g-del-ok': { if (bloqueado(editando)) { toast(msgBloqueo(editando)); break; } const v = viaje(); v.gastos = v.gastos.filter(x => x.id !== editando.id); await DB.del('foto:' + editando.id); await guardar(); cerrarSheet(); render(); toast('Gasto eliminado'); break; }
-    case 'print': imprimir(); break;
-    case 'print-go': tab = 'legal'; render(); setTimeout(imprimir, 150); break;
+    case 'print': if (puede('pdf')) imprimir(); break;
+    case 'print-go': if (!puede('pdf')) break; tab = 'legal'; render(); setTimeout(imprimir, 150); break;
     case 'xlsx': try { await exportarExcel(); } catch (err) { console.error(err); toast('No se pudo exportar: ' + err.message); } break;
     case 'import': importarExcel(); break;
     case 'backup': copiaSeguridad(); break;
