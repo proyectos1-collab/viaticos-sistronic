@@ -3391,7 +3391,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '78 (28/11/2026)';
+const APP_VERSION = '79 (28/11/2026)';
 function abrirConfig() {
   if (cfgAbierta) { tab = 'config'; render(); window.scrollTo(0, 0); return; }
   $('#sheet').innerHTML = `<div class="sheet-back" data-close="1"><form class="sheet anim" id="cfg-form" autocomplete="off">
@@ -4690,15 +4690,14 @@ async function solAplicarAprobada(x) {
   } finally { delete SOL.aplicando[x._id]; }
 }
 const solNombreArch = (x, ext) => `Solicitud de viáticos ${x.consecutivo || ''} - ${solTitulo(solDatos(x))}`.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) + '.' + ext;
-// Deja el FO-AD-02 aprobado (PDF y Excel) en la carpeta del proyecto en Drive
+// Deja el FO-AD-02 aprobado en PDF en la carpeta del proyecto en Drive (el Excel solo se descarga desde la app)
 async function solSubirDrive(x) {
   if (SOL.subiendo[x._id] || !enAndroidGoogle() || !GW.valido()) return; SOL.subiendo[x._id] = 1;
   try {
     const v = S.viajes.find(y => y.id === x.viajeCreado) || S.viajes.find(y => y.solicitud && y.solicitud.id === x._id); if (!v) return;
     const c = driveCfg(), carpeta = c.carpetaId ? c.carpetaNombre || 'Carpeta compartida' : c.carpeta || 'Viáticos Sistronic', sub = carpetaProyecto(v);
-    const pdf = await GW.subir(await solPDF(x), solNombreArch(x, 'pdf'), 'application/pdf', carpeta, c.carpetaId || '', sub);
-    const xl = await GW.subir(await solXLSX(x), solNombreArch(x, 'xlsx'), XLSX_MIME, carpeta, c.carpetaId || '', sub);
-    await FBX.M.setDoc(FBX.M.doc(FBX.db, 'solicitudes', x._id), { arch: { pdf: pdf.link || '', xlsx: xl.link || '', carpeta: pdf.carpetaLink || '' } }, { merge: true });
+    const pdf = await GW.subir(await solPDF(x), solNombreArch(x, 'pdf'), 'application/pdf', carpeta, c.carpetaId || '', sub); // en Drive solo el PDF (pedido de Andres)
+    await FBX.M.setDoc(FBX.M.doc(FBX.db, 'solicitudes', x._id), { arch: { pdf: pdf.link || '', carpeta: pdf.carpetaLink || '' } }, { merge: true });
   } finally { delete SOL.subiendo[x._id]; }
 }
 
@@ -4855,11 +4854,21 @@ function vSolDetalle(x, adm) {
 function vSolAprob() {
   if (SOL.admAbierta) { const x = SOL.todas[SOL.admAbierta]; if (x) return vSolDetalle(x, true); SOL.admAbierta = ''; }
   const todas = Object.values(SOL.todas).filter(x => x.estado !== 'anulado'), cuenta = e => todas.filter(x => x.estado === e).length;
-  const lista = todas.filter(x => x.estado === SOL.filtro).sort((a, b) => String(b.enviado).localeCompare(String(a.enviado)));
-  let h = `<div class="seg adm-seg" role="group">${['pendiente', 'aprobado', 'devuelto'].map(e => `<button aria-pressed="${SOL.filtro === e}" data-act="sol-filtro" data-f="${e}">${e === 'pendiente' ? 'Pendientes' : e === 'aprobado' ? 'Aprobadas' : 'Devueltas'} <b>${cuenta(e)}</b></button>`).join('')}</div>`;
+  const yo = correoActual(), mias = x => x.decididoPor === yo, soloMias = SOL.soloMias && SOL.filtro !== 'pendiente';
+  const lista = todas.filter(x => x.estado === SOL.filtro && (!soloMias || mias(x))).sort((a, b) => String(b.decididoEn || b.enviado).localeCompare(String(a.decididoEn || a.enviado)));
+  let h = vSolHistorial(todas) + `<div class="seg adm-seg" role="group">${['pendiente', 'aprobado', 'devuelto'].map(e => `<button aria-pressed="${SOL.filtro === e}" data-act="sol-filtro" data-f="${e}">${e === 'pendiente' ? 'Pendientes' : e === 'aprobado' ? 'Aprobadas' : 'Devueltas'} <b>${cuenta(e)}</b></button>`).join('')}</div>`;
+  if (SOL.filtro !== 'pendiente') h += `<div class="seg sol-mias" role="group"><button aria-pressed="${!soloMias}" data-act="sol-mias" data-v="">Todas</button><button aria-pressed="${soloMias}" data-act="sol-mias" data-v="1">Solo las mías</button></div>`;
   if (!fbListo()) h += `<div class="note">Las solicitudes llegan por la base central (Firebase). ${FBX.estado === 'conectando' ? 'Conectando…' : 'Revise la conexión.'}</div>`;
   if (!lista.length) h += `<div class="empty">${SOL.filtro === 'pendiente' ? 'No hay solicitudes de viáticos por aprobar. 🎉<br><small>Aquí aparecen las que los trabajadores envían antes de viajar.</small>' : 'No hay solicitudes en esta lista.'}</div>`;
   return h + `<div class="list adm-list">${lista.map(x => vSolItem(x, 'sol-adm-abrir')).join('')}</div>`;
+}
+/* Historial del aprobador: cuántas aprobó él y cuántas hay en total (y quién aprobó cuántas) */
+function vSolHistorial(todas) {
+  const yo = correoActual(), ap = todas.filter(x => x.estado === 'aprobado'), mias = ap.filter(x => x.decididoPor === yo);
+  const por = {}; for (const x of ap) { const k = x.decididoPor || 'sin dato'; const o = por[k] = por[k] || { n: 0, v: 0, nombre: (x.aprob && x.aprob.nombre) || k.split('@')[0] }; o.n++; o.v += solTotalAprob(x); }
+  const filas = Object.entries(por).sort((a, b) => b[1].n - a[1].n);
+  return `<div class="card sol-hist"><div class="sol-hist-k"><div><small>Aprobadas por usted</small><b class="num">${mias.length}</b><span class="num">${fmtCOP(sum(mias, solTotalAprob))}</span></div><div><small>Aprobadas en total</small><b class="num">${ap.length}</b><span class="num">${fmtCOP(sum(ap, solTotalAprob))}</span></div><div><small>Solicitudes en total</small><b class="num">${todas.length}</b><span>${todas.filter(x => x.estado === 'pendiente').length} pendientes · ${todas.filter(x => x.estado === 'devuelto').length} devueltas</span></div></div>
+  ${filas.length ? `<details class="sol-hist-d"><summary>Aprobadas por cada aprobador</summary><table class="adm-datos">${filas.map(([e, o]) => `<tr><td>${esc(o.nombre)}${e === yo ? ' (usted)' : ''}</td><td class="r"><b>${o.n}</b> · ${fmtCOP(o.v)}</td></tr>`).join('')}</table></details>` : ''}</div>`;
 }
 async function solDecidir(estado, nota) {
   const x = SOL.todas[SOL.admAbierta]; if (!x || SOL.decidiendo) return;
@@ -5118,6 +5127,7 @@ document.addEventListener('click', async e => {
     case 'adm-tipo': ADM.tipo = t.dataset.t; ADM.abierta = ''; SOL.admAbierta = ''; render(); break;
     case 'sol-adm-ir': ponerModoAdmin(true); ADM.vista = 'leg'; ADM.tipo = 'sol'; SOL.filtro = 'pendiente'; SOL.admAbierta = ''; render(); window.scrollTo(0, 0); break;
     case 'sol-filtro': SOL.filtro = t.dataset.f; render(); break;
+    case 'sol-mias': SOL.soloMias = !!t.dataset.v; render(); break;
     case 'sol-adm-abrir': SOL.admAbierta = t.dataset.id; SOL.ajuste = null; SOL.devolviendo = false; SOL.pideFirma = false; render(); window.scrollTo(0, 0); break;
     case 'sol-adm-volver': SOL.admAbierta = ''; SOL.ajuste = null; SOL.devolviendo = false; render(); window.scrollTo(0, 0); break;
     case 'sol-adm-cancelar': SOL.ajuste = null; SOL.devolviendo = false; render(); break;
