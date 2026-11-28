@@ -3384,7 +3384,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '75 (28/11/2026)';
+const APP_VERSION = '76 (28/11/2026)';
 function abrirConfig() {
   if (cfgAbierta) { tab = 'config'; render(); window.scrollTo(0, 0); return; }
   $('#sheet').innerHTML = `<div class="sheet-back" data-close="1"><form class="sheet anim" id="cfg-form" autocomplete="off">
@@ -4897,11 +4897,11 @@ const TQ_Q2 = 'newer_than:45d -in:sent -in:drafts -in:chats {filename:zip filena
 const TQ_DESDE = Date.parse('2026-11-28T18:30:00Z');
 // ¿Vale la pena leerlo con Gemini? Facturas electrónicas DIAN (NIT;Nombre;Número;01;...) de aerolíneas o agencias, o asuntos de compra/tiquete que no sean publicidad
 const TQ_AEREO = /avianca|latam|jetsmart|satena|wingo|clic|aerov|aerol|a[eé]re|aviatur|despegar|viajala|kiwi|expedia|almundo|copa|iberia|american airlines|united|viaje|travel|tour/i;
+// v76: solo FACTURAS ELECTRÓNICAS (pedido de Andres): las reservas y confirmaciones de compra no se registran, porque la factura llega aparte por el mismo valor.
+// Por ley el asunto de una factura electrónica DIAN es "NIT;Nombre del emisor;Número;Tipo;...", así que se reconoce sin usar Gemini.
 function tqProbable(asunto, de) {
   const a = String(asunto || ''), t = a + ' ' + String(de || '');
-  if (/^\s*\d{6,12}\s*;[^;]*;[^;]*;\s*0?[1-4]\s*;/.test(a)) return TQ_AEREO.test(t); // factura electrónica DIAN
-  if (/check.?in|pasabordo|boarding|encuesta|oferta|promo|descuento|\d+\s*%|millas|lifemiles|vuela desde|tarifas? desde|newsletter|bolet[ií]n|novedades|te extra[nñ]amos|no te pierdas/i.test(a)) return false;
-  return /tiquete|e-?ticket|boleto|itinerario|confirmaci[oó]n|compra|reserva|factura|pasaje|recibo|comprobante|documento electr|vuelo/i.test(a);
+  return /^\s*\d{6,12}\s*;[^;]*;[^;]*;\s*0?[1-4]\s*;/.test(a) && TQ_AEREO.test(t);
 } // lo revisado antes de leer ZIP se vuelve a revisar
 let TQ = { corriendo: false, msg: '', error: '', diag: null, encontrados: 0, yaVistos: 0, sinIA: 0, faltan: 0 }, tqVerTodos = false;
 function tqOn() { try { return localStorage.getItem('tq:on:' + (GW.ls('email') || '').toLowerCase()) === '1'; } catch { return false; } }
@@ -5031,6 +5031,7 @@ async function tqProcesar(id, diag = {}) {
   const c = await tqCorreo(id);
   diag.asunto = c.asunto; diag.adj = [c.pdfNombre && 'PDF', c.xml && 'XML'].filter(Boolean).join(' + ');
   const d = await leerTiqueteIA(c);
+  if (d.es && !d.factura && !d.cufe) { diag.r = 'Es solo la reserva o confirmación (sin factura electrónica)'; (S.tqVistos = S.tqVistos || {})[id] = Date.now(); return false; }
   if (!d.es || !(d.valor || d.numero || d.reserva || d.factura)) { diag.r = 'Gemini dice que no es un tiquete'; (S.tqVistos = S.tqVistos || {})[id] = Date.now(); return false; }
   if (tqYaExiste(d, id)) { diag.r = 'Ya estaba registrado'; (S.tqVistos = S.tqVistos || {})[id] = Date.now(); return false; }
   diag.r = 'Tiquete registrado';
@@ -5140,7 +5141,7 @@ function vTqEstado() {
   if (TQ.error === 'sinia' || !iaLista()) h += `<div class="note">🔑 Para leer los tiquetes la app usa su clave de Gemini, y todavía no la tiene.<div class="row" style="margin-top:8px"><button class="btn" data-act="ia-guia">Poner mi clave de Gemini</button></div></div>`;
   else if (TQ.error) h += `<div class="note">⚠ ${esc(TQ.error)}</div>`;
   const u = tqUlt();
-  if (TQ.diag) h += `<details class="tq-diag"${TQ.diag.some(x => /^Error/.test(x.r)) ? ' open' : ''}><summary>Última búsqueda: Gmail encontró ${TQ.encontrados} correo${TQ.encontrados === 1 ? '' : 's'}${TQ.yaVistos ? ` (${TQ.yaVistos} ya revisados antes)` : ''}; ${TQ.sinIA ? `${TQ.sinIA} descartado${TQ.sinIA === 1 ? '' : 's'} por el asunto (publicidad o avisos, sin usar Gemini); ` : ''}se leyeron con Gemini ${TQ.diag.length}${TQ.faltan ? `. Faltan ${TQ.faltan}: toque Buscar tiquetes otra vez` : ''}</summary>${TQ.diag.map(x => `<div class="hint" style="margin:4px 0">• ${esc(x.asunto || '(sin asunto)')}${x.adj ? ' · ' + esc(x.adj) : ''} → <b>${esc(x.r || 'sin terminar')}</b></div>`).join('')}</details>`;
+  if (TQ.diag) h += `<details class="tq-diag"${TQ.diag.some(x => /^Error/.test(x.r)) ? ' open' : ''}><summary>Última búsqueda: Gmail encontró ${TQ.encontrados} correo${TQ.encontrados === 1 ? '' : 's'}${TQ.yaVistos ? ` (${TQ.yaVistos} ya revisados antes)` : ''}; ${TQ.sinIA ? `${TQ.sinIA} descartado${TQ.sinIA === 1 ? '' : 's'} porque no son factura electrónica (sin usar Gemini); ` : ''}se leyeron con Gemini ${TQ.diag.length}${TQ.faltan ? `. Faltan ${TQ.faltan}: toque Buscar tiquetes otra vez` : ''}</summary>${TQ.diag.map(x => `<div class="hint" style="margin:4px 0">• ${esc(x.asunto || '(sin asunto)')}${x.adj ? ' · ' + esc(x.adj) : ''} → <b>${esc(x.r || 'sin terminar')}</b></div>`).join('')}</details>`;
   return h + `<div class="row" style="align-items:center"><span class="hint" style="margin:0;flex:1">${u ? 'Última revisión del correo: ' + haceCuanto(new Date(u).toISOString()) : 'Todavía no se ha revisado el correo.'}</span><button class="btn primary" data-act="tq-buscar">🔎 Buscar tiquetes</button></div>`;
 }
 const tqTxt = x => [x.ida && 'Ida ' + fmtFecha(x.ida), x.regreso && 'regreso ' + fmtFecha(x.regreso), x.reserva && 'Reserva ' + x.reserva, (x.pasajeros || []).join(', ')].filter(Boolean).join(' · ');
@@ -5158,7 +5159,7 @@ function vTiquetes() {
   if (!(window.Android && Android.web && GW.ls('email'))) return h + '<div class="empty">Inicie sesión con Google para usar esta función.</div>';
   if (!tqOn() || !tqPermiso()) {
     return h + `<div class="card form"><p style="margin:0 0 8px"><b>Registre sus tiquetes sin digitar nada</b></p>
-      <p class="hint" style="margin:0 0 8px">Cuando gerencia o administración le compre un tiquete y le llegue al correo, toque <b>Buscar tiquetes</b>: la app lo encuentra, lo lee con su clave de Gemini y lo deja registrado como <b>pagado por Sistronic</b>, con el PDF como soporte. Usted solo escoge a qué viaje pertenece.</p>
+      <p class="hint" style="margin:0 0 8px">Cuando gerencia o administración le compre un tiquete y le llegue al correo la factura electrónica, toque <b>Buscar tiquetes</b>: la app la encuentra, lo lee con su clave de Gemini y lo deja registrado como <b>pagado por Sistronic</b>, con el PDF como soporte. Usted solo escoge a qué viaje pertenece.</p>
       <p class="hint" style="margin:0 0 10px">Google le pedirá una sola vez permiso para leer su correo. La app solo busca correos de aerolíneas y agencias; no guarda ni envía nada más.</p>
       ${TQ.error && TQ.error !== 'sinia' ? `<div class="note">⚠ ${esc(TQ.error)}</div>` : ''}
       <div class="row"><button class="btn primary" data-act="tq-activar">Permitir buscar mis tiquetes en el correo</button></div></div>`;
@@ -5172,7 +5173,7 @@ function vTiquetes() {
     const ver = tqVerTodos ? otros : otros.slice(0, 3);
     h += `<div class="sec-h"><h2>Ya asignados o descartados</h2>${otros.length > 3 ? `<button class="link" data-act="tq-ver-todos">${tqVerTodos ? 'Ver menos' : `Ver todos (${otros.length}) →`}</button>` : ''}</div>` + ver.map(vTqItem).join('');
   }
-  return h + `<p class="hint">La app solo revisa su correo cuando usted toca <b>Buscar tiquetes</b>, así no gasta consultas de Gemini. Busca confirmaciones de compra y facturas electrónicas de tiquetes de los últimos 45 días.</p>`;
+  return h + `<p class="hint">La app solo revisa su correo cuando usted toca <b>Buscar tiquetes</b>, así no gasta consultas de Gemini. Solo registra las <b>facturas electrónicas</b> de tiquetes (no las reservas ni las confirmaciones de compra) de los últimos 45 días.</p>`;
 }
 function vTqBanner() {
   const n = tqPendientes().length; if (!n) return '';
