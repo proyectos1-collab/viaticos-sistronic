@@ -71,7 +71,7 @@ const DB = (() => {
 
 /* ---------- Estado ---------- */
 let S = null;          // { viajes:[], activo, listas, perfil }
-let tab = 'gastos';
+let tab = 'inicio';
 let filtroFact = 'Todos';
 
 /* ---------- Servicios diarios: legalización con varias órdenes de servicio ---------- */
@@ -169,7 +169,7 @@ function vAnticipos(v) {
     <div class="ant-tot" id="ant-tot">${vAntTot(v)}</div></div>`;
 }
 function vAntTot(v) { const t = totalesAnticipo(v); return `<div><span>Total anticipos</span><b class="num">${fmtCOP(t.total)}</b></div><div><span>💳 Cuenta del empleado</span><b class="num">${fmtCOP(t.empleado)}</b></div><div><span>🛠️ Tarjeta de ingeniería</span><b class="num">${fmtCOP(t.tarjeta)}</b></div>${(() => { const u = sum(usadoLineas(v), x => x.valor); return u ? `<div><span>↪ Usado en otros proyectos (se legaliza aquí como una línea)</span><b class="num">${fmtCOP(u)}</b></div>` : ''; })()}`; }
-let vistaGastos = 'fecha';
+let vistaGastos = 'fecha', filtroG = 'todos';
 function nuevoGasto(arr) {
   const [fecha, concepto, sub, proveedor, desc, valor, pagadoPor, factura, soporte, obs] = arr;
   return { id: uid(), fecha, concepto, sub, proveedor, desc, valor, pagadoPor, factura, soporte, obs, foto: false };
@@ -301,9 +301,18 @@ const ICON = {
   legal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>',
   viaje: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18"/></svg>',
   gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
-  plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>'
+  plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  inicio: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>',
+  menu: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>',
+  bell: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>',
+  cam: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>',
+  send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/></svg>',
+  down: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>'
 };
-const TABS = [['gastos', 'Gastos', ICON.gastos], ['resumen', 'Resumen', ICON.resumen], ['facturas', 'Facturas', ICON.facturas], ['legal', 'Legalización', ICON.legal], ['viaje', 'Viaje', ICON.viaje]];
+const TABS = [['inicio', 'Inicio', ICON.inicio], ['gastos', 'Gastos', ICON.gastos], ['legal', 'Legalizar', ICON.legal], ['viaje', 'Viaje', ICON.viaje]];
+// Gastos agrupa tres vistas que se cambian tocando o deslizando: Lista, Facturas y Resumen
+const VISTAS_G = [['gastos', 'Lista'], ['facturas', 'Facturas'], ['resumen', 'Resumen']];
+const tabBarra = t => VISTAS_G.some(x => x[0] === t) ? 'gastos' : t;
 
 /* ---------- Regreso a la app de Órdenes de servicio ----------
    Si la app se abrió desde la app de OS (?os=...), el botón atrás primero cierra lo que esté abierto y luego vuelve a la app de OS. */
@@ -323,9 +332,10 @@ function activarAtrasOS() {
     const scan = document.querySelector('.scan-back'), guia = document.querySelector('.ia-guia-back');
     if (scan) { const b = scan.querySelector('[data-s="volver"]:not([hidden])') || scan.querySelector('[data-s="cancelar"]'); if (b) b.click(); reponer(); return; }
     if (guia) { const b = guia.querySelector('[data-g="luego"]'); if (b) b.click(); else guia.remove(); reponer(); return; }
+    if (menuAbierto()) { cerrarMenu(); reponer(); return; }
     if ($('#sheet').innerHTML) { cerrarSheet(); reponer(); return; }
     if (tab === 'admin' || (tab === 'conceptos' && esAdminPrincipal())) { tab = 'config'; render(); reponer(); return; }
-    if (tab === 'config' || tab === 'conceptos') { tab = 'gastos'; cfgAbierta = false; render(); reponer(); return; }
+    if (tab === 'config' || tab === 'conceptos') { tab = 'inicio'; cfgAbierta = false; render(); reponer(); return; }
     volverAOS();
   });
 }
@@ -343,49 +353,179 @@ function render() {
     $('#trip-name').textContent = '✅ Aprobaciones';
     $('#trip-sub').textContent = `${n ? n + ' pendiente' + (n === 1 ? '' : 's') : 'Sin pendientes'} · panel de administración`;
     $('#fab').hidden = true;
-    $('#main').innerHTML = vVolverOS() + `<div id="sync-chip">${syncChipHTML()}</div>` + vAdmSwitch() + vAprobaciones();
-    pintarAvatar(); return;
+    $('#main').innerHTML = vVolverOS() + vAprobaciones();
+    pintarAvatar(); pintarAvisosBtn(); return;
   }
   $('#trip-name').textContent = tituloViaje(v);
   $('#trip-sub').textContent = subViaje(v);
-  $('#tabs').innerHTML = TABS.map(([k, l, i]) => `<button role="tab" aria-selected="${tab === k}" data-tab="${k}">${i}<span>${l}</span></button>`).join('');
-  $('#fab').hidden = !(tab === 'gastos' || tab === 'facturas') || viajeBloqueado(v);
+  const tb = tabBarra(tab), bt = ([k, l, i]) => `<button role="tab" aria-selected="${tb === k}" data-tab="${k}">${i}<span>${l}</span></button>`;
+  $('#tabs').innerHTML = TABS.slice(0, 2).map(bt).join('') + `<button class="tab-nuevo" data-act="nuevo-gasto" aria-label="Registrar gasto" ${viajeBloqueado(v) ? 'aria-disabled="true"' : ''}><i>${ICON.plus}</i><span>Registrar</span></button>` + TABS.slice(2).map(bt).join('');
+  $('#fab').hidden = true; // el botón de registrar ahora va en el centro de la barra inferior
   const main = $('#main');
-  main.innerHTML = vVolverOS() + `<div id="sync-chip">${syncChipHTML()}</div>` + (tab === 'config' || tab === 'conceptos' || tab === 'admin' ? '' : vAdmSwitch()) + (tab === 'legal' && !viajeBloqueado(v) ? vFaltanDatos(v) : '') + ({ gastos: vGastos, resumen: vResumen, facturas: vFacturas, legal: vLegal, viaje: vViaje, config: vConfig, conceptos: vConceptos, admin: vAdmin })[tab](v);
+  main.innerHTML = vVolverOS() + (tb === 'gastos' ? vVistasG() : '') + (tab === 'legal' && !viajeBloqueado(v) ? vFaltanDatos(v) : '') + ({ inicio: vInicio, gastos: vGastos, resumen: vResumen, facturas: vFacturas, legal: vLegal, viaje: vViaje, config: vConfig, conceptos: vConceptos, admin: vAdmin })[tab](v);
   if (tab === 'legal' && viajeBloqueado(v)) main.querySelectorAll('[data-vf]').forEach(x => { x.disabled = true; });
-  pintarAvatar();
+  pintarAvatar(); pintarAvisosBtn(); if (tab === 'inicio') activarCarrusel();
   main.focus({ preventScroll: true });
 }
+
+
+/* ---------- Navegación (v71): Inicio, menú lateral, avisos en la campana y vistas deslizables ---------- */
+function vVistasG() {
+  return `<div class="vistas-g no-print" role="tablist">${VISTAS_G.map(([k, l]) => `<button role="tab" data-tab="${k}" aria-selected="${tab === k}">${l}</button>`).join('')}</div>`;
+}
+function vInicio(v) {
+  const I = indicadores(v), pct = Math.min(100, Math.max(0, I.ejecutado * 100)), p = perfil();
+  let ant = 0, con = 0; for (const x of S.viajes) { ant += anticipoReal(x); con += empleadoTotal(x.gastos); }
+  const ult = [...v.gastos].sort((a, b) => (b.fecha || '').localeCompare(a.fecha || '')).slice(0, 3), bloq = viajeBloqueado(v);
+  const tarjetas = [
+    `<div class="tj hero ${I.saldo < 0 ? 'neg' : ''}"><div class="l">Saldo disponible</div><div class="v num">${fmtCOP(I.saldo)}</div><div class="meter"><i style="width:${pct}%"></i></div><div class="f"><span>Anticipo ${fmtCOP(I.anticipo)}</span><span>${fmtPct(I.ejecutado)} usado</span></div>${I.usado ? `<div class="f usado-l">↪ ${fmtCOP(I.usado)} usado en otros proyectos</div>` : ''}</div>`,
+    `<div class="tj"><div class="l">Total gastado en este viaje</div><div class="v num">${fmtCOP(I.total)}</div><div class="f"><span>Empleado <b class="num">${fmtCOP(I.gastado)}</b></span><span>Sistronic <b class="num">${fmtCOP(I.sistronic)}</b></span></div><div class="f"><span>${conValor(v).length} gastos · ${diasServicio(v) || 0} días</span></div></div>`,
+    `<div class="tj ${I.pendiente ? 'warn' : ''}"><div class="l">Pendiente de soporte</div><div class="v num">${fmtCOP(I.pendiente)}</div><div class="f"><span>Con soporte <b class="num">${fmtCOP(I.conSoporte)}</b></span></div><div class="f"><span>${I.pendiente ? 'Agregue la factura o el soporte de esos gastos' : '✔ Todo tiene soporte'}</span></div></div>`,
+    `<div class="tj"><div class="l">Todos sus viajes y servicios (${S.viajes.length})</div><div class="v num ${ant - con < 0 ? 'neg' : ''}">${fmtCOP(ant - con)}</div><div class="f"><span>Anticipos <b class="num">${fmtCOP(ant)}</b></span><span>Consumido <b class="num">${fmtCOP(con)}</b></span></div><div class="f"><span>Saldo de todos sus viajes</span></div></div>`];
+  const qa = (act, ic, l, cls = '') => `<button class="qa-b ${cls}" data-act="${act}"><i>${ic}</i><span>${l}</span></button>`;
+  const qaTab = (tb, ic, l) => `<button class="qa-b" data-tab="${tb}"><i>${ic}</i><span>${l}</span></button>`;
+  return `${vMigCard()}<div class="hola">${p ? `Hola, ${esc(p.corto)} 👋` : 'Hola 👋'}<span id="sync-dot">${syncDotHTML()}</span></div>
+  ${bloq ? vAvisoBloqueo(v) : ''}
+  <div class="carrusel" id="carrusel">${tarjetas.join('')}</div>
+  <div class="puntos" id="puntos">${tarjetas.map((_, i) => `<i class="${i ? '' : 'on'}"></i>`).join('')}</div>
+  <div class="qa">${bloq ? qa('new-trip', ICON.plus, 'Nuevo viaje', 'rojo') : qa('nuevo-gasto', ICON.plus, 'Registrar gasto', 'rojo') + qa('escanear', ICON.cam, 'Escanear factura')}${qaTab('resumen', ICON.resumen, 'Resumen')}${bloq ? qaTab('legal', ICON.legal, 'Ver legalización') : qa('ir-enviar', ICON.send, 'Enviar a revisión')}</div>
+  <div class="sec-h"><h2>Últimos gastos</h2>${v.gastos.length ? `<button class="link" data-tab="gastos">Ver todos (${v.gastos.length}) →</button>` : ''}</div>
+  ${ult.length ? `<div class="list">${ult.map(g => { const e = estado(g); return `<button class="item" data-edit="${g.id}"><span class="t">${esc(g.sub || g.concepto)}${g.proveedor ? ' · ' + esc(g.proveedor) : ''}</span><span class="a num">${fmtCOP(g.valor)}</span><span class="s">${fmtDia(g.fecha)}${g.factura ? ' · Fact. ' + esc(g.factura) : ' · sin factura'}${g.foto ? ' · 📷' : ''}</span><span class="chip ${chipClass(e)}">${e === 'PAGADO POR SISTRONIC' ? 'SISTRONIC' : e}</span></button>`; }).join('')}</div>` : `<div class="empty">Todavía no hay gastos en este viaje.<br>Toque <b>Registrar</b> para agregar el primero.</div>`}`;
+}
+function activarCarrusel() {
+  const c = $('#carrusel'), d = $('#puntos'); if (!c || !d) return;
+  c.addEventListener('scroll', () => { const w = c.firstElementChild ? c.firstElementChild.offsetWidth + 10 : 1, i = Math.round(c.scrollLeft / w); d.querySelectorAll('i').forEach((x, j) => x.classList.toggle('on', j === i)); }, { passive: true });
+}
+// Estado de sincronización en una línea (el detalle está en el menú y en los avisos)
+function syncDotHTML() {
+  if (!(window.Android && Android.web && GW.ls('email'))) return '';
+  const v = S && viaje(), e = syncActivo() ? syncEstado.estado : 'ok', vv = v && vivoActivo() ? (VIVO[v.id] || {}) : {};
+  if (!navigator.onLine || e === 'offline') return '<span class="sdot off"><i></i>Sin conexión · se guarda al volver</span>';
+  if (e === 'error' || vv.estado === 'error') return '<span class="sdot err"><i></i>Hay un problema al guardar · vea 🔔</span>';
+  if (e === 'sync' || vv.estado === 'subiendo') return '<span class="sdot sync"><i></i>Guardando…</span>';
+  if (e === 'auth' || e === 'espera' || (v && vivoActivo() && vivoPendiente(v))) return '<span class="sdot pend"><i></i>Cambios por subir</span>';
+  return '<span class="sdot ok"><i></i>Todo guardado</span>';
+}
+// Avisos que antes se apilaban en la pantalla de gastos; ahora van en la campana
+function listaAvisos() {
+  const out = [], v = S && viaje(); if (!v) return out;
+  if (modoAdmin) return out;
+  const nDup = gruposDuplicados().filter(gr => gr.some(x => x.v.id === v.id)).length;
+  if (nDup) out.push({ c: 'red', h: `<div class="note dup">⛔ <b>${nDup === 1 ? 'Hay una factura registrada más de una vez' : `Hay ${nDup} facturas registradas más de una vez`}</b> en este viaje.<div class="row" style="margin-top:8px"><button class="btn dup-btn" data-act="dup-abrir">Revisar y eliminar repetidas</button></div></div>` });
+  if (!viajeBloqueado(v)) { const f = vFaltanDatos(v); if (f) out.push({ h: f }); }
+  const r = vRecordatorio(); if (r) out.push({ h: r });
+  if (esAdmin()) { const n = admPend(); if (n) out.push({ h: `<div class="note">✅ Tiene <b>${n} legalizaci${n === 1 ? 'ón' : 'ones'} por aprobar</b>.<div class="row" style="margin-top:8px"><button class="btn" data-act="adm-modo" data-m="aprob">Ir a Aprobaciones</button></div></div>` }); }
+  const sc = syncChipHTML(); if (sc && /s-(auth|espera|error|offline)/.test(sc)) out.push({ h: `<div class="note">${sc}</div>` });
+  if (vivoActivo()) { const vc = vivoChipHTML(v); if (/vivo (pend|err)/.test(vc)) out.push({ h: vc }); }
+  return out;
+}
+function pintarAvisosBtn() {
+  const b = $('#bell-btn'); if (!b) return;
+  let n = 0; try { n = listaAvisos().length; } catch (e) { console.error(e); }
+  b.innerHTML = ICON.bell + (n ? `<span class="badge">${n}</span>` : '');
+  b.setAttribute('aria-label', n ? `Avisos (${n})` : 'Avisos');
+  const m = $('#menu-btn'); if (m && !m.innerHTML) m.innerHTML = ICON.menu;
+  const ch = $('#trip-chev'); if (ch && !ch.innerHTML) ch.innerHTML = ICON.down;
+  const sd = $('#sync-dot'); if (sd) sd.innerHTML = syncDotHTML();
+  if (menuAbierto()) pintarMenu();
+}
+function abrirAvisos() {
+  const l = listaAvisos(), v = viaje();
+  $('#sheet').innerHTML = `<div class="sheet-back" data-close="1"><div class="sheet anim avisos-sheet">
+    <div class="sheet-head"><h3>Avisos${l.length ? ` (${l.length})` : ''}</h3><button class="x" data-close="1" aria-label="Cerrar">×</button></div>
+    ${l.length ? `<div class="avisos-l">${l.map(a => a.h).join('')}</div>` : '<div class="empty" style="margin-bottom:12px">🎉 No tiene avisos pendientes.</div>'}
+    <h2>Estado</h2><div class="avisos-l"><div>${syncDotHTML() || '<span class="hint">Sus gastos se guardan en este equipo.</span>'}</div>${vivoActivo() && /vivo ok/.test(vivoChipHTML(v)) ? vivoChipHTML(v) : ''}</div>
+  </div></div>`;
+}
+/* Menú lateral */
+const menuAbierto = () => !!document.querySelector('#drawer.on');
+function pintarMenu() {
+  const d = $('#drawer'); if (!d) return;
+  const p = perfil(), v = S && viaje(), n = esAdmin() ? admPend() : 0;
+  const it = (attr, ic, l, extra = '', on = false) => `<button class="di ${on ? 'on' : ''}" ${attr}><span class="e">${ic}</span><span class="l">${l}</span>${extra}</button>`;
+  const tb = tabBarra(tab);
+  let sd = syncDotHTML();
+  d.innerHTML = `<div class="drw" role="dialog" aria-label="Menú">
+    <div class="drw-h"><img src="${esc(logoEmp())}" alt="Sistronic" class="drw-logo">
+      ${p ? `<div class="drw-u">${avatarHTML(p)}<div><b>${esc(p.nombre)}</b><small>${esc(p.email)}</small></div></div>` : '<div class="drw-u"><div><b>Viáticos Sistronic</b></div></div>'}</div>
+    <div class="drw-b">
+    ${origenOS() ? `<div class="dg">${it('data-act="volver-os"', '←', `Volver a OS ${esc(origenOS())}`)}</div>` : ''}
+    <div class="dg">
+      ${it('data-act="menu-viajes"', '🧳', 'Mis viajes y servicios')}
+      ${it('data-act="new-trip"', '➕', 'Nuevo viaje')}
+      ${it('data-tab="inicio"', '🏠', 'Inicio', '', !modoAdmin && tb === 'inicio')}
+      ${it('data-tab="resumen"', '📊', 'Resumen y gráficas', '', !modoAdmin && tab === 'resumen')}
+      ${it('data-tab="facturas"', '🧾', 'Facturas y proveedores', '', !modoAdmin && tab === 'facturas')}
+      ${it('data-act="xlsx"', '📤', 'Exportar a Excel')}
+      ${it('data-act="print-go"', '🖨️', 'Imprimir / guardar PDF')}
+    </div>
+    ${esAdmin() ? `<div class="dg"><div class="gt">Aprobaciones</div>
+      ${it('data-act="adm-modo" data-m="aprob"', '✅', 'Panel de aprobaciones', n ? `<b class="n">${n}</b>` : '', modoAdmin)}
+      ${modoAdmin ? it('data-act="adm-modo" data-m="mis"', '🧾', 'Mis viáticos') : ''}</div>` : ''}
+    <div class="dg"><div class="gt">Ajustes</div>
+      ${it('data-act="config"', '⚙️', 'Configuración', '', tab === 'config')}
+      ${it('data-act="cp-abrir"', '🏷️', 'Conceptos', '', tab === 'conceptos')}
+      ${esAdminPrincipal() ? it('data-act="drw-admin"', '🛡️', 'Administración', '', tab === 'admin') : ''}
+      ${sd ? it('data-act="avisos"', '☁️', 'Sincronización', `<span class="tg">${sd}</span>`) : ''}
+    </div>
+    ${p ? `<div class="dg">${it('data-act="logout"', '↩️', 'Cerrar sesión')}</div>` : ''}
+    <p class="hint drw-ver">Versión ${APP_VERSION}</p>
+    </div></div><button class="drw-back" data-act="menu-cerrar" aria-label="Cerrar menú" tabindex="-1"></button>`;
+}
+function abrirMenu() {
+  let d = $('#drawer'); if (!d) { d = document.createElement('div'); d.id = 'drawer'; document.body.appendChild(d); }
+  pintarMenu(); requestAnimationFrame(() => d.classList.add('on'));
+}
+function cerrarMenu() { const d = $('#drawer'); if (d) d.classList.remove('on'); }
+/* Gestos: deslizar desde el borde izquierdo abre el menú; dentro del menú, hacia la izquierda lo cierra;
+   en Gastos, deslizar a los lados cambia entre Lista, Facturas y Resumen */
+(function gestos() {
+  let x0 = 0, y0 = 0, t0 = 0, zona = '';
+  document.addEventListener('touchstart', e => {
+    const p = e.touches[0]; x0 = p.clientX; y0 = p.clientY; t0 = Date.now(); zona = '';
+    if (menuAbierto()) { zona = 'menu'; return; }
+    if (document.querySelector('.scan-back, .ia-guia-back, .login') || $('#sheet').innerHTML) return;
+    if (x0 < 22) { zona = 'borde'; return; }
+    if (!modoAdmin && VISTAS_G.some(v => v[0] === tab) && e.target.closest('#main') && !e.target.closest('.tbl-wrap, .cd-scroll, input, textarea, select, .carrusel, .filtros-g')) zona = 'vistas';
+  }, { passive: true });
+  document.addEventListener('touchend', e => {
+    if (!zona) return;
+    const p = e.changedTouches[0], dx = p.clientX - x0, dy = p.clientY - y0;
+    if (Date.now() - t0 > 700 || Math.abs(dx) < 60 || Math.abs(dy) > Math.abs(dx) * 0.6) return;
+    if (zona === 'menu' && dx < 0) cerrarMenu();
+    else if (zona === 'borde' && dx > 0) abrirMenu();
+    else if (zona === 'vistas') {
+      const i = VISTAS_G.findIndex(v => v[0] === tab), j = i + (dx < 0 ? 1 : -1);
+      if (j >= 0 && j < VISTAS_G.length) { tab = VISTAS_G[j][0]; render(); window.scrollTo(0, 0); }
+    }
+  }, { passive: true });
+})();
 
 function vGastos(v) {
   const I = indicadores(v);
   const pct = Math.min(100, Math.max(0, I.ejecutado * 100));
   const nDup = gruposDuplicados().filter(gr => gr.some(x => x.v.id === v.id)).length;
-  let h = `${vMigCard()}<div id="vivo-chip" class="no-print">${vivoChipHTML(v)}</div>${vTotalGeneral()}${vAvisoBloqueo(v)}${viajeBloqueado(v) ? '' : vFaltanDatos(v)}${vRecordatorio()}${nDup ? `<div class="note dup" style="margin-bottom:12px">⛔ <b>${nDup === 1 ? 'Hay una factura registrada más de una vez' : `Hay ${nDup} facturas registradas más de una vez`}</b> en este viaje.<div class="row" style="margin-top:8px"><button class="btn dup-btn" data-act="dup-abrir">Revisar y eliminar repetidas</button></div></div>` : ''}<h2>Control de gastos</h2>
-  <div class="kpis">
-    <div class="kpi hero ${I.saldo < 0 ? 'neg' : ''}"><div><div class="l">Saldo disponible</div><div class="v num">${fmtCOP(I.saldo)}</div></div>
-      <div style="text-align:right"><div class="l">Anticipo</div><div class="num" style="font-weight:700">${fmtCOP(I.anticipo)}</div></div>
-      <div class="meter" title="Anticipo ejecutado"><i style="width:${pct}%"></i></div>
-      <div class="l" style="flex-basis:100%">${fmtPct(I.ejecutado)} del anticipo ejecutado · ${diasServicio(v) || 0} días de servicio</div>
-      ${I.usado ? `<div class="l usado-l" style="flex-basis:100%">↪ ${usadoLineas(v).map(u => `${esc(u.d.replace('Anticipo usado en gastos de ', ''))}: ${fmtCOP(u.valor)}`).join(' · ')} (usado del anticipo en otros proyectos)</div>` : ''}</div>
-    <div class="kpi total-kpi"><div class="l">Total de viáticos gastados</div><div class="v num">${fmtCOP(I.total)}</div><div class="s">${conValor(v).length} gastos · empleado + Sistronic</div></div>
-    <div class="kpi"><div class="l">Gastado por empleado</div><div class="v num">${fmtCOP(I.gastado)}</div></div>
-    <div class="kpi"><div class="l">Pagado por Sistronic</div><div class="v num">${fmtCOP(I.sistronic)}</div></div>
-    <div class="kpi"><div class="l">Con soporte (empleado)</div><div class="v num">${fmtCOP(I.conSoporte)}</div></div>
-    <div class="kpi ${I.pendiente ? 'warn' : ''}"><div class="l">Pendiente de soporte</div><div class="v num">${fmtCOP(I.pendiente)}</div></div>
-  </div>
-  <h2>Gastos registrados (${v.gastos.length})</h2>`;
-  if (!v.gastos.length) return h + `<div class="empty">Todavía no hay gastos en este viaje.<br>Toque <b>Registrar gasto</b> para agregar el primero.</div>`;
+  let h = `${vAvisoBloqueo(v)}${nDup ? `<button class="note dup aviso-corto" data-act="dup-abrir">⛔ <b>${nDup === 1 ? 'Hay una factura repetida' : `Hay ${nDup} facturas repetidas`}</b> · Revisar</button>` : ''}
+  <div class="mini-kpis">
+    <div><div class="l">Empleado</div><div class="v num">${fmtCOP(I.gastado)}</div></div>
+    <div><div class="l">Sistronic</div><div class="v num">${fmtCOP(I.sistronic)}</div></div>
+    <div class="${I.pendiente ? 'warn' : ''}"><div class="l">Sin soporte</div><div class="v num">${fmtCOP(I.pendiente)}</div></div>
+  </div>`;
+  if (!v.gastos.length) return h + `<div class="empty">Todavía no hay gastos en este viaje.<br>Toque <b>Registrar</b> para agregar el primero.</div>`;
   const porOS = esServ(v) && vistaGastos === 'os';
-  if (esServ(v)) h += `<div class="seg" role="group" style="margin-bottom:10px"><button type="button" data-act="vista-gastos" data-v="fecha" aria-pressed="${!porOS}">Por fecha</button><button type="button" data-act="vista-gastos" data-v="os" aria-pressed="${porOS}">Por OS</button></div>`;
-  const orden = [...v.gastos].sort((a, b) => porOS ? String(a.os || '~').localeCompare(String(b.os || '~'), 'es', { numeric: true }) || (b.fecha || '').localeCompare(a.fecha || '') : (b.fecha || '').localeCompare(a.fecha || ''));
+  const nPend = v.gastos.filter(g => estado(g) === 'PENDIENTE').length, nSis = v.gastos.filter(g => estado(g) === 'PAGADO POR SISTRONIC').length;
+  if (filtroG === 'pend' && !nPend || filtroG === 'sis' && !nSis) filtroG = 'todos';
+  const fb = (k, l) => `<button type="button" data-act="filtro-g" data-v="${k}" aria-pressed="${filtroG === k}">${l}</button>`;
+  h += `<div class="filtros-g" role="group">${fb('todos', `Todos (${v.gastos.length})`)}${nPend ? fb('pend', `Pendientes (${nPend})`) : ''}${nSis ? fb('sis', `Sistronic (${nSis})`) : ''}${esServ(v) ? `<button type="button" data-act="vista-gastos" data-v="${porOS ? 'fecha' : 'os'}" aria-pressed="${porOS}">Por OS</button>` : ''}</div>`;
+  const filtrados = v.gastos.filter(g => filtroG === 'pend' ? estado(g) === 'PENDIENTE' : filtroG === 'sis' ? estado(g) === 'PAGADO POR SISTRONIC' : true);
+  const orden = [...filtrados].sort((a, b) => porOS ? String(a.os || '~').localeCompare(String(b.os || '~'), 'es', { numeric: true }) || (b.fecha || '').localeCompare(a.fecha || '') : (b.fecha || '').localeCompare(a.fecha || ''));
   let dia = null;
   h += '<div class="list">';
   for (const g of orden) {
     const grupo = porOS ? (g.os || '') : g.fecha;
     if (grupo !== dia) {
       dia = grupo;
-      const tot = sum(v.gastos.filter(x => (porOS ? (x.os || '') : x.fecha) === dia), x => x.valor);
+      const tot = sum(filtrados.filter(x => (porOS ? (x.os || '') : x.fecha) === dia), x => x.valor);
       const cli = porOS ? (g.osCliente || osClientes()[g.os] || '') : '';
       h += `<div class="day"><span>${porOS ? (dia ? '🧾 OS ' + esc(dia) + (cli ? ' · ' + esc(cli) : '') : '⚠ Sin OS') : fmtDia(dia)}</span><span class="num">${fmtCOP(tot)}</span></div>`;
     }
@@ -2187,8 +2327,9 @@ function imprimir() {
   window.print();
 }
 window.onAndroidBack = () => {
+  if (menuAbierto()) { cerrarMenu(); return true; }
   if ($('#sheet').innerHTML) { cerrarSheet(); return true; }
-  if (tab !== 'gastos') { tab = 'gastos'; render(); window.scrollTo(0, 0); return true; }
+  if (tab !== 'inicio') { tab = 'inicio'; render(); window.scrollTo(0, 0); return true; }
   return false;
 };
 
@@ -2655,7 +2796,7 @@ function syncChipHTML() {
   if (!t || e === 'off') return '';
   return `<button class="sync-chip s-${e}" data-act="sync-ahora" ${e === 'sync' ? 'disabled' : ''}>${t}</button>`;
 }
-function pintarSyncChip() { const el = $('#sync-chip'); if (el) el.innerHTML = syncChipHTML(); const c = $('#sync-cfg'); if (c) c.innerHTML = vSyncCfg(); }
+function pintarSyncChip() { const el = $('#sync-chip'); if (el) el.innerHTML = syncChipHTML(); const c = $('#sync-cfg'); if (c) c.innerHTML = vSyncCfg(); try { pintarAvisosBtn(); } catch {} }
 function vSyncCfg() {
   const e = syncEstado, M = SM || {}, mg = migDe();
   if (fsDatosListos() || (mg && mg.ok && fbListo())) return `<b>Datos en la base central de Sistronic</b><div class="hint" style="margin:4px 0 8px">Sus viajes, gastos, anticipos y cortes se guardan en la base central de la empresa. Los ve al instante en cualquier celular o computador donde entre con su cuenta. Las fotos de las facturas siguen en su Google Drive.</div>
@@ -2896,7 +3037,7 @@ function vivoChipHTML(v) {
   }
   return `<div class="vivo ok">☁ <span>Drive al día · ${esc(hora)}</span>${abrir}</div>`;
 }
-function pintarVivo() { const el = document.getElementById('vivo-chip'); if (el && S) el.innerHTML = vivoChipHTML(viaje()); }
+function pintarVivo() { const el = document.getElementById('vivo-chip'); if (el && S) el.innerHTML = vivoChipHTML(viaje()); try { pintarAvisosBtn(); } catch {} }
 /* ---------- Panel de aprobación (administración) ----------
    Al enviar a revisión, la app del trabajador crea en SU Drive una "ficha" (JSON) con el resumen de la legalización
    y la comparte con quienes aprueban (sin correo de Google). El aprobador ve las fichas, aprueba o devuelve, y la
@@ -3134,7 +3275,7 @@ function vAdmSwitch() {
   const n = admPend();
   return `<div class="adm-switch no-print" id="adm-switch"><button class="${modoAdmin ? 'on' : ''}" data-act="adm-modo" data-m="aprob">✅ Aprobaciones${n ? ` <b class="adm-n">${n}</b>` : ''}</button><button class="${modoAdmin ? '' : 'on'}" data-act="adm-modo" data-m="mis">🧾 Mis viáticos</button></div>`;
 }
-function pintarAdmSwitch() { const el = $('#adm-switch'); if (el) el.outerHTML = vAdmSwitch(); }
+function pintarAdmSwitch() { const el = $('#adm-switch'); if (el) el.outerHTML = vAdmSwitch(); try { pintarAvisosBtn(); } catch {} }
 const fechaCorta = iso => iso ? fmtFecha(String(iso).slice(0, 10)) : '';
 const tituloFicha = d => d.servicios ? `🧰 ${SERV}` : [d.cliente || 'Sin cliente', d.cot ? 'COT ' + d.cot : ''].filter(Boolean).join(' · ');
 const ADM_EST = { pendiente: ['Pendiente', 'st-SIS'], aprobado: ['Aprobada', 'st-LEGALIZADO'], devuelto: ['Devuelta', 'st-PENDIENTE'] };
@@ -3232,12 +3373,12 @@ ${!ap && nota ? `<p><b>Motivo:</b> ${esc(nota)}</p><p>Corrija los gastos en la a
 /* Clave para entrar a Configuración (se guarda solo su huella SHA-256) */
 const CLAVE_CFG = 'dbff5341acad5e2a58db4efd5e72e2d9a0a843a28e02b1183c68162d0a3a3de6';
 let cfgAbierta = false;
-let cpPendiente = false;
+let cpPendiente = false, admPendiente = false;
 async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '70 (28/11/2026)';
+const APP_VERSION = '71 (28/11/2026)';
 function abrirConfig() {
   if (cfgAbierta) { tab = 'config'; render(); window.scrollTo(0, 0); return; }
   $('#sheet').innerHTML = `<div class="sheet-back" data-close="1"><form class="sheet anim" id="cfg-form" autocomplete="off">
@@ -3254,7 +3395,7 @@ async function probarClaveCfg() {
   const i = $('#cfg-clave'); if (!i) return;
   let ok = false; try { ok = (await sha256(i.value)) === CLAVE_CFG; } catch (e) { $('#cfg-err').innerHTML = `<div class="note">⚠ ${esc(e.message)}</div>`; return; }
   if (!ok) { $('#cfg-err').innerHTML = '<div class="note">⚠ Clave incorrecta.</div>'; i.select(); return; }
-  cfgAbierta = true; cerrarSheet(); tab = cpPendiente ? 'conceptos' : 'config'; cpPendiente = false; render(); window.scrollTo(0, 0);
+  cfgAbierta = true; cerrarSheet(); tab = cpPendiente ? 'conceptos' : 'config'; cpPendiente = false; if (admPendiente) { admPendiente = false; abrirAdmin('menu'); return; } render(); window.scrollTo(0, 0);
 }
 
 /* Perfil de Google (nombre y foto) */
@@ -4475,7 +4616,9 @@ document.addEventListener('click', async e => {
   if (!t) return;
   if (t.dataset.close && e.target === t) { cerrarSheet(); return; }
   if (t.dataset.close && t.tagName === 'BUTTON') { cerrarSheet(); return; }
-  if (t.dataset.tab) { tab = t.dataset.tab; cfgAbierta = false; revDevolviendo = false; corteDevolviendo = null; render(); window.scrollTo(0, 0); return; }
+  if (t.closest('#drawer') && t.dataset.act !== 'menu') cerrarMenu();
+  if (t.closest('.avisos-sheet') && t.dataset.act && !t.dataset.close) cerrarSheet();
+  if (t.dataset.tab) { if (modoAdmin) ponerModoAdmin(false); tab = t.dataset.tab; cfgAbierta = false; revDevolviendo = false; corteDevolviendo = null; render(); window.scrollTo(0, 0); return; }
   if (t.dataset.edit) { abrirGasto(t.dataset.edit); return; }
   if (t.dataset.trip) { const cambio = S.activo !== t.dataset.trip; S.activo = t.dataset.trip; await guardar(); cerrarSheet(); render(); if (cambio) { const v = viaje(); toast(`Ahora está en: ${tituloViaje(v).replace('🧰 ', '')} · ${fmtFecha(v.inicio)} a ${fmtFecha(v.fin)}`, 3500); } return; }
   if (t.dataset.ffilt) { filtroFact = t.dataset.ffilt; render(); return; }
@@ -4528,7 +4671,16 @@ document.addEventListener('click', async e => {
     case 'ant-agregar': { if (viajeBloqueado(viaje())) { toast('La legalización está enviada: no se puede modificar'); break; } const v = viaje(); anticiposDe(v).push({ id: uid(), fecha: todayISO(), valor: 0, destino: 'empleado', nota: '' }); antQuitando = ''; await guardar(); const y = window.scrollY; render(); window.scrollTo(0, y); const ins = document.querySelectorAll('[data-ant="valor"]'); if (ins.length) { ins[ins.length - 1].focus(); ins[ins.length - 1].select(); } break; }
     case 'ant-quitar': { if (viajeBloqueado(viaje())) { toast('La legalización está enviada: no se puede modificar'); break; } const v = viaje(), id = t.dataset.id, a = anticiposDe(v).find(x => x.id === id); if (!a) break; if (Number(a.valor) > 0 && antQuitando !== id) { antQuitando = id; } else { v.anticipos = v.anticipos.filter(x => x.id !== id); antQuitando = ''; sincAnticipo(v); await guardar(); toast('Anticipo quitado'); } const y = window.scrollY; render(); window.scrollTo(0, y); break; }
     case 'ant-destino': { if (viajeBloqueado(viaje())) { toast('La legalización está enviada: no se puede modificar'); break; } const v = viaje(), a = anticiposDe(v).find(x => x.id === t.dataset.id); if (!a) break; a.destino = t.dataset.d; antQuitando = ''; await guardar(); const y = window.scrollY; render(); window.scrollTo(0, y); break; }
-    case 'volver-os': volverAOS(); break;
+    case 'volver-os': cerrarMenu(); volverAOS(); break;
+    case 'menu': abrirMenu(); break;
+    case 'menu-cerrar': cerrarMenu(); break;
+    case 'menu-viajes': cerrarMenu(); if (modoAdmin) ponerModoAdmin(false); abrirViajes(); break;
+    case 'avisos': abrirAvisos(); break;
+    case 'nuevo-gasto': cerrarMenu(); abrirGasto(); break;
+    case 'escanear': { const v = viaje(); if (viajeBloqueado(v)) { abrirGasto(); break; } abrirGasto(); const f = $('#g-file'); if (f) f.click(); break; }
+    case 'ir-enviar': tab = 'legal'; render(); window.scrollTo(0, 0); setTimeout(() => { const b = document.querySelector('[data-act="drive-xlsx"]'); if (b) b.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 120); break;
+    case 'filtro-g': filtroG = t.dataset.v; render(); break;
+    case 'drw-admin': cerrarMenu(); if (cfgAbierta) abrirAdmin('menu'); else { admPendiente = true; abrirConfig(); } break;
     case 'adm-modo': ponerModoAdmin(t.dataset.m === 'aprob'); ADM.abierta = ''; render(); window.scrollTo(0, 0); break;
     case 'adm-filtro': ADM.filtro = t.dataset.f; render(); break;
     case 'adm-vista': ADM.vista = t.dataset.v; if (ADM.vista !== 'leg') cursoIniciar(); render(); window.scrollTo(0, 0); break;
@@ -4730,7 +4882,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#sheet'
   { const ti = $('#trip-ic'); if (ti) ti.innerHTML = ICON.viaje; }
   $('#fab').addEventListener('click', () => abrirGasto());
   $('#fab').innerHTML = ICON.plus + '<span>Registrar gasto</span>';
-  try { if (location.hash && TABS.some(t => t[0] === location.hash.slice(1))) tab = location.hash.slice(1); } catch {}
+  try { const hs = location.hash.slice(1); if (hs && (TABS.some(t => t[0] === hs) || VISTAS_G.some(t => t[0] === hs))) tab = hs; } catch {}
   render();
   // Guía de la clave de IA: no depende de que la sincronización termine (puede quedar esperando un toque)
   leerModoAdmin(); if (esAdmin()) setTimeout(admCargar, 1500);
