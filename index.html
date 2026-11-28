@@ -3552,6 +3552,7 @@ async function publicarFicha(d) {
     const yo = correoActual(), para = aprobadores().filter(c => c !== yo);
     const ok = await compartirFicha(r.id, datos.archivos, para);
     if (para.length && !ok.some(Boolean)) throw new Error('Google no permitió compartir la ficha con los aprobadores');
+    await fsPublicarLeg(datos, fichaId, r.id);
     d.ficha = 'ok';
   } catch (e) { d.ficha = (e && e.message) || 'error desconocido'; }
   render();
@@ -3566,7 +3567,7 @@ async function revisarFichas(forzar) {
   try {
     const q = "appProperties has { key='viaticosFicha' and value='1' } and 'me' in owners and trashed = false";
     const fs = (await GW.api('GET', `${DRIVE}?pageSize=200&fields=files(id,appProperties)&q=${encodeURIComponent(q)}`)).files || [];
-    let cambios = [], firmas = 0;
+    const l = [];
     for (const f of fs) {
       const p = f.appProperties || {}; if (!/^(aprobado|devuelto)$/.test(p.estado) || !p.decididoEn) continue;
       if (p.estado === 'aprobado' && p.firmaFicha === '1') { // firma de quien aprobó (para la vista y el Excel)
@@ -3577,6 +3578,17 @@ async function revisarFichas(forzar) {
             if (a.firma && /^data:image\/png;base64,/.test(a.firma)) f._aprob = a; } catch {}
         }
       }
+      l.push({ p, ap: f._aprob || null });
+    }
+    await aplicarDecisiones(l);
+  } catch {}
+}
+// Aplica en esta app las decisiones de quien aprueba (llegan por Drive o por la base central)
+async function aplicarDecisiones(l) {
+  if (!S) return;
+  let cambios = [], firmas = 0;
+  for (const { p, ap } of l) {
+      const f = { _aprob: ap };
       const v = S.viajes.find(x => x.id === p.viajeId); if (!v) continue;
       const k = p.corteId ? cortesDe(v).find(x => x.id === p.corteId) : null;
       const quien = (p.decididoPor || '').split('@')[0];
@@ -3587,8 +3599,7 @@ async function revisarFichas(forzar) {
       if (f._aprob) for (const o of [p.clase === 'final' || !k ? v : null, k].filter(Boolean)) if (o.revision && o.revision.estado === 'aprobado' && (o.revision.firmaAprob !== f._aprob.firma || o.revision.fecha !== p.decididoEn)) { o.revision.firmaAprob = f._aprob.firma; o.revision.aprobNombre = f._aprob.nombre || ''; o.revision.fecha = p.decididoEn; o.revision.por = p.decididoPor || o.revision.por || ''; firmas++; }
       if (hubo) cambios.push(`${p.estado === 'aprobado' ? '✔ Aprobada' : '↩ Devuelta'}: ${k && p.clase !== 'final' ? nombreCorte(k) + ' de ' : ''}${tituloViaje(v).replace('🧰 ', '')}${quien ? ' (' + quien + ')' : ''}`);
     }
-    if (cambios.length || firmas) { await guardar(); render(); if (cambios.length) toast(cambios.join(' · ')); }
-  } catch {}
+  if (cambios.length || firmas) { await guardar(); render(); if (cambios.length) toast(cambios.join(' · ')); }
 }
 
 /* Lado de administración */
@@ -3607,8 +3618,8 @@ async function admCargar() {
       if (c && c.enviado === env) return;
       try { const d = await GW.api('GET', `${DRIVE}/${f.id}?alt=media`); admCache.set(f.id, { enviado: env, d }); } catch {}
     }));
-    ADM.fichas = fs.filter(f => admCache.has(f.id)).map(f => ({ id: f.id, p: f.appProperties || {}, d: admCache.get(f.id).d, dueño: (f.owners || [])[0] || {} }))
-      .sort((a, b) => String(b.p.enviado).localeCompare(String(a.p.enviado)));
+    ADM.driveFichas = fs.filter(f => admCache.has(f.id)).map(f => ({ id: f.id, p: f.appProperties || {}, d: admCache.get(f.id).d, dueño: (f.owners || [])[0] || {} }));
+    admUnir();
     ADM.fecha = Date.now();
   } catch (e) { ADM.error = e.message || 'No se pudo cargar'; }
   ADM.cargando = false; if (modoAdmin) render(); else pintarAdmSwitch();
@@ -3624,6 +3635,13 @@ const fechaCorta = iso => iso ? fmtFecha(String(iso).slice(0, 10)) : '';
 const tituloFicha = d => d.servicios ? `🧰 ${SERV}` : [d.cliente || 'Sin cliente', d.cot ? 'COT ' + d.cot : ''].filter(Boolean).join(' · ');
 const ADM_EST = { pendiente: ['Pendiente', 'st-SIS'], aprobado: ['Aprobada', 'st-LEGALIZADO'], devuelto: ['Devuelta', 'st-PENDIENTE'] };
 function vAprobaciones() {
+  const vi = ADM.vista || 'leg', nC = fbListo() && CURSO.on ? cursoTodos().filter(enCurso).length : 0;
+  const top = `<div class="seg adm-seg adm-vistas" role="group"><button aria-pressed="${vi === 'leg'}" data-act="adm-vista" data-v="leg">Por aprobar${admPend() ? ` <b>${admPend()}</b>` : ''}</button><button aria-pressed="${vi === 'curso'}" data-act="adm-vista" data-v="curso">En curso${nC ? ` <b>${nC}</b>` : ''}</button><button aria-pressed="${vi === 'rep'}" data-act="adm-vista" data-v="rep">Reportes</button></div>`;
+  if (vi === 'curso') return (CURSO.abierto ? '' : top) + vCurso();
+  if (vi === 'rep') return top + vReportes();
+  return (ADM.abierta ? '' : top) + vAprobacionesLeg();
+}
+function vAprobacionesLeg() {
   if (ADM.abierta) { const f = ADM.fichas.find(x => x.id === ADM.abierta); if (f) return vFichaDetalle(f); ADM.abierta = ''; }
   const cuenta = e => ADM.fichas.filter(f => f.p.estado === e).length;
   const lista = ADM.fichas.filter(f => f.p.estado === ADM.filtro);
@@ -3692,6 +3710,7 @@ async function admDecidir(estado, nota) {
       props.firmaFicha = '1';
     }
     await GW.api('PATCH', `${DRIVE}/${f.id}?fields=id`, JSON.stringify({ appProperties: props }), 'application/json; charset=UTF-8');
+    await fsDecidirLeg(f, props, estado === 'aprobado' ? f.d.aprobacion : null);
     Object.assign(f.p, props); ADM.devolviendo = false; ADM.decidiendo = false;
     toast(estado === 'aprobado' ? 'Legalización aprobada' : 'Legalización devuelta al trabajador');
     const d = f.d, para = d.email || f.dueño.emailAddress;
@@ -3714,7 +3733,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '69 (28/11/2026)';
+const APP_VERSION = '70 (28/11/2026)';
 function abrirConfig() {
   if (cfgAbierta) { tab = 'config'; render(); window.scrollTo(0, 0); return; }
   $('#sheet').innerHTML = `<div class="sheet-back" data-close="1"><form class="sheet anim" id="cfg-form" autocomplete="off">
@@ -4084,7 +4103,8 @@ function fbEscuchar() {
   fbParar(); const M = FBX.M, db = FBX.db;
   FBX.subs.push(M.onSnapshot(M.doc(db, 'config', 'empresa'), d => { FBX.remotoAct = d.exists() ? String(d.data().actualizado || '') : ''; if (d.exists()) fbAplicarCentral(d.data()); if (esAdminPrincipal()) fbSubirConfig(); }, fbFallo));
   if (esAdminPrincipal()) FBX.subs.push(M.onSnapshot(M.collection(db, 'usuarios'), sn => fbUsuarios(sn).catch(console.error), fbFallo));
-  fbEscucharDatos();
+  fbEscucharDatos(); fbEscucharMisLegs();
+  if (esAdmin()) { fbEscucharLegs(); CURSO.on = false; CURSO.subs = {}; CURSO.recs = {}; CURSO.cache = null; if (modoAdmin && ADM.vista && ADM.vista !== 'leg') cursoIniciar(); }
 }
 const centralAct = () => { try { return localStorage.getItem('central:act') || ''; } catch { return ''; } };
 // Configuración central que llega de Firebase: se aplica solo si es más nueva que la que ya tiene este celular
@@ -4147,7 +4167,7 @@ function usrCombinar() {
    Se guarda como texto JSON con sus fechas por campo, igual que en Drive, y se fusiona con la misma regla
    (en cada campo gana el cambio más reciente). La clave de IA (ia) no va a Firebase.
    Drive sigue recibiendo la copia completa como respaldo. */
-FBX.recs = {}; FBX.recsListo = false;
+FBX.recs = {}; FBX.recsListo = false; FBX.rech = {};
 const fbId = k => encodeURIComponent(k).replace(/\./g, '%2E');
 const fbOffKey = () => 'fb:datosOff:' + correoActual();
 const fbDatosOff = () => { try { return localStorage.getItem(fbOffKey()) === '1'; } catch { return false; } };
@@ -4210,12 +4230,15 @@ function fsEscribir(F) {
   const M = FBX.M, col = M.collection(FBX.db, 'datos', FBX.email, 'recs'), ops = [];
   for (const [k, x] of Object.entries(F.recs)) { if (k === 'ia') continue; const r = FBX.recs[k], v = { mod: x.mod, d: x.d, f: x.f || {} }; if (!r || r.x || canon(r) !== canon(v)) ops.push([k, v]); }
   for (const [k, mod] of Object.entries(F.del)) { if (k === 'ia') continue; const r = FBX.recs[k]; if (r && !(r.x && r.mod === mod)) ops.push([k, { mod, x: 1 }]); }
-  for (let i = 0; i < ops.length; i += 400) {
-    const b = M.writeBatch(FBX.db);
-    for (const [k, v] of ops.slice(i, i + 400)) { b.set(M.doc(col, fbId(k)), { k, t: k.split(':')[0], mod: v.mod, viaje: (v.d && v.d._viaje) || (k.startsWith('v:') ? k.slice(2) : ''), j: JSON.stringify(v) }); FBX.recs[k] = v; }
-    b.commit().catch(fbFallo);
+  let n = 0;
+  for (const [k, v] of ops) {
+    const cv = canon(v); if (FBX.rech[k] === cv) continue; // el servidor ya rechazó este mismo cambio (gasto de una legalización enviada)
+    const prev = FBX.recs[k], dd = v.d || (prev && prev.d) || {};
+    const meta = { k, t: k.split(':')[0], mod: v.mod, viaje: dd._viaje || (k.startsWith('v:') ? k.slice(2) : ''), corte: (k.startsWith('g:') && dd.corte) || '', j: JSON.stringify(v) };
+    FBX.recs[k] = v; n++;
+    M.setDoc(M.doc(col, fbId(k)), meta).catch(e => { if (e && e.code === 'permission-denied' && k.startsWith('g:')) { FBX.rech[k] = cv; console.warn('Gasto protegido por una legalización enviada:', k); } else fbFallo(e); });
   }
-  return ops.length;
+  return n;
 }
 // Viajes armados desde registros (igual que aplicarRegistros, sin tocar los datos de la app)
 function viajesDeRecs(recs) {
@@ -4257,6 +4280,152 @@ function vMigCard() {
     <div style="font-size:14px;line-height:1.7">${(m.detalle || []).map(x => `✔ ${esc(x.t)} · ${fmtCOP(x.g)}`).join('<br>')}</div>
     <div class="note ok" style="margin:8px 0 0">Todo cuadra. Desde ahora sus cambios se ven al instante en sus otros celulares. Hasta el ${respaldoHasta(m)} se sigue guardando también una copia en su Drive.</div>
     <div class="row" style="margin-top:8px"><button class="btn primary" data-act="mig-visto">Entendido</button></div></div>`;
+}
+
+/* ----- Fase 3 (v70): legalizaciones, panel "En curso" y reportes desde la base central ----- */
+const legId = (email, fichaId) => email + '__' + fichaId;
+const conTope = (pr, ms) => Promise.race([pr, new Promise(r => setTimeout(r, ms))]);
+// El trabajador deja la legalización enviada en legalizaciones/{correo__ficha}. Desde ese momento el servidor protege sus gastos.
+async function fsPublicarLeg(datos, fichaId, driveId) {
+  if (!fbListo()) return;
+  const email = correoActual(), M = FBX.M;
+  try {
+    await conTope(M.waitForPendingWrites(FBX.db), 8000); // lo último del celular queda guardado antes del bloqueo
+    await M.setDoc(M.doc(FBX.db, 'legalizaciones', legId(email, fichaId)), { email, fichaId, driveId, viajeId: datos.viajeId, corteId: datos.corteId || '', clase: datos.clase, estado: 'pendiente',
+      enviado: datos.enviado, enviadoMs: Date.parse(datos.enviado) || Date.now(), envios: Number(datos.envios) || 1, nota: '', decididoPor: '', decididoEn: '', firmado: '', aprob: null, nombre: datos.trabajador || '', d: JSON.stringify(datos) });
+  } catch (e) { console.warn('legalización en la base central', e); }
+}
+// Aprobadores: todas las legalizaciones, en vivo
+function fbEscucharLegs() {
+  const M = FBX.M; ADM.fsLegs = {};
+  FBX.subs.push(M.onSnapshot(M.collection(FBX.db, 'legalizaciones'), sn => { const o = {}; sn.forEach(d => { o[d.id] = { ...d.data(), _id: d.id }; }); ADM.fsLegs = o; admUnir(); ADM.fecha = Date.now(); if (modoAdmin) render(); else pintarAdmSwitch(); }, e => console.warn('legalizaciones', e)));
+}
+// Trabajador: decisiones de sus legalizaciones, en vivo
+function fbEscucharMisLegs() {
+  const M = FBX.M, email = FBX.email;
+  FBX.subs.push(M.onSnapshot(M.query(M.collection(FBX.db, 'legalizaciones'), M.where('email', '==', email)), sn => {
+    const l = []; sn.forEach(d => { const x = d.data(); if (/^(aprobado|devuelto)$/.test(x.estado) && x.decididoEn) l.push({ p: { viajeId: x.viajeId, corteId: x.corteId || '', clase: x.clase, estado: x.estado, nota: x.nota || '', decididoPor: x.decididoPor || '', decididoEn: x.decididoEn }, ap: x.aprob && x.aprob.firma && /^data:image\/png;base64,/.test(x.aprob.firma) ? x.aprob : null }); });
+    if (l.length) aplicarDecisiones(l);
+  }, e => console.warn('mis legalizaciones', e)));
+}
+// Une las fichas de Drive con las de la base central (gana la decisión más reciente)
+function admUnir() {
+  const m = new Map((ADM.driveFichas || []).map(f => [f.id, f]));
+  for (const L of Object.values(ADM.fsLegs || {})) {
+    let d; try { d = JSON.parse(L.d); } catch { continue; }
+    const f0 = m.get(L.driveId);
+    if (f0 && String(f0.p.enviado) > String(L.enviado)) continue;
+    const p = { viaticosFicha: '1', fichaId: L.fichaId, viajeId: L.viajeId, corteId: L.corteId, clase: L.clase, estado: L.estado, enviado: L.enviado, envios: String(L.envios || 1), nota: L.nota || '', decididoPor: L.decididoPor || '', decididoEn: L.decididoEn || '', firmado: L.firmado || '' };
+    const pf = f0 && String(f0.p.decididoEn || '') > String(L.decididoEn || '') ? f0.p : f0 ? { ...f0.p, ...p } : p;
+    m.set(L.driveId, { id: L.driveId, p: pf, d: f0 && f0.p.enviado === L.enviado ? f0.d : d, dueño: f0 ? f0.dueño : { emailAddress: L.email, displayName: L.nombre || L.email }, fs: L._id });
+  }
+  ADM.fichas = [...m.values()].sort((a, b) => String(b.p.enviado).localeCompare(String(a.p.enviado)));
+}
+async function fsDecidirLeg(f, props, aprob) {
+  if (!f.fs || !fbListo()) return;
+  try { await FBX.M.setDoc(FBX.M.doc(FBX.db, 'legalizaciones', f.fs), { estado: props.estado, nota: props.nota || '', decididoPor: props.decididoPor, decididoEn: props.decididoEn, firmado: props.firmado || '', aprob: aprob || null }, { merge: true }); }
+  catch (e) { console.warn('decisión en la base central', e); }
+}
+/* Viajes de todos (para "En curso" y "Reportes"): datos/{correo}/recs de cada persona, solo viajes y gastos */
+const CURSO = { on: false, usr: {}, recs: {}, subs: {}, fP: '', fC: '', abierto: '' };
+function cursoIniciar() {
+  if (CURSO.on || !fbListo() || !esAdmin()) return;
+  CURSO.on = true; const M = FBX.M;
+  FBX.subs.push(M.onSnapshot(M.collection(FBX.db, 'usuarios'), sn => {
+    sn.forEach(d => { const x = d.data(), e = d.id; CURSO.usr[e] = { nombre: x.nombre || e.split('@')[0], viajes: Array.isArray(x.viajes) ? x.viajes : [] };
+      if (!CURSO.subs[e]) { CURSO.recs[e] = {}; CURSO.subs[e] = 1;
+        FBX.subs.push(M.onSnapshot(M.query(M.collection(FBX.db, 'datos', e, 'recs'), M.where('t', 'in', ['v', 'g'])), s2 => {
+          const R = CURSO.recs[e] = CURSO.recs[e] || {};
+          for (const ch of s2.docChanges()) { const k = decodeURIComponent(ch.doc.id); if (ch.type === 'removed') { delete R[k]; continue; } try { const r = JSON.parse(ch.doc.data().j); if (r.x) delete R[k]; else R[k] = r; } catch {} }
+          CURSO.cache = null; cursoPintar();
+        }, er => console.warn('datos de', e, er))); } });
+    CURSO.cache = null; cursoPintar();
+  }, er => console.warn('usuarios', er)));
+}
+let cursoT = 0; function cursoPintar() { clearTimeout(cursoT); cursoT = setTimeout(() => { if (modoAdmin && (ADM.vista === 'curso' || ADM.vista === 'rep')) render(); else pintarAdmSwitch(); }, 250); }
+function cursoTodos() {
+  if (CURSO.cache) return CURSO.cache;
+  const out = [];
+  for (const [e, R] of Object.entries(CURSO.recs)) { const u = CURSO.usr[e] || {}; for (const v of viajesDeRecs(R)) { if (viajeDeRelleno(v)) continue; out.push({ e, nombre: u.nombre || v.trabajador || e.split('@')[0], v, u }); } }
+  return CURSO.cache = out;
+}
+const enCurso = x => !(x.v.revision && /^(enviado|aprobado)$/.test(x.v.revision.estado));
+const estGasto = (v, g) => { const k = g.corte ? (v.cortes || []).find(c => c.id === g.corte) : null, r = (k && k.revision) || v.revision; return r && r.estado ? r.estado : 'sin'; };
+const EST_TXT = { sin: 'Sin enviar', enviado: 'Enviada', aprobado: 'Aprobada', devuelto: 'Devuelta' };
+function vCurso() {
+  if (!fbListo()) return '<div class="note">Esta vista necesita la base central. Revise su conexión.</div>';
+  if (CURSO.abierto) { const [e, id] = CURSO.abierto.split('|'), x = cursoTodos().find(y => y.e === e && y.v.id === id); if (x) return vCursoDetalle(x); CURSO.abierto = ''; }
+  const todos = cursoTodos().filter(enCurso), per = [...new Map(todos.map(x => [x.e, x.nombre])).entries()].sort((a, b) => a[1].localeCompare(b[1])), cli = [...new Set(todos.map(x => x.v.cliente || (esServ(x.v) ? SERV : '')).filter(Boolean))].sort();
+  const l = todos.filter(x => (!CURSO.fP || x.e === CURSO.fP) && (!CURSO.fC || (x.v.cliente || (esServ(x.v) ? SERV : '')) === CURSO.fC))
+    .map(x => { const g = empleadoTotal(x.v.gastos), a = anticipoReal(x.v), uv = (x.u.viajes || []).find(y => y.id === x.v.id) || {}, ult = x.v.gastos.map(y => y.fecha || '').sort().pop() || ''; return { ...x, g, a, dias: uv.pendiente > 0 && !uv.enRevision ? uv.dias || 0 : 0, ult }; })
+    .sort((a, b) => (b.ult || '').localeCompare(a.ult || ''));
+  const X = diasRecordatorio();
+  let h = `<div class="note ok" style="margin:10px 0">🟢 <b>En vivo.</b> Viajes y servicios que todavía no se han enviado a revisión. Solo para consultar: se aprueba únicamente lo que la persona envía.</div>
+  <div class="row" style="gap:8px;margin:0 0 10px;flex-wrap:nowrap"><select id="cu-p" style="flex:1;min-width:0"><option value="">Todas las personas</option>${per.map(([e, n]) => `<option value="${esc(e)}" ${CURSO.fP === e ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select><select id="cu-c" style="flex:1;min-width:0"><option value="">Todos los clientes</option>${cli.map(c => `<option ${CURSO.fC === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>`;
+  if (!l.length) return h + `<div class="empty">${Object.keys(CURSO.recs).length ? 'No hay viajes sin enviar con estos filtros.' : '<span class="spin"></span> Cargando los viajes de todos…'}<br><small>Aquí salen las personas que ya abrieron la versión 69 o una más nueva.</small></div>`;
+  h += `<div class="list adm-list">${l.map(x => { const r = x.v.revision && x.v.revision.estado === 'devuelto', ks = cortesDe(x.v).length; return `<button class="item adm-item" data-act="cu-abrir" data-id="${esc(x.e + '|' + x.v.id)}">
+    <span class="t">${esc(x.nombre)}</span><span class="a num">${fmtCOP(x.g)}</span>
+    <span class="s">${esc(tituloViaje(x.v))}${x.v.ciudad ? ' · ' + esc(x.v.ciudad) : ''}</span><span class="s" style="text-align:right">Anticipo ${fmtCOP(x.a)}</span>
+    <span class="s" style="grid-column:1/-1;margin-top:3px"><span class="chip ${r ? 'st-PENDIENTE' : ''}">${r ? 'DEVUELTA' : ks ? 'CON CORTES' : 'SIN ENVIAR'}</span> ${x.a > 0 && x.g > x.a ? '<b style="color:#b3261e">Gastó más que el anticipo</b>' : X > 0 && x.dias > X ? `<b>⏰ ${x.dias} días sin legalizar</b>` : x.ult ? 'Último gasto ' + fechaCorta(x.ult) : 'Sin gastos'} · ${x.v.gastos.length} gasto${x.v.gastos.length === 1 ? '' : 's'}</span></button>`; }).join('')}</div>`;
+  return h;
+}
+function vCursoDetalle(x) {
+  const v = x.v, gs = [...v.gastos].sort((a, b) => (a.fecha || '').localeCompare(b.fecha || '')), I = { g: empleadoTotal(v.gastos), s: sum(v.gastos.filter(g => g.pagadoPor === 'Sistronic'), g => Number(g.valor) || 0), a: anticipoReal(v) };
+  return `<button class="btn adm-volver" data-act="cu-volver">← Volver a la lista</button>
+  <div class="card adm-cab"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:nowrap"><b>${esc(tituloViaje(v))}</b><span class="chip">${esc(EST_TXT[(v.revision && v.revision.estado) || 'sin'])}</span></div>
+  <div class="adm-quien">${esc(x.nombre)}<small>${esc(x.e)}</small></div>
+  <div class="adm-kpis"><div><small>Gastado (empleado)</small><b class="num">${fmtCOP(I.g)}</b></div><div><small>Anticipo</small><b class="num">${fmtCOP(I.a)}</b></div><div><small>Pagado por Sistronic</small><b class="num">${fmtCOP(I.s)}</b></div></div>
+  <div class="hint">${esc([v.servicio && v.servicio !== SERV ? v.servicio : '', v.ciudad, v.inicio ? fechaCorta(v.inicio) + ' a ' + fechaCorta(v.fin) : ''].filter(Boolean).join(' · '))}</div></div>
+  <h2>Gastos (${gs.length})</h2><div class="tbl-wrap"><table><tr><th>Fecha</th><th>Concepto</th><th>Proveedor</th><th class="r">Valor</th></tr>${gs.map(g => `<tr><td>${fechaCorta(g.fecha)}</td><td>${esc(g.sub || g.concepto || '')}</td><td>${esc(g.proveedor || '')}${g.pagadoPor === 'Sistronic' ? ' <small>(Sistronic)</small>' : ''}</td><td class="r">${fmtCOP(g.valor)}</td></tr>`).join('') || '<tr><td colspan="4">Sin gastos todavía.</td></tr>'}</table></div>
+  <p class="hint">Solo para consultar. Cuando la persona envíe la legalización aparecerá en "Por aprobar".</p>`;
+}
+const REP = { mes: '', por: 'cliente', per: '', est: '' };
+const REP_POR = { cliente: 'cliente', persona: 'persona', proyecto: 'proyecto', os: 'OS', concepto: 'concepto' };
+function repFilas() {
+  const out = [];
+  for (const x of cursoTodos()) {
+    if (REP.per && x.e !== REP.per) continue;
+    for (const g of x.v.gastos) {
+      if (g.valor === '' || g.valor == null) continue;
+      const est = estGasto(x.v, g); if (REP.est && est !== REP.est) continue;
+      if (REP.mes && (g.fecha || '').slice(0, 7) !== REP.mes) continue;
+      out.push({ x, g, est });
+    }
+  }
+  return out;
+}
+const repClave = r => { const v = r.x.v; return REP.por === 'persona' ? r.x.nombre : REP.por === 'proyecto' ? nomViaje(v) : REP.por === 'os' ? (r.g.os || v.os || 'Sin OS') : REP.por === 'concepto' ? (r.g.concepto || 'Sin concepto') : (v.cliente || (esServ(v) ? SERV : 'Sin cliente')); };
+function repGrupos(fs) { const m = new Map(); for (const r of fs) { const k = repClave(r), o = m.get(k) || { k, n: 0, emp: 0, sis: 0 }; o.n++; if (r.g.pagadoPor === 'Sistronic') o.sis += Number(r.g.valor) || 0; else o.emp += Number(r.g.valor) || 0; m.set(k, o); } return [...m.values()].sort((a, b) => (b.emp + b.sis) - (a.emp + a.sis)); }
+const mesTxt = m => { if (!m) return 'Todo el tiempo'; const [y, mm] = m.split('-'); return ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'][Number(mm) - 1] + ' ' + y; };
+function vReportes() {
+  if (!fbListo()) return '<div class="note">Esta vista necesita la base central. Revise su conexión.</div>';
+  if (REP.mes === '' && !REP._ini) { REP._ini = 1; REP.mes = todayISO().slice(0, 7); }
+  const todos = cursoTodos(), meses = [...new Set([todayISO().slice(0, 7), ...todos.flatMap(x => x.v.gastos.map(g => (g.fecha || '').slice(0, 7)).filter(Boolean))])].sort().reverse();
+  const per = [...new Map(todos.map(x => [x.e, x.nombre])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  const fs = repFilas(), G = repGrupos(fs), emp = sum(G, o => o.emp), sis = sum(G, o => o.sis);
+  const ant = sum(todos.filter(x => !REP.per || x.e === REP.per), x => sum(anticiposDe(x.v).filter(a => !REP.mes || (a.fecha || '').slice(0, 7) === REP.mes), a => Number(a.valor) || 0));
+  const pend = sum(Object.entries(CURSO.usr).filter(([e]) => !REP.per || e === REP.per), ([, u]) => sum(u.viajes || [], v => Number(v.pendiente) || 0));
+  const sel = (id, opts, val) => `<select id="${id}" style="flex:1;min-width:0">${opts.map(([v, t]) => `<option value="${esc(v)}" ${val === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
+  let h = `<div class="card form" style="margin:10px 0"><div class="row" style="gap:8px;flex-wrap:nowrap">${sel('rp-mes', [['', 'Todo el tiempo'], ...meses.map(m => [m, mesTxt(m)])], REP.mes)}${sel('rp-por', Object.entries(REP_POR).map(([k, t]) => [k, 'Agrupar por ' + t]), REP.por)}</div>
+    <div class="row" style="gap:8px;flex-wrap:nowrap">${sel('rp-per', [['', 'Todas las personas'], ...per], REP.per)}${sel('rp-est', [['', 'Todos los estados'], ['sin', 'Sin enviar'], ['enviado', 'Enviadas'], ['aprobado', 'Aprobadas'], ['devuelto', 'Devueltas']], REP.est)}</div></div>
+  <div class="adm-kpis"><div><small>Anticipos entregados</small><b class="num">${fmtCOP(ant)}</b></div><div><small>Gastado (empleado)</small><b class="num">${fmtCOP(emp)}</b></div><div><small>Pagado por Sistronic</small><b class="num">${fmtCOP(sis)}</b></div><div><small>Por legalizar hoy</small><b class="num">${fmtCOP(pend)}</b></div></div>`;
+  if (!fs.length) return h + `<div class="empty">${Object.keys(CURSO.recs).length ? 'No hay gastos con estos filtros.' : '<span class="spin"></span> Cargando los datos de todos…'}</div>`;
+  h += `<h2>Por ${REP_POR[REP.por]}</h2><div class="tbl-wrap"><table><tr><th>${esc(REP_POR[REP.por][0].toUpperCase() + REP_POR[REP.por].slice(1))}</th><th class="r">Gastos</th><th class="r">Empleado</th><th class="r">Sistronic</th></tr>${G.map(o => `<tr><td>${esc(o.k)}</td><td class="r">${o.n}</td><td class="r">${fmtCOP(o.emp)}</td><td class="r">${fmtCOP(o.sis)}</td></tr>`).join('')}<tr><td><b>Total</b></td><td class="r"><b>${fs.length}</b></td><td class="r"><b>${fmtCOP(emp)}</b></td><td class="r"><b>${fmtCOP(sis)}</b></td></tr></table></div>
+  <div class="row" style="margin-top:10px"><button class="btn primary block" data-act="rp-excel">⬇ Descargar Excel (${fs.length} gasto${fs.length === 1 ? '' : 's'})</button></div>
+  <p class="hint">El Excel trae una hoja con cada gasto (persona, viaje, cliente, COT, OS, concepto, proveedor, NIT, factura, valor, pagado por y estado) y una hoja de resumen como esta tabla. Salen las personas que ya abrieron la versión 69 o una más nueva.</p>`;
+  return h;
+}
+async function repExcel() {
+  const XLSX = await cargarXLSX(), fs = repFilas(), G = repGrupos(fs);
+  const cab = ['Persona', 'Correo', 'Viaje / servicio', 'Cliente', 'COT', 'OS', 'Ciudad', 'Centro de costo', 'Fecha', 'Concepto', 'Subconcepto', 'Proveedor', 'NIT', 'Factura', 'Descripción', 'Valor', 'Pagado por', 'Soporte', 'Estado'];
+  const filas = fs.sort((a, b) => (a.x.nombre + (a.g.fecha || '')).localeCompare(b.x.nombre + (b.g.fecha || ''))).map(({ x, g, est }) => [x.nombre, x.e, nomViaje(x.v), x.v.cliente || '', x.v.cot || '', g.os || x.v.os || '', x.v.ciudad || '', x.v.centroCosto || '', xDate(g.fecha), g.concepto || '', g.sub || '', g.proveedor || '', g.nit || '', g.factura || '', g.desc || '', Number(g.valor) || 0, g.pagadoPor || '', g.soporte || '', EST_TXT[est]]);
+  const ws = XLSX.utils.aoa_to_sheet([cab, ...filas], { cellDates: true }); ws['!cols'] = cab.map((c, i) => ({ wch: [22, 26, 28, 18, 8, 8, 12, 14, 11, 16, 18, 24, 12, 10, 26, 12, 11, 10, 11][i] }));
+  for (let r = 1; r <= filas.length; r++) { const c = ws[XLSX.utils.encode_cell({ r, c: 15 })]; if (c) c.z = '#,##0'; const d = ws[XLSX.utils.encode_cell({ r, c: 8 })]; if (d) d.z = 'dd/mm/yyyy'; }
+  const res = XLSX.utils.aoa_to_sheet([[`Resumen por ${REP_POR[REP.por]} · ${mesTxt(REP.mes)}`], [], [REP_POR[REP.por][0].toUpperCase() + REP_POR[REP.por].slice(1), 'Gastos', 'Empleado', 'Sistronic', 'Total'], ...G.map(o => [o.k, o.n, o.emp, o.sis, o.emp + o.sis]), ['Total', fs.length, sum(G, o => o.emp), sum(G, o => o.sis), sum(G, o => o.emp + o.sis)]]);
+  res['!cols'] = [{ wch: 30 }, { wch: 8 }, { wch: 14 }, { wch: 14 }, { wch: 14 }];
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Gastos'); XLSX.utils.book_append_sheet(wb, res, 'Resumen');
+  const out = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+  await entregarArchivo(new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `Viáticos de todos - ${mesTxt(REP.mes)} - ${todayISO()}.xlsx`);
 }
 function vFBLinea() {
   if (!enAndroidGoogle()) return '';
@@ -4858,6 +5027,10 @@ document.addEventListener('click', async e => {
     case 'volver-os': volverAOS(); break;
     case 'adm-modo': ponerModoAdmin(t.dataset.m === 'aprob'); ADM.abierta = ''; render(); window.scrollTo(0, 0); break;
     case 'adm-filtro': ADM.filtro = t.dataset.f; render(); break;
+    case 'adm-vista': ADM.vista = t.dataset.v; if (ADM.vista !== 'leg') cursoIniciar(); render(); window.scrollTo(0, 0); break;
+    case 'cu-abrir': CURSO.abierto = t.dataset.id; render(); window.scrollTo(0, 0); break;
+    case 'cu-volver': CURSO.abierto = ''; render(); window.scrollTo(0, 0); break;
+    case 'rp-excel': repExcel().catch(e => toast(e.message || 'No se pudo crear el Excel')); break;
     case 'adm-recargar': admCargar(); break;
     case 'adm-login': GW.pedir().then(() => { ADM.error = ''; admCargar(); }).catch(e => toast(e.message)); break;
     case 'adm-abrir': ADM.abierta = t.dataset.id; ADM.devolviendo = false; render(); window.scrollTo(0, 0); break;
@@ -5030,6 +5203,12 @@ document.addEventListener('change', async e => {
   if (el.id === 'dr-porviaje') { driveCfg().porViaje = el.checked; guardar(); }
   if (el.id === 'dr-avisar') { driveCfg().avisar = el.checked; guardar(); }
   if (el.id === 'ia-auto') { IA.auto = el.checked; guardarIA(); }
+  if (el.id === 'cu-p') { CURSO.fP = el.value; render(); }
+  if (el.id === 'cu-c') { CURSO.fC = el.value; render(); }
+  if (el.id === 'rp-mes') { REP.mes = el.value; REP._ini = 1; render(); }
+  if (el.id === 'rp-por') { REP.por = el.value; render(); }
+  if (el.id === 'rp-per') { REP.per = el.value; render(); }
+  if (el.id === 'rp-est') { REP.est = el.value; render(); }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#sheet').innerHTML) cerrarSheet(); });
 
