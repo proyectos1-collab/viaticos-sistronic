@@ -459,3 +459,8 @@ input:disabled, select:disabled { opacity: .7; }
 @media (prefers-color-scheme: dark) { .vivo.ok { background: #12301d; color: #a8e2bb; border-color: #245a36; } .vivo.pend { background: #33290d; color: #f1d79a; border-color: #5c4a14; } .vivo.err { background: #3a1513; color: #f2b8b5; border-color: #6b2622; } }
 /* v65: anticipo usado en otros proyectos */
 .kpi .usado-l { opacity: .9; font-size: 12px; margin-top: 4px; }
+
+/* v66: claves de IA compartidas */
+.usr .ia-comp { color: #b3261e; font-weight: 600; }
+.ia-comp-aviso { border-color: #f2b8b5; background: #fdeeed; color: #8c1d18; margin-bottom: 12px; }
+@media (prefers-color-scheme: dark) { .usr .ia-comp { color: #f2b8b5; } .ia-comp-aviso { background: #3a1513; color: #f2b8b5; border-color: #6b2622; } }

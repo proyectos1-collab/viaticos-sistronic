@@ -1099,7 +1099,7 @@ function ofrecerClaveIA(forzar) {
   if (!forzar && (iaPospuesta() || !(window.Android && Android.web && GW.ls('email')) || $('#sheet').innerHTML || document.querySelector('.scan-back, .login'))) return;
   const cont = document.createElement('div'); cont.className = 'ia-guia-back'; document.body.appendChild(cont);
   cont.innerHTML = `<div class="ia-guia"><div class="sheet-head"><h3>✨ Active la lectura de facturas con IA</h3><button class="x" data-g="cerrar" aria-label="Cerrar">×</button></div>
-    ${iaLista() ? '<div class="note" style="margin:0 0 8px">Cada persona debe usar <b>su propia clave</b> (cada una tiene su propio cupo gratis). Cree la suya y péguela aquí; reemplaza la que hay en este celular.</div>' : ''}<p class="hint" style="margin-top:0">Con esto, al tomar la foto de una factura la app llena sola el valor, la fecha, el proveedor y el NIT. Es gratis y toma 2 minutos. La clave queda guardada en <b>su</b> cuenta de Google, así le sirve en cualquier celular.</p>
+    ${iaLista() ? `<div class="note" style="margin:0 0 8px">Ya hay una clave de IA guardada en su cuenta (termina en <b>…${esc(IA.key.trim().slice(-4))}</b>). Si usted la creó, toque el botón y no le volverá a preguntar en ningún celular.<div class="row" style="margin-top:8px"><button class="btn primary" data-g="mia">✔ Esta clave ya es mía</button></div><div class="hint" style="margin:8px 0 0">Si se la pasó otra persona, cree la suya abajo: cada clave tiene su propio cupo gratis y el administrador ve cuándo dos personas usan la misma.</div></div>` : ''}<p class="hint" style="margin-top:0">Con esto, al tomar la foto de una factura la app llena sola el valor, la fecha, el proveedor y el NIT. Es gratis y toma 2 minutos. La clave queda guardada en <b>su</b> cuenta de Google, así le sirve en cualquier celular.</p>
     <ol class="ia-pasos">
       <li><b>Abra Google AI Studio</b> y entre con su cuenta de Google.<br><a class="btn primary" href="${IA_URL}" target="_blank" rel="noopener" data-g="abrir">Abrir Google AI Studio ↗</a>
         <div class="hint">Si su cuenta de Sistronic no lo deja entrar, use su Gmail personal: funciona igual.</div></li>
@@ -1116,6 +1116,7 @@ function ofrecerClaveIA(forzar) {
     if (e.target === cont) return cerrar();
     const b = e.target.closest('[data-g]'); if (!b) return; const a = b.dataset.g;
     if (a === 'cerrar') cerrar();
+    else if (a === 'mia') { IA.propia = true; IA.auto = IA.auto !== false; await guardarIA(); cerrar(); toast('✔ Listo: no volverá a preguntar'); if (editando) { leerFormGasto(); pintarGasto(); } else render(); publicarResumen(true); }
     else if (a === 'luego') { try { localStorage.setItem('ia:posponer:' + (GW.ls('email') || ''), String(Date.now() + 864e5)); } catch {} cerrar(); toast('Puede activarla luego desde el formulario de gasto'); }
     else if (a === 'pegar') { try { const t = await navigator.clipboard.readText(); cont.querySelector('#ia-guia-key').value = (t || '').trim(); } catch { st('No se pudo leer el portapapeles: mantenga presionado el campo y toque Pegar.'); } }
     else if (a === 'activar') {
@@ -3193,7 +3194,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '65 (27/11/2026)';
+const APP_VERSION = '66 (28/11/2026)';
 function abrirConfig() {
   if (cfgAbierta) { tab = 'config'; render(); window.scrollTo(0, 0); return; }
   $('#sheet').innerHTML = `<div class="sheet-back" data-close="1"><form class="sheet anim" id="cfg-form" autocomplete="off">
@@ -3538,7 +3539,9 @@ let resPublicando = false;
 async function publicarResumen(forzar) {
   if (!enAndroidGoogle() || !GW.valido() || !S || resPublicando || syncCorriendo) return;
   const email = correoActual(); if (!email) return;
-  const d = datosResumen(), huella = JSON.stringify(d), k = 'res:' + email;
+  const d = datosResumen(), k = 'res:' + email;
+  d.ia = iaLista() ? { h: (await sha256Hex('viaticos-ia|' + IA.key.trim())).slice(0, 16), propia: !!IA.propia } : null; // huella: no deja recuperar la clave
+  const huella = JSON.stringify(d);
   let prev = {}; try { prev = JSON.parse(localStorage.getItem(k) || '{}'); } catch {}
   if (!forzar && prev.h === huella && Date.now() - (prev.t || 0) < 3600000) return;
   if (!forzar && Date.now() - (prev.t || 0) < 90000) return;
@@ -3568,7 +3571,7 @@ async function cargarResumenes() {
     do { const r = await GW.api('GET', `${DRIVE}?corpora=user&pageSize=200&orderBy=modifiedTime desc&fields=nextPageToken,files(id,modifiedTime,owners(displayName,emailAddress))&q=${encodeURIComponent(Q_RES)}${tok ? '&pageToken=' + tok : ''}`); fs = fs.concat(r.files || []); tok = r.nextPageToken || ''; } while (tok && fs.length < 1000);
     const vistos = new Set(), lista = [];
     for (const f of fs) { const o = (f.owners || [])[0] || {}, e = String(o.emailAddress || '').toLowerCase(); if (!e || vistos.has(e)) continue; vistos.add(e); lista.push({ f, e, nombreG: o.displayName || '' }); }
-    const out = await Promise.all(lista.map(async x => { try { const d = await GW.api('GET', `${DRIVE}/${x.f.id}?alt=media`); return { email: x.e, nombre: d.nombre || x.nombreG || x.e.split('@')[0], ultima: d.ultima || x.f.modifiedTime, version: d.version || '', leg: d.leg || {}, viajes: Array.isArray(d.viajes) ? d.viajes : [], sha: await shaCorreo(x.e) }; } catch { return null; } }));
+    const out = await Promise.all(lista.map(async x => { try { const d = await GW.api('GET', `${DRIVE}/${x.f.id}?alt=media`); return { email: x.e, nombre: d.nombre || x.nombreG || x.e.split('@')[0], ultima: d.ultima || x.f.modifiedTime, version: d.version || '', leg: d.leg || {}, viajes: Array.isArray(d.viajes) ? d.viajes : [], ia: 'ia' in d ? d.ia : undefined, sha: await shaCorreo(x.e) }; } catch { return null; } }));
     USR.lista = out.filter(Boolean).sort((a, b) => String(b.ultima).localeCompare(String(a.ultima)));
     USR.fecha = Date.now();
   } catch (e) { USR.error = e.message || 'No se pudo cargar'; }
@@ -3591,7 +3594,7 @@ function vAdminCfg() {
     ${it('empresa', '🏢', 'Empresa y formato', 'NIT, logo, centros de costo y encabezado del FO-AD-03')}
     ${it('conceptos', '🗂️', 'Conceptos para todos', central().conceptos ? 'Publicada ' + fechaCorta(central().conceptos.fecha) : 'Cada persona usa su propia lista')}
     ${it('proyectos', '📁', 'Proyectos y clientes', `${(central().proyectos || []).length} en la lista`)}
-    ${it('usuarios', '👥', 'Usuarios', 'Quién entra, última vez, legalizaciones y bloqueo')}
+    ${it('usuarios', '👥', 'Usuarios', Object.keys(clavesCompartidas()).length ? '⚠️ Hay claves de IA compartidas' : 'Quién entra, última vez, legalizaciones y bloqueo')}
     ${it('anticipos', '💰', 'Anticipos y recordatorios', `Saldos por legalizar · aviso a los ${diasRecordatorio()} días`)}
   </div>`;
 }
@@ -3634,14 +3637,27 @@ function vAdmProyectos() {
 }
 const usrBloqueado = u => (central().bloqueados || []).includes(u.sha);
 const barraUsr = () => `<div class="adm-bar"><span class="hint" style="margin:0">${USR.cargando ? '<span class="spin"></span> Actualizando…' : USR.fecha ? 'Actualizado ' + fmtFH(new Date(USR.fecha).toISOString()).slice(-5) : ''}</span><button class="btn" data-act="usr-recargar" ${USR.cargando ? 'disabled' : ''}>↻ Actualizar</button></div>${USR.error ? `<div class="note">⚠ ${esc(USR.error)}</div>` : ''}`;
+// Personas que usan la misma clave de IA (se compara la huella, nunca la clave)
+function clavesCompartidas() {
+  const g = {}; for (const u of USR.lista) if (u.ia && u.ia.h) (g[u.ia.h] = g[u.ia.h] || []).push(u);
+  const m = {}; for (const l of Object.values(g)) if (l.length > 1) for (const u of l) m[u.email] = l.filter(x => x !== u);
+  return m;
+}
+function iaUsrTxt(u, comp) {
+  if (u.ia === undefined) return '';
+  if (!u.ia) return '<span class="s" style="grid-column:1/-1">🔑 Sin clave de IA (llena las facturas a mano)</span>';
+  const otros = comp[u.email];
+  return otros ? `<span class="s ia-comp" style="grid-column:1/-1">⚠️ Usa la <b>misma clave de IA</b> que ${otros.map(x => esc(x.nombre)).join(', ')}</span>` : '<span class="s" style="grid-column:1/-1">🔑 Clave de IA propia</span>';
+}
 function vAdmUsuarios() {
-  const ocup = admEstado && admEstado.estado === 'guardando';
-  let h = `<h2>Usuarios (${USR.lista.length})</h2>${barraUsr()}${vAdmEstado()}`;
+  const ocup = admEstado && admEstado.estado === 'guardando', comp = clavesCompartidas(), nComp = Object.keys(comp).length;
+  let h = `<h2>Usuarios (${USR.lista.length})</h2>${barraUsr()}${vAdmEstado()}${nComp ? `<div class="note ia-comp-aviso">⚠️ <b>${nComp} personas comparten clave de IA.</b> Cada una debería crear la suya (es gratis): así nadie gasta el cupo de otro. Están marcadas abajo.</div>` : ''}`;
   if (!USR.lista.length && !USR.cargando) return h + `<div class="empty">Todavía no hay datos.<br><small>Cada persona aparece aquí cuando abre la versión 59 (o una más nueva) con internet.</small></div>`;
   h += `<div class="list">${USR.lista.map(u => { const b = usrBloqueado(u), L = u.leg || {}, yo = u.email === ADMIN_CORREO; return `<div class="item usr ${b ? 'usr-bloq' : ''}">
     <span class="t">${b ? '🚫 ' : ''}${esc(u.nombre)}</span><span class="a"><small>${esc(haceCuanto(u.ultima))}</small></span>
     <span class="s" style="grid-column:1/-1">${esc(u.email)}</span>
     <span class="s" style="grid-column:1/-1">Última vez: ${fmtFH(u.ultima)}${u.version ? ' · app v' + esc(String(u.version).split(' ')[0]) : ''}</span>
+    ${iaUsrTxt(u, comp)}
     <span class="s" style="grid-column:1/-1">Legalizaciones: <b>${L.enviadas || 0}</b> enviadas · ${L.aprobadas || 0} aprobadas · ${L.devueltas || 0} devueltas · ${L.pendientes || 0} por aprobar</span>
     ${yo ? '<span class="s" style="grid-column:1/-1">👑 Administrador</span>' : `<span style="grid-column:1/-1;margin-top:6px"><button class="btn ${b ? '' : admBloq === u.email ? 'danger' : ''}" data-act="${b ? 'usr-desbloquear' : 'usr-bloquear'}" data-e="${esc(u.email)}" ${ocup ? 'disabled' : ''}>${b ? 'Desbloquear' : admBloq === u.email ? '¿Bloquear? Toque otra vez' : 'Bloquear'}</button></span>`}
   </div>`; }).join('')}</div>
@@ -4215,7 +4231,7 @@ document.addEventListener('input', e => {
   if (el.id === 'emp-logo-file' && el.files[0] && EMPED) { leerLogo(el.files[0]).then(u => { EMPED.logo = u; render(); }, er => toast(er.message || 'No se pudo leer la imagen')); }
   if (el.id === 'emp-nit') { S.empresa = Object.assign(S.empresa || {}, { nit: soloDig(el.value) }); guardar(); }
   if (el.id === 'dr-correos') { driveCfg().correos = el.value; guardar(); }
-  if (el.id === 'ia-key') { IA.key = el.value.trim(); guardarIA(); }
+  if (el.id === 'ia-key') { IA.key = el.value.trim(); IA.propia = !!IA.key; guardarIA(); }
   if (el.id === 'ia-modelo') { IA.modelo = el.value.trim() || IA_MODELOS[0]; guardarIA(); }
   if (el.id === 'cp-buscar') { cpBuscar = el.value; const pos = el.selectionStart; render(); const n = $('#cp-buscar'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch {} } }
   if (el.dataset.lista) { S.listas[el.dataset.lista] = el.value.split('\n').map(s => s.trim()).filter(Boolean); guardar(); }
