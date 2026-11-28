@@ -1005,7 +1005,7 @@ async function enviarFinalCortes() {
     driveSubiendo = false; driveUltimo = { estado: 'ok', link: res.link, ruta: res.ruta, nombre: archivos.map(a => a.nombre).join(' y '), carpetaLink: res.carpetaLink, tipo: 'xlsx', ctx: { ...driveCtx }, archivos };
     toast('Legalización final enviada a revisión');
     publicarFicha(driveUltimo);
-    if (cfg.avisar && correosAviso().length) enviarAviso(); else render();
+    if (avisoAuto() && correosAviso().length) enviarAviso(); else render();
   } catch (e) { window.onDriveError(e.message || 'No se pudo subir la legalización final'); }
 }
 
@@ -3036,9 +3036,12 @@ window.onDriveOk = (link, ruta, nombre, carpetaLink, id) => {
     else if (vj) { marcarRevision(vj, 'enviado'); guardar(); }
     publicarFicha(driveUltimo);
   }
-  if (driveTipo === 'xlsx' && c.avisar && correosAviso().length) enviarAviso(); else render();
+  if (driveTipo === 'xlsx' && avisoAuto() && correosAviso().length) enviarAviso(); else render();
 };
-const correosAviso = () => (driveCfg().correos || '').split(/[\s,;]+/).map(x => x.trim()).filter(x => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x));
+// v87: si el administrador fijó el aviso para todos, manda ese; si no, el de cada persona
+const avisoCentral = () => central().aviso || null;
+const correosAviso = () => avisoCentral() ? avisoCentral().correos.slice() : (driveCfg().correos || '').split(/[\s,;]+/).map(x => x.trim()).filter(x => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x));
+const avisoAuto = () => avisoCentral() ? !!avisoCentral().auto : !!driveCfg().avisar;
 function enviarAviso() {
   const d = driveUltimo, ctx = (d && d.ctx) || {}, v0 = S.viajes.find(x => x.id === ctx.viajeId) || viaje(), k = ctx.corteId ? cortesDe(v0).find(x => x.id === ctx.corteId) : null;
   const fin = ctx.tipo === 'final', T = fin ? filasResumenCortes(v0).total : null;
@@ -3713,7 +3716,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '86 (28/11/2026)';
+const APP_VERSION = '87 (28/11/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -3782,16 +3785,18 @@ function vConfig() {
     ${vDriveEstado()}
     <p class="hint" style="margin:0">Si el archivo ya existe en esa carpeta, se reemplaza por la versión nueva. Para subir a una carpeta compartida, la persona que la compartió debe darle permiso de Editor.</p>
     </div>
-    <h2>Aviso por correo (Gmail)</h2>
-    <div class="card form">
+    ${puede('emp') ? '' : `<h2>Aviso por correo (Gmail)</h2>
+    <div class="card form">${avisoCentral() ? `<div class="note ok" style="margin:0">✉ Al enviar la legalización a revisión, la app ${avisoCentral().auto ? 'avisa automáticamente' : 'ofrece avisar'} a <b>${esc(avisoCentral().correos.join(', ') || 'nadie')}</b>. <small>(lo fija el administrador)</small></div>
+    <p class="hint" style="margin:0">El aviso sale desde su Gmail${p ? ' (' + esc(p.email) + ')' : ''} con el enlace al archivo y a la carpeta.</p></div>` : `
     <label class="field"><span>Avisar a (separe los correos con comas)</span><textarea id="dr-correos" rows="2" placeholder="revisor@sistronic.com.co, contabilidad@sistronic.com.co" inputmode="email" autocapitalize="off">${esc(c.correos)}</textarea></label>
     <label class="row" style="align-items:center;gap:10px;flex-wrap:nowrap"><input id="dr-avisar" type="checkbox" ${c.avisar ? 'checked' : ''} style="width:22px;height:22px;flex:0 0 22px;min-width:0"> <span style="flex:1">Enviar el aviso automáticamente al subir la legalización a Drive</span></label>
     <p class="hint" style="margin:0">El aviso sale desde su Gmail${p ? ' (' + esc(p.email) + ')' : ''} con el enlace al archivo y a la carpeta.</p>
-    </div>`;
+    </div>`}`}`;
   }
-  if (puede('emp') || (haceViaticos() && !empCentral().nit)) h += `<h2>Empresa</h2>
+  if (puede('emp')) h += vAvisoCentralCfg();
+  if (puede('emp') || haceViaticos()) h += `<h2>Empresa</h2>
   <div class="card form">
-    ${empCentral().nit ? `<div class="field"><span>NIT de Sistronic</span><div class="note ok" style="margin:0">${esc(empCentral().nit)}${empCentral().razon ? ' · ' + esc(empCentral().razon) : ''} <small>(lo fija el administrador)</small></div></div>` : `<label class="field"><span>NIT de Sistronic (sin dígito de verificación)</span><input id="emp-nit" inputmode="numeric" value="${esc((S.empresa || {}).nit || '')}" placeholder="Ej. 900123456"></label>`}
+    ${empCentral().nit ? `<div class="field"><span>NIT de Sistronic</span><div class="note ok" style="margin:0">${esc(fmtNit(empCentral().nit))}${empCentral().razon ? ' · ' + esc(empCentral().razon) : ''} <small>(lo fija el administrador)</small></div></div>` : `<label class="field"><span>NIT de Sistronic (sin dígito de verificación)</span><input id="emp-nit" inputmode="numeric" value="${esc((S.empresa || {}).nit || '')}" placeholder="Ej. 900123456"></label>`}
     <p class="hint" style="margin:0">Con este NIT la app le avisa cuando una factura no está a nombre de Sistronic (por ejemplo, "Consumidor final").</p>
   </div>`;
   if (haceViaticos()) h += vIA();
@@ -3946,6 +3951,7 @@ function limpiarCentral(d) {
   if (d.recordatorioDias != null && d.recordatorioDias !== '') o.recordatorioDias = Math.max(0, Math.min(365, Math.round(Number(d.recordatorioDias)) || 0));
   if (Array.isArray(d.bloqueados)) o.bloqueados = d.bloqueados.filter(x => /^[0-9a-f]{64}$/.test(x)).slice(0, 500);
   if (d.perfiles && typeof d.perfiles === 'object') { o.perfiles = {}; for (const [e, r] of Object.entries(d.perfiles).slice(0, 500)) { const c = String(e).trim().toLowerCase(); if (correoValido(c) && c !== ADMIN_CORREO && /^[a-z0-9_]{2,24}$/.test(String(r))) o.perfiles[c] = String(r); } }
+  if (d.aviso && typeof d.aviso === 'object') o.aviso = { correos: [...new Set((Array.isArray(d.aviso.correos) ? d.aviso.correos : []).map(x => String(x).trim().toLowerCase()).filter(correoValido))].slice(0, 30), auto: !!d.aviso.auto };
   if (d.perfilesDef && typeof d.perfilesDef === 'object') { o.perfilesDef = {}; for (const [id, x] of Object.entries(d.perfilesDef).slice(0, 40)) { if (!/^[a-z0-9_]{2,24}$/.test(id) || !x || typeof x !== 'object') continue; const p = {}; for (const k of PERM_KEYS) if (x.p && x.p[k] === true) p[k] = true; o.perfilesDef[id] = { nombre: txt(x.nombre, 40) || 'Perfil', desc: txt(x.desc, 120), p }; } }
   return o;
 }
@@ -3954,7 +3960,9 @@ function ponerCentral(d) {
   const act = d && typeof d.actualizado === 'string' ? d.actualizado : '';
   if (act) { if (act < centralAct()) return false; try { localStorage.setItem('central:act', act); } catch {} }
   CENTRAL = limpiarCentral(d); try { localStorage.setItem('central:cfg', JSON.stringify(CENTRAL)); } catch {} return aplicarCentral(); }
-const empCentral = () => central().empresa || {};
+const NIT_SISTRONIC = '890321256'; // v87: NIT fijo de Sistronic (890.321.256) para todas las cuentas
+const fmtNit = n => String(n || '').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+const empCentral = () => { const e = { ...(central().empresa || {}) }; if (!e.nit) e.nit = NIT_SISTRONIC; return e; };
 // Datos de la empresa: los del administrador mandan; si no hay, los que la persona puso en su app
 const empresaCfg = () => { const e = Object.assign({}, (S && S.empresa) || {}), c = empCentral(); if (c.nit) e.nit = c.nit; if (c.razon) e.razon = c.razon; return e; };
 const logoEmp = () => empCentral().logo || LOGO;
@@ -4535,6 +4543,18 @@ function abrirAdmin(vista) {
   render(); window.scrollTo(0, 0);
 }
 const haceCuanto = iso => { const ms = Date.now() - new Date(iso).getTime(); if (!(ms >= 0)) return ''; const m = Math.round(ms / 60000); return m < 2 ? 'hace un momento' : m < 60 ? `hace ${m} min` : m < 1440 ? `hace ${Math.round(m / 60)} h` : `hace ${Math.round(m / 1440)} día${Math.round(m / 1440) === 1 ? '' : 's'}`; };
+function vAvisoCentralCfg() {
+  const a = avisoCentral() || { correos: (driveCfg().correos || '').split(/[\s,;]+/).filter(correoValido), auto: true }, ocup = admEstado && admEstado.estado === 'guardando';
+  return `<h2>Aviso por correo para todos</h2>
+  <div class="card form" id="aviso-central">
+    <p class="hint" style="margin:0">Cuando cualquier persona envía su legalización a revisión (sube el Excel a Drive), su app manda un correo con el enlace al archivo a estos correos. Lo que ponga aquí se aplica a todas las cuentas.</p>
+    <label class="field"><span>Avisar a (separe los correos con comas)</span><textarea id="av-correos" rows="2" inputmode="email" autocapitalize="off" placeholder="revisor@sistronic.com.co, contabilidad@sistronic.com.co">${esc(a.correos.join(', '))}</textarea></label>
+    <label class="row" style="align-items:center;gap:10px;flex-wrap:nowrap"><input id="av-auto" type="checkbox" ${a.auto ? 'checked' : ''} style="width:22px;height:22px;flex:0 0 22px;min-width:0"> <span style="flex:1">Enviar el aviso automáticamente al subir la legalización a Drive</span></label>
+    <p class="hint" style="margin:0">El correo sale desde el Gmail de quien envía la legalización. ${avisoCentral() ? '✔ Ya está fijo para todos.' : 'Todavía cada persona usa su propia lista.'}</p>
+    <button class="btn primary block" data-act="aviso-guardar" ${ocup ? 'disabled' : ''}>Guardar para todos</button>
+    ${vAdmEstado()}
+  </div>`;
+}
 function vAdminCfg() {
   if (!puede('emp') && !puede('ant')) return '';
   const it = (v, ic, t, s) => `<button class="item adm-menu" data-act="admin-ir" data-v="${v}"><span class="t">${ic} ${t}</span><span class="a">›</span><span class="s">${s}</span></button>`;
@@ -5698,6 +5718,7 @@ document.addEventListener('click', async e => {
     case 'emp-logo-quitar': EMPED.logo = ''; render(); break;
     case 'emp-cc-agregar': { const i = $('#emp-cc-nuevo'), c = (i?.value || '').trim(); if (!c) { toast('Escriba el centro de costo'); break; } if (EMPED.centros.some(x => x.toLowerCase() === c.toLowerCase())) { toast('Ya está en la lista'); break; } EMPED.centros.push(c); render(); break; }
     case 'emp-cc-quitar': EMPED.centros.splice(+t.dataset.i, 1); render(); break;
+    case 'aviso-guardar': { const l = ($('#av-correos')?.value || '').split(/[\s,;]+/).map(x => x.trim().toLowerCase()).filter(Boolean), malos = l.filter(x => !correoValido(x)); if (malos.length) { toast('Revise: ' + malos.join(', ')); break; } admGuardar({ aviso: { correos: l, auto: !!$('#av-auto')?.checked } }, 'Guardado. Todas las apps lo toman al abrirse con internet.'); break; }
     case 'emp-guardar': { const e = EMPED; if (e.nit && soloDig(e.nit).length < 6) { toast('Revise el NIT'); break; } admGuardar({ empresa: e }, 'Guardado. Las apps de todos lo toman al abrirse con internet.'); break; }
     case 'pry-agregar': { const c = ($('#pry-cli')?.value || '').trim(), pr = ($('#pry-pro')?.value || '').trim(); if (!c && !pr) { toast('Escriba el cliente o el proyecto'); break; } if (PRYED.some(x => x.cliente.toLowerCase() === c.toLowerCase() && x.proyecto.toLowerCase() === pr.toLowerCase())) { toast('Ya está en la lista'); break; } PRYED.push({ cliente: c, proyecto: pr }); PRYED.sort((a, b) => (a.cliente + a.proyecto).localeCompare(b.cliente + b.proyecto, 'es')); render(); break; }
     case 'pry-quitar': PRYED.splice(+t.dataset.i, 1); render(); break;
