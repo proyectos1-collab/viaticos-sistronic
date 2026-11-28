@@ -655,3 +655,24 @@ input:disabled, select:disabled { opacity: .7; }
 .saldosB .sal-fila b{font-size:16px;white-space:nowrap}
 .saldosB .sal-fila.warn b{color:var(--amber,#b45309)}
 .saldosB .sal-fila.neg b{color:var(--red,#b42318)}
+/* v85: perfiles personalizables */
+.usr-tabs{margin:0 0 12px}
+.perf-item{display:block;padding:0}
+.perf-h{all:unset;box-sizing:border-box;display:grid;grid-template-columns:1fr auto;gap:2px 8px;width:100%;padding:12px 14px;cursor:pointer}
+.perf-item>span{display:block;padding:0 14px 12px}
+.perf-h .t{font-weight:700}
+.perf-res{color:var(--brand,#1d4ed8)!important}
+.perf-chip{font-size:10px;padding:1px 6px;vertical-align:middle;background:#e0ecff;color:#1d4ed8}
+.perf-ed .perf-g{border-top:1px solid var(--line,#e5e7eb);padding-top:8px}
+.perf-gt{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted,#6b7280);margin:2px 0 4px}
+.perf-p{display:flex;align-items:center;gap:10px;padding:8px 2px;cursor:pointer}
+.perf-p .e{flex:0 0 24px;text-align:center}
+.perf-p .l{flex:1;min-width:0}
+.perf-p .l small{display:block;color:var(--muted,#6b7280);font-size:11px}
+.perf-p input{flex:0 0 22px;width:22px;height:22px;min-width:0;margin:0}
+.perf-p.off{opacity:.55}
+/* v85: notificaciones */
+.noti-it{display:block;width:100%;text-align:left;font:inherit;cursor:pointer;border:0;border-left:4px solid var(--brand,#1d4ed8)}
+.noti-it small{display:block;margin-top:2px}
+.noti-it .noti-f{color:var(--muted,#6b7280);font-size:11px}
+.noti-it.leido{border-left-color:var(--line,#e5e7eb);opacity:.8}

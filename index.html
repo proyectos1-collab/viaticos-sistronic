@@ -666,6 +666,27 @@ input:disabled, select:disabled { opacity: .7; }
 .saldosB .sal-fila b{font-size:16px;white-space:nowrap}
 .saldosB .sal-fila.warn b{color:var(--amber,#b45309)}
 .saldosB .sal-fila.neg b{color:var(--red,#b42318)}
+/* v85: perfiles personalizables */
+.usr-tabs{margin:0 0 12px}
+.perf-item{display:block;padding:0}
+.perf-h{all:unset;box-sizing:border-box;display:grid;grid-template-columns:1fr auto;gap:2px 8px;width:100%;padding:12px 14px;cursor:pointer}
+.perf-item>span{display:block;padding:0 14px 12px}
+.perf-h .t{font-weight:700}
+.perf-res{color:var(--brand,#1d4ed8)!important}
+.perf-chip{font-size:10px;padding:1px 6px;vertical-align:middle;background:#e0ecff;color:#1d4ed8}
+.perf-ed .perf-g{border-top:1px solid var(--line,#e5e7eb);padding-top:8px}
+.perf-gt{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted,#6b7280);margin:2px 0 4px}
+.perf-p{display:flex;align-items:center;gap:10px;padding:8px 2px;cursor:pointer}
+.perf-p .e{flex:0 0 24px;text-align:center}
+.perf-p .l{flex:1;min-width:0}
+.perf-p .l small{display:block;color:var(--muted,#6b7280);font-size:11px}
+.perf-p input{flex:0 0 22px;width:22px;height:22px;min-width:0;margin:0}
+.perf-p.off{opacity:.55}
+/* v85: notificaciones */
+.noti-it{display:block;width:100%;text-align:left;font:inherit;cursor:pointer;border:0;border-left:4px solid var(--brand,#1d4ed8)}
+.noti-it small{display:block;margin-top:2px}
+.noti-it .noti-f{color:var(--muted,#6b7280);font-size:11px}
+.noti-it.leido{border-left-color:var(--line,#e5e7eb);opacity:.8}
 
 :root{padding-top:env(safe-area-inset-top,0px)}
 [hidden]{display:none!important}
@@ -1067,12 +1088,15 @@ function render0() {
   const enAjustes = ['config', 'conceptos', 'admin'].includes(tab);
   if (!modoAdmin && !haceViaticos() && tienePanel() && !enAjustes) modoAdmin = true; // Administración y Contabilidad no llevan viáticos propios
   if (!haceViaticos() && !enAjustes && !tienePanel()) tab = 'config';
+  if ((tab === 'tiquetes' && !puede('tq')) || (tab === 'solicitudes' && !puede('sol'))) tab = 'inicio';
+  if (tab === 'conceptos' && !puede('emp')) tab = 'config';
+  if (tab === 'admin' && !administra()) tab = 'config';
   const enPanel = modoAdmin && !enAjustes;
   document.body.classList.toggle('modo-admin', enPanel || !haceViaticos());
   $('#tabs').hidden = enPanel || !haceViaticos();
   if (!haceViaticos() && enAjustes) {
     $('#trip-name').textContent = tab === 'admin' ? '🛡️ Administración' : '⚙️ Configuración';
-    $('#trip-sub').textContent = 'Perfil: ' + PERFILES[miRol()];
+    $('#trip-sub').textContent = 'Perfil: ' + nombrePerfil(miRol());
     $('#fab').hidden = true;
     $('#main').innerHTML = vVolverOS() + ({ config: vConfig, conceptos: vConceptos, admin: vAdmin })[tab](viaje());
     pintarAvatar(); pintarAvisosBtn(); return;
@@ -1147,18 +1171,98 @@ function syncDotHTML() {
   if (e === 'auth' || e === 'espera' || (v && vivoActivo() && vivoPendiente(v))) return '<span class="sdot pend"><i></i>Cambios por subir</span>';
   return '<span class="sdot ok"><i></i>Todo guardado</span>';
 }
+
+/* ----- v85: notificaciones -----
+   A quien aprueba le llega un aviso cuando alguien envía una solicitud o una legalización; al trabajador, cuando se las aprueban o devuelven.
+   Se detectan con lo que la app ya escucha de la base central. Quedan en la campana y, si la persona lo permite, salen como notificación del celular
+   (con la app abierta o en segundo plano; si estaba cerrada, aparecen al abrirla). */
+const NOTI = { email: '', mapa: null, lista: [] };
+const notiK = k => k + ':' + correoActual();
+function notiCargar() {
+  if (NOTI.email === correoActual()) return; NOTI.email = correoActual();
+  try { NOTI.mapa = JSON.parse(localStorage.getItem(notiK('noti:visto')) || 'null'); } catch { NOTI.mapa = null; }
+  try { NOTI.lista = JSON.parse(localStorage.getItem(notiK('noti:lista')) || '[]') || []; } catch { NOTI.lista = []; }
+}
+function notiGuardar() { try { localStorage.setItem(notiK('noti:visto'), JSON.stringify(NOTI.mapa || {})); localStorage.setItem(notiK('noti:lista'), JSON.stringify(NOTI.lista.slice(0, 40))); } catch {} }
+const notiSoporta = () => 'Notification' in window && 'serviceWorker' in navigator;
+const notiPermiso = () => notiSoporta() ? Notification.permission : 'no';
+const notiNoLeidas = () => { notiCargar(); return NOTI.lista.filter(x => !x.leido); };
+// items: [{ id, key, t (fecha ISO), titulo, cuerpo, ir }]. La primera vez solo se marcan como vistos (no se avisa de lo viejo).
+function notiRevisar(fuente, items) {
+  if (!correoActual()) return; notiCargar();
+  const primera = !NOTI.mapa || !NOTI.mapa[fuente]; NOTI.mapa = NOTI.mapa || {};
+  const m = NOTI.mapa[fuente] = NOTI.mapa[fuente] || {}, nuevos = [], hace7 = Date.now() - 7 * 864e5;
+  for (const it of items) { if (m[it.id] === it.key) continue; m[it.id] = it.key; if (!primera && Date.parse(it.t) > hace7) nuevos.push(it); }
+  for (const it of nuevos) { NOTI.lista = NOTI.lista.filter(x => x.id !== it.id); NOTI.lista.unshift({ ...it, leido: false, f: new Date().toISOString() }); }
+  notiGuardar();
+  if (!nuevos.length) return;
+  nuevos.slice(0, 3).forEach(notiSistema); if (nuevos.length > 3) notiSistema({ id: 'varias', titulo: `${nuevos.length} avisos nuevos`, cuerpo: 'Ábralos en la campana de la app', ir: {} });
+  try { pintarAvisosBtn(); } catch {}
+}
+async function notiSistema(it) {
+  if (notiPermiso() !== 'granted') { if (document.visibilityState === 'visible') toast(it.titulo); return; }
+  const op = { body: it.cuerpo || '', tag: 'viaticos-' + it.id, icon: './icons/icon-192.png', badge: './icons/icon-192.png', data: { noti: it.id }, renotify: true };
+  try { const r = await navigator.serviceWorker.getRegistration(); if (r) { await r.showNotification(it.titulo, op); return; } } catch (e) { console.warn('notificación', e); }
+  try { new Notification(it.titulo, op); } catch {}
+}
+async function notiActivar() {
+  if (!notiSoporta()) { toast('Este navegador no permite notificaciones'); return; }
+  let p = Notification.permission;
+  try { if (p === 'default') p = await Notification.requestPermission(); } catch {}
+  if (p === 'granted') { toast('Notificaciones activadas en este equipo'); notiSistema({ id: 'prueba', titulo: '🔔 Notificaciones activadas', cuerpo: 'Así le llegarán los avisos de solicitudes y legalizaciones.', ir: {} }); }
+  else if (p === 'denied') toast('Las notificaciones están bloqueadas. Actívelas en los ajustes del navegador para este sitio.', 4500);
+  render(); try { const sh = $('.avisos-sheet'); if (sh) abrirAvisos(); } catch {}
+}
+function notiAbrir(id) {
+  notiCargar(); const it = NOTI.lista.find(x => x.id === id); if (!it) return;
+  it.leido = true; notiGuardar(); cerrarSheet(); cerrarMenu();
+  const ir = it.ir || {};
+  if (ir.panel) {
+    ponerModoAdmin(true); tab = 'inicio'; ADM.vista = 'leg'; ADM.tipo = ir.panel;
+    if (ir.panel === 'sol') { SOL.filtro = 'pendiente'; SOL.admAbierta = ir.id; } else { ADM.filtro = 'pendiente'; const f = ADM.fichas.find(x => x.fs === ir.id); ADM.abierta = f ? f.id : ''; }
+  } else if (ir.sol) { if (modoAdmin) ponerModoAdmin(false); tab = 'solicitudes'; SOL.form = null; SOL.abierta = ir.sol; }
+  else if (ir.viaje) { if (modoAdmin) ponerModoAdmin(false); if (S.viajes.some(v => v.id === ir.viaje)) S.activo = ir.viaje; tab = 'legal'; }
+  render(); window.scrollTo(0, 0);
+}
+function notiLeerTodas() { notiCargar(); NOTI.lista.forEach(x => { x.leido = true; }); notiGuardar(); pintarAvisosBtn(); }
+const notiNombre = x => String(x.nombre || String(x.email || '').split('@')[0]);
+const notiLegTitulo = x => { try { return tituloFicha(JSON.parse(x.d)); } catch { return ''; } };
+const notiSolTitulo = x => { try { const d = JSON.parse(x.d); return [d.cliente, d.cot ? 'COT ' + d.cot : '', d.ciudad].filter(Boolean).join(' · '); } catch { return ''; } };
+function notiLegs(o) {
+  if (!puede('apL')) return; const yo = correoActual();
+  notiRevisar('legs', Object.values(o).filter(x => x.estado === 'pendiente' && x.email !== yo).map(x => ({ id: 'L' + x._id, key: 'p' + (x.enviadoMs || x.enviado), t: x.enviado, titulo: `✅ ${notiNombre(x)} envió una legalización`, cuerpo: [notiLegTitulo(x), 'Toque para revisarla y aprobarla'].filter(Boolean).join(' · '), ir: { panel: 'leg', id: x._id } })));
+}
+function notiSols(o) {
+  if (!puede('apS')) return; const yo = correoActual();
+  notiRevisar('sols', Object.values(o).filter(x => x.estado === 'pendiente' && x.email !== yo).map(x => ({ id: 'S' + x._id, key: 'p' + (x.enviadoMs || x.enviado), t: x.enviado, titulo: `📝 ${notiNombre(x)} envió una solicitud de viáticos${x.consecutivo ? ' ' + x.consecutivo : ''}`, cuerpo: [notiSolTitulo(x), x.total ? fmtCOP(x.total) : ''].filter(Boolean).join(' · '), ir: { panel: 'sol', id: x._id } })));
+}
+function notiMisLegs(l) {
+  notiRevisar('misLegs', l.filter(x => /^(aprobado|devuelto)$/.test(x.estado) && x.decididoEn).map(x => ({ id: 'ML' + x._id, key: x.estado + x.decididoEn, t: x.decididoEn, titulo: x.estado === 'aprobado' ? '✔ Le aprobaron la legalización' : '↩ Le devolvieron la legalización', cuerpo: [notiLegTitulo(x), x.estado === 'devuelto' && x.nota ? 'Motivo: ' + x.nota : ''].filter(Boolean).join(' · '), ir: { viaje: x.viajeId } })));
+}
+function notiMisSols(o) {
+  notiRevisar('misSols', Object.values(o).filter(x => /^(aprobado|devuelto)$/.test(x.estado) && x.decididoEn).map(x => ({ id: 'MS' + x._id, key: x.estado + x.decididoEn, t: x.decididoEn, titulo: x.estado === 'aprobado' ? `✔ Le aprobaron la solicitud de viáticos${x.consecutivo ? ' ' + x.consecutivo : ''}` : `↩ Le devolvieron la solicitud${x.consecutivo ? ' ' + x.consecutivo : ''}`, cuerpo: [x.estado === 'aprobado' && x.totalAprobado ? 'Anticipo aprobado ' + fmtCOP(x.totalAprobado) : notiSolTitulo(x), x.estado === 'devuelto' && x.nota ? 'Motivo: ' + x.nota : ''].filter(Boolean).join(' · '), ir: { sol: x._id } })));
+}
+function vNotiActivar(enConfig) {
+  const p = notiPermiso(); if (p === 'no') return enConfig ? '<p class="hint" style="margin:0">Este navegador no permite notificaciones.</p>' : '';
+  if (p === 'granted') return enConfig ? '<div class="note ok" style="margin:0">🔔 Activadas en este equipo. Le llegan con la app abierta o en segundo plano; si la cerró, las ve al abrirla.</div>' : '';
+  if (p === 'denied') return enConfig ? '<div class="note" style="margin:0">🔕 Bloqueadas en este navegador. Para recibirlas, permita las notificaciones de este sitio en los ajustes del navegador.</div>' : '';
+  let no = false; try { no = !enConfig && localStorage.getItem(notiK('noti:ahorano')) === '1'; } catch {} if (no) return '';
+  return `<div class="note noti-act">🔔 <b>Active las notificaciones</b> para que le llegue un aviso al celular cuando ${esAdmin() ? 'alguien envíe una solicitud o legalización' : 'le aprueben o devuelvan una solicitud o legalización'}.<div class="row" style="margin-top:8px"><button class="btn primary" data-act="noti-activar">Activar</button>${enConfig ? '' : '<button class="btn" data-act="noti-ahorano">Ahora no</button>'}</div></div>`;
+}
 // Avisos que antes se apilaban en la pantalla de gastos; ahora van en la campana
 function listaAvisos() {
-  const out = [], v = S && viaje(); if (!v) return out;
-  if (modoAdmin) return out;
+  const out = [], v = S && viaje();
+  for (const n of notiNoLeidas().slice(0, 10)) out.push({ h: `<button class="note noti-it" data-act="noti-ir" data-id="${esc(n.id)}"><b>${esc(n.titulo)}</b>${n.cuerpo ? `<small>${esc(n.cuerpo)}</small>` : ''}<small class="noti-f">${esc(haceCuanto(n.f))}</small></button>` });
+  const na = vNotiActivar(false); if (na) out.push({ h: na });
+  if (!v || modoAdmin) return out;
   const nDup = gruposDuplicados().filter(gr => gr.some(x => x.v.id === v.id)).length;
   if (nDup) out.push({ c: 'red', h: `<div class="note dup">⛔ <b>${nDup === 1 ? 'Hay una factura registrada más de una vez' : `Hay ${nDup} facturas registradas más de una vez`}</b> en este viaje.<div class="row" style="margin-top:8px"><button class="btn dup-btn" data-act="dup-abrir">Revisar y eliminar repetidas</button></div></div>` });
   if (!viajeBloqueado(v)) { const f = vFaltanDatos(v); if (f) out.push({ h: f }); }
   const r = vRecordatorio(); if (r) out.push({ h: r });
   try { const a = tqAviso(); if (a) out.push(a); } catch (e) { console.error(e); }
   try { out.push(...solAvisos()); } catch (e) { console.error(e); }
-  if (esAdmin()) { const ns = solPend(); if (ns) out.push({ h: `<div class="note">📝 Tiene <b>${ns} solicitud${ns === 1 ? '' : 'es'} de viáticos por aprobar</b>.<div class="row" style="margin-top:8px"><button class="btn" data-act="sol-adm-ir">Ver solicitudes</button></div></div>` }); }
-  if (esAdmin()) { const n = admPend(); if (n) out.push({ h: `<div class="note">✅ Tiene <b>${n} legalizaci${n === 1 ? 'ón' : 'ones'} por aprobar</b>.<div class="row" style="margin-top:8px"><button class="btn" data-act="adm-modo" data-m="aprob">Ir a Aprobaciones</button></div></div>` }); }
+  if (puede('apS')) { const ns = solPend(); if (ns) out.push({ h: `<div class="note">📝 Tiene <b>${ns} solicitud${ns === 1 ? '' : 'es'} de viáticos por aprobar</b>.<div class="row" style="margin-top:8px"><button class="btn" data-act="sol-adm-ir">Ver solicitudes</button></div></div>` }); }
+  if (puede('apL')) { const n = admPend(); if (n) out.push({ h: `<div class="note">✅ Tiene <b>${n} legalizaci${n === 1 ? 'ón' : 'ones'} por aprobar</b>.<div class="row" style="margin-top:8px"><button class="btn" data-act="adm-modo" data-m="aprob">Ir a Aprobaciones</button></div></div>` }); }
   const sc = syncChipHTML(); if (sc && /s-(auth|espera|error|offline)/.test(sc)) out.push({ h: `<div class="note">${sc}</div>` });
   if (vivoActivo()) { const vc = vivoChipHTML(v); if (/vivo (pend|err)/.test(vc)) out.push({ h: vc }); }
   return out;
@@ -1177,7 +1281,8 @@ function abrirAvisos() {
   const l = listaAvisos(), v = viaje();
   $('#sheet').innerHTML = `<div class="sheet-back" data-close="1"><div class="sheet anim avisos-sheet">
     <div class="sheet-head"><h3>Avisos${l.length ? ` (${l.length})` : ''}</h3><button class="x" data-close="1" aria-label="Cerrar">×</button></div>
-    ${l.length ? `<div class="avisos-l">${l.map(a => a.h).join('')}</div>` : '<div class="empty" style="margin-bottom:12px">🎉 No tiene avisos pendientes.</div>'}
+    ${l.length ? `<div class="avisos-l">${l.map(a => a.h).join('')}</div>${notiNoLeidas().length ? '<div class="row" style="margin:-4px 0 10px"><button class="btn" data-act="noti-leidas">Marcar notificaciones como leídas</button></div>' : ''}` : '<div class="empty" style="margin-bottom:12px">🎉 No tiene avisos pendientes.</div>'}
+    ${(() => { const r = NOTI.lista.filter(x => x.leido).slice(0, 5); return r.length ? `<h2>Notificaciones anteriores</h2><div class="avisos-l">${r.map(n => `<button class="note noti-it leido" data-act="noti-ir" data-id="${esc(n.id)}"><b>${esc(n.titulo)}</b>${n.cuerpo ? `<small>${esc(n.cuerpo)}</small>` : ''}<small class="noti-f">${esc(haceCuanto(n.f))}</small></button>`).join('')}</div>` : ''; })()}
     <h2>Estado</h2><div class="avisos-l"><div>${syncDotHTML() || '<span class="hint">Sus gastos se guardan en este equipo.</span>'}</div>${vivoActivo() && /vivo ok/.test(vivoChipHTML(v)) ? vivoChipHTML(v) : ''}</div>
   </div></div>`;
 }
@@ -1185,17 +1290,20 @@ function abrirAvisos() {
 const menuAbierto = () => !!document.querySelector('#drawer.on');
 function pintarMenu() {
   const d = $('#drawer'); if (!d) return;
-  const p = perfil(), nSol = solMiasLista().filter(x => x.estado === 'devuelto').length, nS = esAdmin() ? solPend() : 0, nL = esAdmin() ? admPend() : 0, nNC = esConta() ? ncPend() : 0;
-  const enP = modoAdmin && !['config', 'conceptos', 'admin'].includes(tab), nAct = esAdminPrincipal() ? USR.lista.filter(u => usrActivo(u, 10)).length : 0;
+  const p = perfil(), nSol = solMiasLista().filter(x => x.estado === 'devuelto').length, nS = puede('apS') ? solPend() : 0, nL = puede('apL') ? admPend() : 0, nNC = esConta() ? ncPend() : 0;
+  const enP = modoAdmin && !['config', 'conceptos', 'admin'].includes(tab), nAct = puede('usr') ? USR.lista.filter(u => usrActivo(u, 10)).length : 0;
   const it = (attr, ic, l, extra = '', on = false) => `<button class="di ${on ? 'on' : ''}" ${attr}><span class="e">${ic}</span><span class="l">${l}</span>${extra}</button>`;
+  const grupoC = esConta() || (puede('verS') && !puede('apS')) || (puede('verL') && !puede('apL')) || (!esAdmin() && (puede('curso') || puede('rep')));
+  const itCurso = puede('curso') ? it('data-act="panel-ir" data-v="curso"', '🟢', cursoTodo() ? 'Gastos de proyectos en tiempo real' : 'Proyectos en curso', '', enP && ADM.vista === 'curso') : '';
+  const itRep = puede('rep') ? it('data-act="panel-ir" data-v="rep"', '📈', 'Reportes', '', enP && ADM.vista === 'rep') : '';
   const tb = tabBarra(tab);
   let sd = syncDotHTML();
   d.innerHTML = `<div class="drw" role="dialog" aria-label="Menú">
     <div class="drw-h"><img src="${esc(logoEmp())}" alt="Sistronic" class="drw-logo">
-      ${p ? `<div class="drw-u">${avatarHTML(p)}<div><b>${esc(p.nombre)}</b><small>${esc(p.email)}</small><small class="drw-perfil">${esc(esAdminPrincipal() ? 'Administrador principal' : PERFILES[miRol()])}</small></div></div>` : '<div class="drw-u"><div><b>Viáticos Sistronic</b></div></div>'}</div>
+      ${p ? `<div class="drw-u">${avatarHTML(p)}<div><b>${esc(p.nombre)}</b><small>${esc(p.email)}</small><small class="drw-perfil">${esc(esAdminPrincipal() ? 'Administrador principal' : nombrePerfil(miRol()))}</small></div></div>` : '<div class="drw-u"><div><b>Viáticos Sistronic</b></div></div>'}</div>
     <div class="drw-b">
     ${origenOS() ? `<div class="dg">${it('data-act="volver-os"', '←', `Volver a OS ${esc(origenOS())}`)}</div>` : ''}
-    ${esAdminPrincipal() ? `<div class="dg"><div class="gt">Administrador</div>
+    ${puede('usr') ? `<div class="dg"><div class="gt">Administrador</div>
       ${it('data-act="admin-usr"', '👥', 'Usuarios y perfiles', nAct ? `<span class="tg"><span class="sdot ok"><i></i>${nAct} en línea</span></span>` : '', tab === 'admin' && admVista === 'usuarios')}
     </div>` : ''}
     ${haceViaticos() ? `<div class="dg"><div class="gt">Mis viáticos</div>
@@ -1205,30 +1313,29 @@ function pintarMenu() {
       ${it('data-tab="legal"', '📋', 'Legalización del viaje', '', !modoAdmin && tab === 'legal')}
       ${it('data-tab="resumen"', '📊', 'Resumen y gráficas', '', !modoAdmin && tab === 'resumen')}
       ${it('data-tab="facturas"', '🧾', 'Facturas y proveedores', '', !modoAdmin && tab === 'facturas')}
-      ${it('data-act="tq-ir"', '✈️', 'Tiquetes aéreos', tqPendientes().length ? `<b class="n">${tqPendientes().length}</b>` : '', !modoAdmin && tab === 'tiquetes')}
+      ${puede('tq') ? it('data-act="tq-ir"', '✈️', 'Tiquetes aéreos', tqPendientes().length ? `<b class="n">${tqPendientes().length}</b>` : '', !modoAdmin && tab === 'tiquetes') : ''}
       ${it('data-act="xlsx"', '📤', 'Exportar a Excel')}
       ${it('data-act="print-go"', '🖨️', 'Imprimir / guardar PDF')}
-    </div>
-    <div class="dg"><div class="gt">Solicitudes de viáticos</div>
+    </div>` : ''}
+    ${puede('sol') ? `<div class="dg"><div class="gt">Solicitudes de viáticos</div>
       ${it('data-act="sol-ir"', '📝', 'Mis solicitudes', nSol ? `<b class="n">${nSol}</b>` : '', !modoAdmin && tab === 'solicitudes')}
       ${it('data-act="sol-nueva-menu"', '➕', 'Nueva solicitud')}
     </div>` : ''}
     ${esAdmin() ? `<div class="dg"><div class="gt">Aprobaciones</div>
-      ${it('data-act="panel-ir" data-v="leg" data-t="sol" data-f="pendiente"', '📝', 'Aprobar solicitudes', nS ? `<b class="n">${nS}</b>` : '', enP && ADM.vista === 'leg' && ADM.tipo === 'sol')}
-      ${it('data-act="panel-ir" data-v="leg" data-t="leg" data-f="pendiente"', '✅', 'Aprobar legalizaciones', nL ? `<b class="n">${nL}</b>` : '', enP && (ADM.vista || 'leg') === 'leg' && (ADM.tipo || 'leg') === 'leg')}
-      ${esConta() ? '' : it('data-act="panel-ir" data-v="curso"', '🟢', 'Proyectos en curso', '', enP && ADM.vista === 'curso')}
-      ${esConta() ? '' : it('data-act="panel-ir" data-v="rep"', '📈', 'Reportes', '', enP && ADM.vista === 'rep')}
+      ${puede('apS') ? it('data-act="panel-ir" data-v="leg" data-t="sol" data-f="pendiente"', '📝', 'Aprobar solicitudes', nS ? `<b class="n">${nS}</b>` : '', enP && ADM.vista === 'leg' && ADM.tipo === 'sol') : ''}
+      ${puede('apL') ? it('data-act="panel-ir" data-v="leg" data-t="leg" data-f="pendiente"', '✅', 'Aprobar legalizaciones', nL ? `<b class="n">${nL}</b>` : '', enP && (ADM.vista || 'leg') === 'leg' && (ADM.tipo || 'leg') === 'leg') : ''}
+      ${grupoC ? '' : itCurso + itRep}
     </div>` : ''}
-    ${esConta() ? `<div class="dg"><div class="gt">Contabilidad</div>
-      ${it('data-act="panel-ir" data-v="curso"', '🟢', 'Gastos de proyectos en tiempo real', '', enP && ADM.vista === 'curso')}
-      ${esAdmin() ? '' : it('data-act="panel-ir" data-v="leg" data-t="sol" data-f="aprobado"', '📝', 'Solicitudes de viáticos', '', enP && ADM.vista === 'leg' && ADM.tipo === 'sol')}
-      ${it('data-act="panel-ir" data-v="leg" data-t="leg" data-f="aprobado"', '🧾', 'Legalizaciones y nota contable', nNC ? `<b class="n">${nNC}</b>` : '', !esAdmin() && enP && (ADM.vista || 'leg') === 'leg' && (ADM.tipo || 'leg') === 'leg')}
-      ${it('data-act="panel-ir" data-v="rep"', '📈', 'Reportes', '', enP && ADM.vista === 'rep')}
+    ${grupoC ? `<div class="dg"><div class="gt">${esConta() ? 'Contabilidad' : 'Consultar'}</div>
+      ${itCurso}
+      ${puede('verS') && !puede('apS') ? it('data-act="panel-ir" data-v="leg" data-t="sol" data-f="aprobado"', '📝', 'Solicitudes de viáticos', '', enP && ADM.vista === 'leg' && ADM.tipo === 'sol') : ''}
+      ${esConta() || (puede('verL') && !puede('apL')) ? it('data-act="panel-ir" data-v="leg" data-t="leg" data-f="aprobado"', '🧾', esConta() ? 'Legalizaciones y nota contable' : 'Legalizaciones', nNC ? `<b class="n">${nNC}</b>` : '', !puede('apL') && enP && (ADM.vista || 'leg') === 'leg' && (ADM.tipo || 'leg') === 'leg') : ''}
+      ${itRep}
     </div>` : ''}
     <div class="dg"><div class="gt">Ajustes</div>
       ${it('data-act="config"', '⚙️', 'Configuración', '', tab === 'config')}
-      ${esAdminPrincipal() ? it('data-act="cp-abrir"', '🏷️', 'Conceptos', '', tab === 'conceptos') : ''}
-      ${esAdminPrincipal() ? it('data-act="drw-admin"', '🛡️', 'Empresa, proyectos y anticipos', '', tab === 'admin' && admVista !== 'usuarios') : ''}
+      ${puede('emp') ? it('data-act="cp-abrir"', '🏷️', 'Conceptos', '', tab === 'conceptos') : ''}
+      ${puede('emp') || puede('ant') ? it('data-act="drw-admin"', '🛡️', puede('emp') && puede('ant') ? 'Empresa, proyectos y anticipos' : puede('emp') ? 'Empresa y proyectos' : 'Anticipos y recordatorios', '', tab === 'admin' && admVista !== 'usuarios') : ''}
       ${sd ? it('data-act="avisos"', '☁️', 'Sincronización', `<span class="tg">${sd}</span>`) : ''}
     </div>
     ${p ? `<div class="dg">${it('data-act="logout"', '↩️', 'Cerrar sesión')}</div>` : ''}
@@ -1648,7 +1755,7 @@ function vConceptosFijos() {
 }
 const cpPublicados = () => { const c = central().conceptos; return !!c && JSON.stringify([c.listas, c.cfg || {}, c.off || {}]) === JSON.stringify([S.listas, S.conceptosCfg || {}, S.conceptosOff || {}]); };
 function vCpPublicar() {
-  if (!esAdminPrincipal()) return '';
+  if (!puede('emp')) return '';
   const ok = cpPublicados(), ocup = admEstado && admEstado.estado === 'guardando';
   return `<div class="card form cp-pub ${ok ? 'ok' : ''}"><div>${ok ? '✔ Esta es la lista que usan todos' : central().conceptos ? '✏️ Tiene cambios que los demás todavía no ven' : '📢 Por ahora cada persona usa su propia lista'}</div>
     <button class="btn ${ok ? '' : 'primary'}" data-act="cp-publicar" ${ok || ocup ? 'disabled' : ''}>Publicar para todos</button>${central().conceptos ? '<button class="btn" data-act="cp-despublicar" ' + (ocup ? 'disabled' : '') + '>Dejar que cada uno use la suya</button>' : ''}${vAdmEstado()}</div>`;
@@ -3840,24 +3947,53 @@ const esAdminPrincipal = () => correoActual() === ADMIN_CORREO;
    ing = Ingeniería (legaliza y pide viáticos) · lider = Líder de ingeniería (lo de ingeniería + aprueba)
    adm = Administración (solo aprueba) · cont = Contabilidad (ve gastos en tiempo real y pone la nota contable)
    admin = Administrador (todo). Quien no tenga perfil asignado es Ingeniería (o Administración si estaba en la lista vieja de aprobadores). */
-const PERFILES = { ing: 'Ingeniería', lider: 'Líder de ingeniería', adm: 'Administración', cont: 'Contabilidad', admin: 'Administrador' };
-const PERFIL_DESC = { ing: 'Legaliza y pide viáticos', lider: 'Legaliza, pide viáticos y aprueba los de otros', adm: 'Solo aprueba solicitudes y legalizaciones', cont: 'Ve gastos de proyectos en tiempo real, solicitudes y legalizaciones, y pone la nota contable', admin: 'Todas las pantallas' };
+/* Perfiles personalizables (v85): cada perfil es una lista de permisos que el administrador prende o apaga.
+   Los 5 perfiles base se pueden editar (no borrar); los nuevos se guardan en la configuración central (perfilesDef). */
+const PERMS = [
+  ['Mis viáticos', [['via', '🧳', 'Viajes, gastos y legalización propia'], ['sol', '📝', 'Pedir solicitudes de viáticos'], ['tq', '✈️', 'Tiquetes aéreos desde el correo']]],
+  ['Aprobar', [['apS', '✅', 'Aprobar solicitudes de otros'], ['apL', '✅', 'Aprobar legalizaciones de otros']]],
+  ['Consultar', [['curso', '🟢', 'Gastos de proyectos en tiempo real'], ['verS', '👁️', 'Ver solicitudes de todos'], ['verL', '👁️', 'Ver legalizaciones de todos'], ['rep', '📈', 'Reportes y Excel de todos']]],
+  ['Contabilidad', [['nc', '🧾', 'Registrar la nota contable']]],
+  ['Administrar', [['usr', '👥', 'Usuarios y perfiles'], ['emp', '🏢', 'Empresa, conceptos y proyectos'], ['ant', '💰', 'Anticipos y recordatorios']]]];
+const PERM_KEYS = PERMS.flatMap(g => g[1].map(x => x[0]));
+const pset = l => Object.fromEntries(l.map(k => [k, true]));
+const PERFILES_BASE = {
+  ing: { nombre: 'Ingeniería', desc: 'Legaliza y pide viáticos', p: pset(['via', 'sol', 'tq']) },
+  lider: { nombre: 'Líder de ingeniería', desc: 'Legaliza, pide viáticos y aprueba los de otros', p: pset(['via', 'sol', 'tq', 'apS', 'apL', 'curso', 'rep']) },
+  adm: { nombre: 'Administración', desc: 'Aprueba solicitudes y legalizaciones', p: pset(['apS', 'apL', 'curso', 'rep']) },
+  cont: { nombre: 'Contabilidad', desc: 'Ve gastos de proyectos en tiempo real, solicitudes y legalizaciones, y pone la nota contable', p: pset(['curso', 'verS', 'verL', 'rep', 'nc']) },
+  admin: { nombre: 'Administrador', desc: 'Todas las pantallas', p: pset(PERM_KEYS) } };
+function defsPerfiles() {
+  const o = JSON.parse(JSON.stringify(PERFILES_BASE)), d = central().perfilesDef || {};
+  for (const [id, x] of Object.entries(d)) o[id] = { ...(o[id] || {}), ...x, base: !!PERFILES_BASE[id] };
+  for (const id of Object.keys(PERFILES_BASE)) o[id].base = true;
+  return o;
+}
+const nombrePerfil = id => (defsPerfiles()[id] || {}).nombre || 'Ingeniería';
 const perfilesMapa = () => central().perfiles || {};
 function rolDeCorreo(e) {
   e = String(e || '').toLowerCase();
   if (e === ADMIN_CORREO) return 'admin';
-  const m = perfilesMapa(); if (PERFILES[m[e]]) return m[e];
+  const m = perfilesMapa(); if (m[e] && defsPerfiles()[m[e]]) return m[e];
   return listaAprob().includes(e) ? 'adm' : 'ing';
 }
 const miRol = () => rolDeCorreo(correoActual());
-const haceViaticos = () => ['ing', 'lider', 'admin'].includes(miRol());
-const esConta = () => ['cont', 'admin'].includes(miRol());
-const esAdmin = () => !!correoActual() && ['admin', 'adm', 'lider'].includes(miRol());
-const tienePanel = () => esAdmin() || esConta();
-const soloConta = () => esConta() && !esAdmin();
-// Correos con perfil que aprueba / que es de contabilidad (para compartir fichas y para las reglas del servidor)
-const aprobadoresDePerfiles = () => { const m = perfilesMapa(); return [...new Set([...Object.keys(m).filter(e => ['adm', 'lider', 'admin'].includes(m[e])), ...listaAprob().filter(e => !(e in m))])]; };
-const contadoresLista = () => { const m = perfilesMapa(); return Object.keys(m).filter(e => ['cont', 'admin'].includes(m[e])); };
+const permisosDe = e => String(e || '').toLowerCase() === ADMIN_CORREO ? pset(PERM_KEYS) : ((defsPerfiles()[rolDeCorreo(e)] || {}).p || {});
+const puede = k => !!correoActual() && !!permisosDe(correoActual())[k];
+const haceViaticos = () => puede('via');
+const esConta = () => puede('nc');
+const esAdmin = () => puede('apS') || puede('apL'); // aprueba algo
+const verTodo = () => ['curso', 'verS', 'verL', 'rep', 'nc'].some(puede);
+const tienePanel = () => esAdmin() || verTodo();
+const soloConta = () => !esAdmin() && verTodo();
+const cursoTodo = () => esConta() || !esAdmin(); // quien solo consulta ve todos los viajes; quien aprueba, los que no se han enviado
+const administra = () => puede('usr') || puede('emp') || puede('ant');
+// Listas para compartir fichas y para las reglas del servidor
+const correosCon = f => { const m = perfilesMapa(); return Object.keys(m).filter(e => e !== ADMIN_CORREO && f(permisosDe(e))); };
+const aprobadoresDePerfiles = () => [...new Set([...correosCon(p => p.apS || p.apL), ...listaAprob().filter(e => !(e in perfilesMapa()))])];
+const contadoresLista = () => correosCon(p => p.nc);
+const lectoresLista = () => correosCon(p => p.curso || p.verS || p.verL || p.rep || p.usr);
+const adminsLista = () => correosCon(p => p.usr || p.emp || p.ant);
 function ponerListaAprob(l) { APROB = limpiarAprob(l); try { localStorage.setItem('aprob:lista', JSON.stringify(APROB)); } catch {} }
 const Q_APROB = "appProperties has { key='viaticosAprobadores' and value='1' } and trashed = false";
 async function cargarAprobadores() {
@@ -3883,7 +4019,7 @@ function rolCambio() {
   const r = miRol(); if (!rolPrevio) { rolPrevio = r; return; }
   if (r === rolPrevio) return; rolPrevio = r;
   leerModoAdmin(); if (tienePanel()) admCargar(); if (fbListo()) fbEscuchar(); render();
-  toast('Su perfil ahora es ' + PERFILES[r]);
+  toast('Su perfil ahora es ' + nombrePerfil(r));
 }
 const permiso = (id, cuerpo) => GW.api('POST', `${DRIVE}/${id}/permissions?sendNotificationEmail=false&supportsAllDrives=true`, JSON.stringify(cuerpo), 'application/json; charset=UTF-8').then(() => true, () => false);
 // Comparte una ficha (y su Excel con permiso de edición para poder firmarlo) con una lista de correos
@@ -3919,24 +4055,23 @@ async function guardarAprobadores(lista) {
 // Administrador: asigna el perfil de una persona. La lista de aprobadores (y lo que ve el servidor) sale de los perfiles.
 let perfilEstado = null;
 async function guardarPerfil(email, rol) {
-  if (!esAdminPrincipal()) return;
+  if (!puede('usr')) return;
   email = String(email || '').trim().toLowerCase();
   if (!correoValido(email)) { toast('Escriba un correo válido'); return; }
-  if (email === ADMIN_CORREO || !PERFILES[rol]) return;
-  const antes = rolDeCorreo(email);
+  if (email === ADMIN_CORREO || !defsPerfiles()[rol]) return;
   perfilEstado = { estado: 'guardando', email }; render();
   try {
-    const mapa = { ...perfilesMapa(), [email]: rol };
+    const mapa = { ...perfilesMapa(), [email]: rol }, pAntes = permisosDe(email);
     await guardarCentral({ perfiles: mapa });
-    const apr = Object.keys(mapa).filter(e => ['adm', 'lider', 'admin'].includes(mapa[e])), viejos = listaAprob().filter(e => !(e in mapa));
-    await guardarAprobadores([...apr, ...viejos]);
+    if (esAdminPrincipal()) await guardarAprobadores(aprobadoresDePerfiles());
     let compartidas = 0;
-    if (['cont', 'admin'].includes(rol) && !['cont', 'admin'].includes(antes)) { // contabilidad ve las legalizaciones y escribe la nota en el Excel
+    const pNuevo = permisosDe(email);
+    if ((pNuevo.nc || pNuevo.verL) && !(pAntes.nc || pAntes.verL)) { // quien ve las legalizaciones (y contabilidad, que escribe la nota en el Excel) recibe acceso a los archivos
       await admCargar();
       for (const f of ADM.fichas.slice(0, 300)) { try { const ok = await compartirFicha(f.id, f.d.archivos, [email]); if (ok.some(Boolean)) compartidas++; } catch {} }
     }
     aprobEstado = null; fbSubirAcceso();
-    perfilEstado = { estado: 'ok', email, msg: `${email} ahora es ${PERFILES[rol]}.${compartidas ? ` Se le compartieron ${compartidas} legalizaci${compartidas === 1 ? 'ón' : 'ones'}.` : ''} Lo toma al abrir la app con internet.` };
+    perfilEstado = { estado: 'ok', email, msg: `${email} ahora es ${nombrePerfil(rol)}.${compartidas ? ` Se le compartieron ${compartidas} legalizaci${compartidas === 1 ? 'ón' : 'ones'}.` : ''} Lo toma al abrir la app con internet.` };
     toast('Perfil guardado');
   } catch (e) { perfilEstado = { estado: 'error', email, msg: e.message || 'No se pudo guardar' }; }
   render();
@@ -4109,7 +4244,7 @@ async function admCargar() {
   ADM.cargando = false; if (modoAdmin) render(); else pintarAdmSwitch();
 }
 const duenoFicha = f => String((f.d && f.d.email) || (f.dueño && f.dueño.emailAddress) || '').toLowerCase();
-const admPend = () => esAdmin() ? ADM.fichas.filter(f => f.p.estado === 'pendiente' && duenoFicha(f) !== correoActual()).length : 0;
+const admPend = () => puede('apL') ? ADM.fichas.filter(f => f.p.estado === 'pendiente' && duenoFicha(f) !== correoActual()).length : 0;
 // Contabilidad: legalizaciones aprobadas que todavía no tienen nota contable
 const ncPend = () => ADM.fichas.filter(f => f.p.estado === 'aprobado' && f.fs && !(f.nc && f.nc.num)).length;
 const NADIE_PROPIO = '🙋 Esta es suya: la aprueba otra persona (nadie aprueba sus propias solicitudes ni legalizaciones).';
@@ -4123,7 +4258,19 @@ const fechaCorta = iso => iso ? fmtFecha(String(iso).slice(0, 10)) : '';
 const tituloFicha = d => d.servicios ? `🧰 ${SERV}` : [d.cliente || 'Sin cliente', d.cot ? 'COT ' + d.cot : ''].filter(Boolean).join(' · ');
 const ADM_EST = { pendiente: ['Pendiente', 'st-SIS'], aprobado: ['Aprobada', 'st-LEGALIZADO'], devuelto: ['Devuelta', 'st-PENDIENTE'] };
 // v81: cada sección del panel es una pantalla aparte (se cambia desde el menú ☰): legalizaciones, solicitudes, en curso y reportes
+// v85: cada perfil solo entra a las secciones que tiene habilitadas
+function vistaOk(vi, tp) { return vi === 'curso' ? puede('curso') : vi === 'rep' ? puede('rep') : tp === 'sol' ? puede('apS') || puede('verS') : puede('apL') || puede('verL') || puede('nc'); }
+function vistaPermitida() {
+  const vi = ADM.vista || 'leg', tp = ADM.tipo || 'leg';
+  if (vistaOk(vi, tp)) return;
+  const op = [['leg', 'leg', puede('apL')], ['leg', 'sol', puede('apS')], ['curso', '', puede('curso')], ['leg', 'leg', puede('verL') || puede('nc')], ['leg', 'sol', puede('verS')], ['rep', '', puede('rep')]].find(x => x[2]);
+  if (!op) return;
+  ADM.vista = op[0]; if (op[1]) ADM.tipo = op[1];
+  if (op[0] === 'leg' && !puede(op[1] === 'sol' ? 'apS' : 'apL')) { ADM.filtro = 'aprobado'; SOL.filtro = 'aprobado'; }
+  if (op[0] === 'curso' || op[0] === 'rep') try { cursoIniciar(); } catch {}
+}
 function vAprobaciones() {
+  vistaPermitida();
   const vi = ADM.vista || 'leg';
   if (vi === 'curso') return vCurso();
   if (vi === 'rep') return vReportes();
@@ -4132,12 +4279,13 @@ function vAprobaciones() {
 }
 // Título y subtítulo de la barra de arriba según la sección del panel
 function panelTitulo() {
+  vistaPermitida();
   const vi = ADM.vista || 'leg', tp = ADM.tipo || 'leg';
-  if (vi === 'curso') return [esConta() ? '🟢 Gastos en tiempo real' : '🟢 Proyectos en curso', esConta() ? 'Todos los viajes y servicios' : 'Viajes sin enviar a revisión'];
+  if (vi === 'curso') return [cursoTodo() ? '🟢 Gastos en tiempo real' : '🟢 Proyectos en curso', cursoTodo() ? 'Todos los viajes y servicios' : 'Viajes sin enviar a revisión'];
   if (vi === 'rep') return ['📈 Reportes', 'Gastos por cliente, persona, proyecto u OS'];
-  if (tp === 'sol') { const n = esAdmin() ? solPend() : 0; return ['📝 Solicitudes de viáticos', esAdmin() ? (n ? n + ' por aprobar' : 'Sin pendientes por aprobar') : 'Solicitudes de todos']; }
-  const n = esAdmin() ? admPend() : 0, nc = esConta() ? ncPend() : 0;
-  return ['✅ Legalizaciones', esAdmin() ? (n ? n + ' por aprobar' : 'Sin pendientes por aprobar') + (nc ? ` · ${nc} sin nota contable` : '') : nc ? nc + ' sin nota contable' : 'Todas tienen nota contable'];
+  if (tp === 'sol') { const n = puede('apS') ? solPend() : 0; return ['📝 Solicitudes de viáticos', puede('apS') ? (n ? n + ' por aprobar' : 'Sin pendientes por aprobar') : 'Solicitudes de todos']; }
+  const n = puede('apL') ? admPend() : 0, nc = esConta() ? ncPend() : 0;
+  return ['✅ Legalizaciones', puede('apL') ? (n ? n + ' por aprobar' : 'Sin pendientes por aprobar') + (nc ? ` · ${nc} sin nota contable` : '') : !esConta() ? 'Legalizaciones de todos' : nc ? nc + ' sin nota contable' : 'Todas tienen nota contable'];
 }
 function vAprobacionesLeg() {
   if (ADM.abierta) { const f = ADM.fichas.find(x => x.id === ADM.abierta); if (f) return vFichaDetalle(f); ADM.abierta = ''; }
@@ -4146,7 +4294,7 @@ function vAprobacionesLeg() {
   const pasa = (f, e) => e === 'sinnc' ? sinNC(f) : f.p.estado === e;
   const cuenta = e => ADM.fichas.filter(f => pasa(f, e)).length;
   const lista = ADM.fichas.filter(f => pasa(f, ADM.filtro));
-  let h = `<div class="seg adm-seg" role="group">${[...(soloConta() ? ['aprobado', 'sinnc', 'pendiente'] : ['pendiente', 'aprobado', 'devuelto']), ...(esConta() && !soloConta() ? ['sinnc'] : [])].map(e => `<button aria-pressed="${ADM.filtro === e}" data-act="adm-filtro" data-f="${e}">${e === 'pendiente' ? 'Pendientes' : e === 'aprobado' ? 'Aprobadas' : e === 'sinnc' ? 'Sin nota contable' : 'Devueltas'} <b>${cuenta(e)}</b></button>`).join('')}</div>
+  let h = `<div class="seg adm-seg" role="group">${(!puede('apL') ? (esConta() ? ['aprobado', 'sinnc', 'pendiente'] : ['aprobado', 'pendiente', 'devuelto']) : ['pendiente', 'aprobado', 'devuelto', ...(esConta() ? ['sinnc'] : [])]).map(e => `<button aria-pressed="${ADM.filtro === e}" data-act="adm-filtro" data-f="${e}">${e === 'pendiente' ? 'Pendientes' : e === 'aprobado' ? 'Aprobadas' : e === 'sinnc' ? 'Sin nota contable' : 'Devueltas'} <b>${cuenta(e)}</b></button>`).join('')}</div>
   <div class="adm-bar"><span class="hint" style="margin:0">${ADM.cargando ? '<span class="spin"></span> Actualizando…' : ADM.fecha ? 'Actualizado ' + fmtFH(new Date(ADM.fecha).toISOString()).slice(-5) : ''}</span><button class="btn" data-act="adm-recargar" ${ADM.cargando ? 'disabled' : ''}>↻ Actualizar</button></div>`;
   if (ADM.error === 'auth') h += `<div class="note">La sesión de Google venció. <button class="btn primary" data-act="adm-login" style="margin-top:6px">Volver a entrar</button></div>`;
   else if (ADM.error) h += `<div class="note">⚠ ${esc(ADM.error)}</div>`;
@@ -4174,7 +4322,7 @@ function vFichaDetalle(f) {
   if (d.porOS && d.porOS.length) h += `<h2>Resumen por orden de servicio</h2><div class="tbl-wrap"><table><tr><th>OS</th><th>Cliente</th><th class="r">Gastos</th><th class="r">Empleado</th><th class="r">Sistronic</th></tr>${d.porOS.map(o => `<tr><td>${esc(o.os || 'Sin OS')}</td><td>${esc(o.cliente)}</td><td class="r">${o.n}</td><td class="r">${fmtCOP(o.emp)}</td><td class="r">${fmtCOP(o.sis)}</td></tr>`).join('')}</table></div>`;
   if (p.estado === 'aprobado') h += `<div class="hint">${p.firmado === 'si' ? '✍️ El Excel quedó firmado en el recuadro APROBADO.' : p.firmado === 'parcial' ? '⚠ Solo se pudo firmar parte de los Excel.' : '⚠ El Excel no se pudo firmar (se envió antes de la versión 52 o no hay permiso de edición).'}</div>`;
   h += vNotaContable(f);
-  if (!esAdmin()) return h;
+  if (!puede('apL')) return h;
   if (duenoFicha(f) === correoActual()) return h + (p.estado === 'pendiente' ? `<div class="note">${NADIE_PROPIO}</div>` : '');
   if (ADM.pideFirma && !S.firma && p.estado !== 'aprobado') h += `<div class="card form" id="adm-firma"><b>Para aprobar necesita su firma</b><p class="hint" style="margin:0">Se pondrá en el recuadro <b>APROBADO</b> del formato. Se guarda una sola vez.</p>${vFirmaCfg().replace(/<p class="hint"[^>]*>Se pone en[\s\S]*?<\/p>/, '')}</div>`;
   if (ADM.devolviendo) h += `<div class="card form adm-dec"><label class="field"><span>Motivo de la devolución</span><textarea id="adm-nota" rows="3" placeholder="Ej.: falta la factura del hotel del 12/11"></textarea></label><div class="row"><button class="btn danger" data-act="adm-devolver-ok" ${ADM.decidiendo ? 'disabled' : ''}>↩ Devolver al trabajador</button><button class="btn" data-act="adm-cancelar">Cancelar</button></div></div>`;
@@ -4229,7 +4377,7 @@ async function ncGuardar() {
 }
 async function admDecidir(estado, nota) {
   const f = ADM.fichas.find(x => x.id === ADM.abierta); if (!f || ADM.decidiendo) return;
-  if (!esAdmin() || duenoFicha(f) === correoActual()) { toast(NADIE_PROPIO.slice(3)); return; }
+  if (!puede('apL') || duenoFicha(f) === correoActual()) { toast(NADIE_PROPIO.slice(3)); return; }
   if (estado === 'aprobado' && !S.firma) { ADM.pideFirma = true; render(); setTimeout(() => $('#adm-firma')?.scrollIntoView({ block: 'center' }), 50); return; }
   ADM.decidiendo = true; render();
   try {
@@ -4271,7 +4419,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '84 (28/11/2026)';
+const APP_VERSION = '85 (28/11/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -4312,14 +4460,16 @@ function vConfig() {
   if (enAndroidGoogle()) {
     h += `<div class="card perfil-card">
       ${avatarHTML(p, 'xl')}
-      <div class="pc-txt"><b>${esc(p ? p.nombre : 'Sin sesión')}</b><span>${esc(p ? p.email : '')}</span><span class="pc-perfil">Perfil: <b>${esc(esAdminPrincipal() ? 'Administrador principal' : PERFILES[miRol()])}</b></span></div>
+      <div class="pc-txt"><b>${esc(p ? p.nombre : 'Sin sesión')}</b><span>${esc(p ? p.email : '')}</span><span class="pc-perfil">Perfil: <b>${esc(esAdminPrincipal() ? 'Administrador principal' : nombrePerfil(miRol()))}</b></span></div>
       <button class="btn" data-act="logout" style="flex:0 0 auto">Cerrar sesión</button>
     </div>
     <div class="card" id="sync-cfg" style="margin-top:12px">${vSyncCfg()}</div>
     ${vAdminCfg()}
-    ${esAdminPrincipal() ? `<h2>Conceptos de gasto</h2>
+    ${puede('emp') ? `<h2>Conceptos de gasto</h2>
     <div class="card form"><div class="row"><button class="btn" data-act="cp-abrir">Administrar conceptos y publicarlos para todos</button></div></div>` : ''}
     ${vExternosCfg()}
+    <h2>Notificaciones</h2>
+    <div class="card form">${vNotiActivar(true)}</div>
     <h2>${haceViaticos() ? 'Firma para la legalización' : 'Su firma'}</h2>
     <div class="card form" id="firma-cfg">${vFirmaCfg()}</div>`;
   }
@@ -4345,7 +4495,7 @@ function vConfig() {
     <p class="hint" style="margin:0">El aviso sale desde su Gmail${p ? ' (' + esc(p.email) + ')' : ''} con el enlace al archivo y a la carpeta.</p>
     </div>`;
   }
-  if (esAdminPrincipal() || (haceViaticos() && !empCentral().nit)) h += `<h2>Empresa</h2>
+  if (puede('emp') || (haceViaticos() && !empCentral().nit)) h += `<h2>Empresa</h2>
   <div class="card form">
     ${empCentral().nit ? `<div class="field"><span>NIT de Sistronic</span><div class="note ok" style="margin:0">${esc(empCentral().nit)}${empCentral().razon ? ' · ' + esc(empCentral().razon) : ''} <small>(lo fija el administrador)</small></div></div>` : `<label class="field"><span>NIT de Sistronic (sin dígito de verificación)</span><input id="emp-nit" inputmode="numeric" value="${esc((S.empresa || {}).nit || '')}" placeholder="Ej. 900123456"></label>`}
     <p class="hint" style="margin:0">Con este NIT la app le avisa cuando una factura no está a nombre de Sistronic (por ejemplo, "Consumidor final").</p>
@@ -4501,7 +4651,8 @@ function limpiarCentral(d) {
   if (Array.isArray(d.proyectos)) o.proyectos = d.proyectos.map(p => ({ cliente: txt(p && p.cliente, 80), proyecto: txt(p && p.proyecto, 120) })).filter(p => p.cliente || p.proyecto).slice(0, 500);
   if (d.recordatorioDias != null && d.recordatorioDias !== '') o.recordatorioDias = Math.max(0, Math.min(365, Math.round(Number(d.recordatorioDias)) || 0));
   if (Array.isArray(d.bloqueados)) o.bloqueados = d.bloqueados.filter(x => /^[0-9a-f]{64}$/.test(x)).slice(0, 500);
-  if (d.perfiles && typeof d.perfiles === 'object') { o.perfiles = {}; for (const [e, r] of Object.entries(d.perfiles).slice(0, 500)) { const c = String(e).trim().toLowerCase(); if (correoValido(c) && c !== ADMIN_CORREO && PERFILES[r]) o.perfiles[c] = r; } }
+  if (d.perfiles && typeof d.perfiles === 'object') { o.perfiles = {}; for (const [e, r] of Object.entries(d.perfiles).slice(0, 500)) { const c = String(e).trim().toLowerCase(); if (correoValido(c) && c !== ADMIN_CORREO && /^[a-z0-9_]{2,24}$/.test(String(r))) o.perfiles[c] = String(r); } }
+  if (d.perfilesDef && typeof d.perfilesDef === 'object') { o.perfilesDef = {}; for (const [id, x] of Object.entries(d.perfilesDef).slice(0, 40)) { if (!/^[a-z0-9_]{2,24}$/.test(id) || !x || typeof x !== 'object') continue; const p = {}; for (const k of PERM_KEYS) if (x.p && x.p[k] === true) p[k] = true; o.perfilesDef[id] = { nombre: txt(x.nombre, 40) || 'Perfil', desc: txt(x.desc, 120), p }; } }
   return o;
 }
 function central() { if (!CENTRAL) { try { CENTRAL = limpiarCentral(JSON.parse(localStorage.getItem('central:cfg') || 'null')); } catch { CENTRAL = {}; } } return CENTRAL; }
@@ -4528,7 +4679,7 @@ function aplicarCentral() {
 // no están en la lista quedan como "desactivados" para no dañar los gastos viejos.
 function aplicarConceptosCentral() {
   const c = central().conceptos; if (!c || !S) return false;
-  if (esAdminPrincipal()) { let sp = ''; try { sp = localStorage.getItem('cp:sinPublicar') || ''; } catch {} if (sp) return false; }
+  if (puede('emp')) { let sp = ''; try { sp = localStorage.getItem('cp:sinPublicar') || ''; } catch {} if (sp) return false; }
   const listas = JSON.parse(JSON.stringify(c.listas)), cfg = JSON.parse(JSON.stringify(c.cfg || {})), off = JSON.parse(JSON.stringify(c.off || {}));
   for (const v of S.viajes) for (const g of v.gastos) {
     if (!g.concepto) continue;
@@ -4540,7 +4691,7 @@ function aplicarConceptosCentral() {
   if (JSON.stringify([S.listas, S.conceptosCfg || {}, S.conceptosOff || {}]) === nuevo) return false;
   S.listas = listas; S.conceptosCfg = cfg; S.conceptosOff = off; return true;
 }
-const conceptosFijos = () => !!central().conceptos && !esAdminPrincipal();
+const conceptosFijos = () => !!central().conceptos && !puede('emp');
 let bloqueoRevisando = false;
 async function revisarBloqueo() {
   const b = central().bloqueados || [], e = correoActual();
@@ -4557,12 +4708,12 @@ async function revisarBloqueo() {
 }
 // Guarda cambios en la configuración central (solo el administrador). Lee el archivo actual para no pisar lo demás.
 async function guardarCentral(parcial) {
-  if (!esAdminPrincipal()) throw new Error('Solo el administrador puede cambiar esto');
+  if (!esAdminPrincipal()) return guardarCentralFB(parcial);
   const q = Q_APROB + " and 'me' in owners";
   const ex = (await GW.api('GET', `${DRIVE}?fields=files(id)&q=${encodeURIComponent(q)}`)).files || [];
   let actual = {};
   if (ex[0]) { try { actual = await GW.api('GET', `${DRIVE}/${ex[0].id}?alt=media`); } catch {} }
-  const datos = { ...actual, ...limpiarCentral({ ...limpiarCentral(actual), ...parcial }), aprobadores: Array.isArray(actual.aprobadores) ? actual.aprobadores : listaAprob(), admin: ADMIN_CORREO, actualizado: new Date().toISOString() };
+  const datos = { ...actual, ...limpiarCentral({ ...limpiarCentral(actual), ...central(), ...parcial }), aprobadores: Array.isArray(actual.aprobadores) ? actual.aprobadores : listaAprob(), admin: ADMIN_CORREO, actualizado: new Date().toISOString() }; // central() trae lo que otros administradores guardaron en Firebase
   for (const k of Object.keys(parcial)) if (parcial[k] == null) delete datos[k];
   const b = 'cen' + Date.now(), meta = ex[0] ? { name: 'Aprobadores de viáticos.json' } : { name: 'Aprobadores de viáticos.json', appProperties: { viaticosAprobadores: '1' }, parents: [await carpetaSistema()] };
   const body = new Blob([`--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${b}\r\nContent-Type: application/json\r\n\r\n`, JSON.stringify(datos), `\r\n--${b}--`]);
@@ -4571,6 +4722,19 @@ async function guardarCentral(parcial) {
   if (!ex[0]) { await permiso(r.id, { role: 'reader', type: 'domain', domain: DOMINIO, allowFileDiscovery: true }); await Promise.all(listaAprob().map(c => permiso(r.id, { role: 'reader', type: 'user', emailAddress: c }))); }
   await Promise.all(listaExt().map(c => permiso(r.id, { role: 'reader', type: 'user', emailAddress: c })));
   ponerCentral(datos); fbSubirConfig();
+  return datos;
+}
+
+// v85: quien tiene permisos de Administrar (sin ser el administrador principal) guarda directo en la base central de Firebase
+async function guardarCentralFB(parcial) {
+  if (!administra()) throw new Error('Su perfil no puede cambiar esto');
+  if (!fbListo()) throw new Error('Sin conexión con la base central. Intente otra vez en un momento.');
+  const base = limpiarCentral({ ...central(), ...parcial });
+  for (const k of Object.keys(parcial)) if (parcial[k] == null) delete base[k];
+  const datos = { ...base, aprobadores: listaAprob(), admin: ADMIN_CORREO, actualizado: new Date().toISOString() };
+  CENTRAL = limpiarCentral(datos); datos.aprobadores = aprobadoresDePerfiles(); // con los perfiles nuevos
+  await FBX.M.setDoc(FBX.M.doc(FBX.db, 'config', 'empresa'), datos);
+  ponerListaAprob(datos.aprobadores); ponerCentral(datos); FBX.remotoAct = datos.actualizado; FBX.accesoH = ''; await fbSubirAcceso();
   return datos;
 }
 
@@ -4632,7 +4796,7 @@ function fbSalir() { fbParar(); FBX.estado = ''; FBX.email = ''; try { if (FBX.a
 function fbEscuchar() {
   fbParar(); const M = FBX.M, db = FBX.db;
   FBX.subs.push(M.onSnapshot(M.doc(db, 'config', 'empresa'), d => { FBX.remotoAct = d.exists() ? String(d.data().actualizado || '') : ''; if (d.exists()) fbAplicarCentral(d.data()); if (esAdminPrincipal()) fbSubirConfig(); }, fbFallo));
-  if (esAdminPrincipal()) FBX.subs.push(M.onSnapshot(M.collection(db, 'usuarios'), sn => fbUsuarios(sn).catch(console.error), fbFallo));
+  if (esAdminPrincipal() || puede('usr') || puede('ant')) FBX.subs.push(M.onSnapshot(M.collection(db, 'usuarios'), sn => fbUsuarios(sn).catch(console.error), fbFallo));
   fbEscucharDatos(); fbEscucharMisLegs(); fbEscucharMisSols();
   if (tienePanel()) { fbEscucharLegs(); fbEscucharSols(); CURSO.on = false; CURSO.subs = {}; CURSO.recs = {}; CURSO.cache = null; if (modoAdmin && ADM.vista && ADM.vista !== 'leg') cursoIniciar(); }
 }
@@ -4656,14 +4820,16 @@ async function fbSubirConfig() {
 const bloqMapa = () => { try { return JSON.parse(localStorage.getItem('bloq:correos') || '{}') || {}; } catch { return {}; } };
 // Quién entra y quién aprueba, con correos (las reglas del servidor no pueden usar huellas)
 async function fbSubirAcceso() {
-  if (!esAdminPrincipal() || !fbListo()) return;
+  const pr = esAdminPrincipal(); if (!(pr || puede('usr')) || !fbListo()) return;
   const bl = central().bloqueados || [], mapa = bloqMapa();
   for (const u of USR.lista || []) if (u.sha && bl.includes(u.sha)) mapa[u.sha] = u.email;
-  const datos = { aprobadores: listaAprob(), contadores: contadoresLista(), externos: listaExt(), bloqueados: [...new Set(bl.map(x => mapa[x]).filter(Boolean))] }, h = JSON.stringify(datos);
+  const datos = { aprobadores: pr ? listaAprob() : aprobadoresDePerfiles(), contadores: contadoresLista(), lectores: lectoresLista(), admins: adminsLista(), bloqueados: [...new Set(bl.map(x => mapa[x]).filter(Boolean))] };
+  if (pr) datos.externos = listaExt();
+  const h = JSON.stringify(datos);
   if (h === FBX.accesoH) return;
-  try { await FBX.M.setDoc(FBX.M.doc(FBX.db, 'config', 'acceso'), { ...datos, actualizado: new Date().toISOString() }); FBX.accesoH = h; } catch (e) { fbFallo(e); }
+  try { await FBX.M.setDoc(FBX.M.doc(FBX.db, 'config', 'acceso'), { ...datos, actualizado: new Date().toISOString() }, { merge: !pr }); FBX.accesoH = h; } catch (e) { fbFallo(e); }
 }
-const rolDe = e => PERFILES[rolDeCorreo(e)];
+const rolDe = e => nombrePerfil(rolDeCorreo(e));
 // Perfil y resumen de esta persona en usuarios/{correo}. Solo escribe si algo cambió (o al conectarse).
 setInterval(() => { if (document.visibilityState === 'visible') fbPublicarUsuario(true); }, 5 * 60000); // "en línea" en Usuarios
 function fbProgramar() { clearTimeout(FBX.timer); FBX.timer = setTimeout(() => fbPublicarUsuario(), 4000); }
@@ -4829,12 +4995,13 @@ async function fsPublicarLeg(datos, fichaId, driveId) {
 // Aprobadores: todas las legalizaciones, en vivo
 function fbEscucharLegs() {
   const M = FBX.M; ADM.fsLegs = {};
-  FBX.subs.push(M.onSnapshot(M.collection(FBX.db, 'legalizaciones'), sn => { const o = {}; sn.forEach(d => { o[d.id] = { ...d.data(), _id: d.id }; }); ADM.fsLegs = o; admUnir(); ADM.fecha = Date.now(); if (modoAdmin) render(); else pintarAdmSwitch(); }, e => console.warn('legalizaciones', e)));
+  FBX.subs.push(M.onSnapshot(M.collection(FBX.db, 'legalizaciones'), sn => { const o = {}; sn.forEach(d => { o[d.id] = { ...d.data(), _id: d.id }; }); ADM.fsLegs = o; admUnir(); try { notiLegs(o); } catch (e) { console.error(e); } ADM.fecha = Date.now(); if (modoAdmin) render(); else pintarAdmSwitch(); }, e => console.warn('legalizaciones', e)));
 }
 // Trabajador: decisiones de sus legalizaciones, en vivo
 function fbEscucharMisLegs() {
   const M = FBX.M, email = FBX.email;
   FBX.subs.push(M.onSnapshot(M.query(M.collection(FBX.db, 'legalizaciones'), M.where('email', '==', email)), sn => {
+    try { const t = []; sn.forEach(d => t.push({ ...d.data(), _id: d.id })); notiMisLegs(t); } catch (e) { console.error(e); }
     const l = [], ncs = []; sn.forEach(d => { const x = d.data(); if (x.estado === 'aprobado' && x.nc && x.nc.num) ncs.push(x); if (/^(aprobado|devuelto)$/.test(x.estado) && x.decididoEn) l.push({ p: { viajeId: x.viajeId, corteId: x.corteId || '', clase: x.clase, estado: x.estado, nota: x.nota || '', decididoPor: x.decididoPor || '', decididoEn: x.decididoEn }, ap: x.aprob && x.aprob.firma && /^data:image\/png;base64,/.test(x.aprob.firma) ? x.aprob : null }); });
     (l.length ? aplicarDecisiones(l) : Promise.resolve()).then(() => aplicarNC(ncs)).catch(console.error);
   }, e => console.warn('mis legalizaciones', e)));
@@ -4901,17 +5068,17 @@ const EST_TXT = { sin: 'Sin enviar', enviado: 'Enviada', aprobado: 'Aprobada', d
 function vCurso() {
   if (!fbListo()) return '<div class="note">Esta vista necesita la base central. Revise su conexión.</div>';
   if (CURSO.abierto) { const [e, id] = CURSO.abierto.split('|'), x = cursoTodos().find(y => y.e === e && y.v.id === id); if (x) return vCursoDetalle(x); CURSO.abierto = ''; }
-  const todos = esConta() ? cursoTodos() : cursoTodos().filter(enCurso), per = [...new Map(todos.map(x => [x.e, x.nombre])).entries()].sort((a, b) => a[1].localeCompare(b[1])), cli = [...new Set(todos.map(x => x.v.cliente || (esServ(x.v) ? SERV : '')).filter(Boolean))].sort();
+  const todos = cursoTodo() ? cursoTodos() : cursoTodos().filter(enCurso), per = [...new Map(todos.map(x => [x.e, x.nombre])).entries()].sort((a, b) => a[1].localeCompare(b[1])), cli = [...new Set(todos.map(x => x.v.cliente || (esServ(x.v) ? SERV : '')).filter(Boolean))].sort();
   const l = todos.filter(x => (!CURSO.fP || x.e === CURSO.fP) && (!CURSO.fC || (x.v.cliente || (esServ(x.v) ? SERV : '')) === CURSO.fC))
     .map(x => { const g = empleadoTotal(x.v.gastos), a = anticipoReal(x.v), uv = (x.u.viajes || []).find(y => y.id === x.v.id) || {}, ult = x.v.gastos.map(y => y.fecha || '').sort().pop() || ''; return { ...x, g, a, dias: uv.pendiente > 0 && !uv.enRevision ? uv.dias || 0 : 0, ult }; })
     .sort((a, b) => (b.ult || '').localeCompare(a.ult || ''));
   const X = diasRecordatorio();
   const tot = { g: sum(l, x => x.g), s: sum(l, x => sum(x.v.gastos.filter(g => g.pagadoPor === 'Sistronic'), g => Number(g.valor) || 0)), a: sum(l, x => x.a) };
-  let h = esConta() ? `<div class="note ok" style="margin:10px 0">🟢 <b>En vivo.</b> Gastos y costos de todos los viajes y servicios (sin enviar, enviados y aprobados). Cada gasto aparece aquí apenas la persona lo registra.</div>
+  let h = cursoTodo() ? `<div class="note ok" style="margin:10px 0">🟢 <b>En vivo.</b> Gastos y costos de todos los viajes y servicios (sin enviar, enviados y aprobados). Cada gasto aparece aquí apenas la persona lo registra.</div>
   <div class="adm-kpis"><div><small>Costo total</small><b class="num">${fmtCOP(tot.g + tot.s)}</b></div><div><small>Gastado (empleado)</small><b class="num">${fmtCOP(tot.g)}</b></div><div><small>Pagado por Sistronic</small><b class="num">${fmtCOP(tot.s)}</b></div><div><small>Anticipos</small><b class="num">${fmtCOP(tot.a)}</b></div></div>`
     : `<div class="note ok" style="margin:10px 0">🟢 <b>En vivo.</b> Viajes y servicios que todavía no se han enviado a revisión. Solo para consultar: se aprueba únicamente lo que la persona envía.</div>
   <div class="row" style="gap:8px;margin:0 0 10px;flex-wrap:nowrap"><select id="cu-p" style="flex:1;min-width:0"><option value="">Todas las personas</option>${per.map(([e, n]) => `<option value="${esc(e)}" ${CURSO.fP === e ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select><select id="cu-c" style="flex:1;min-width:0"><option value="">Todos los clientes</option>${cli.map(c => `<option ${CURSO.fC === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>`;
-  if (!l.length) return h + `<div class="empty">${Object.keys(CURSO.recs).length ? (esConta() ? 'No hay viajes con estos filtros.' : 'No hay viajes sin enviar con estos filtros.') : '<span class="spin"></span> Cargando los viajes de todos…'}<br><small>Aquí salen las personas que ya abrieron la versión 69 o una más nueva.</small></div>`;
+  if (!l.length) return h + `<div class="empty">${Object.keys(CURSO.recs).length ? (cursoTodo() ? 'No hay viajes con estos filtros.' : 'No hay viajes sin enviar con estos filtros.') : '<span class="spin"></span> Cargando los viajes de todos…'}<br><small>Aquí salen las personas que ya abrieron la versión 69 o una más nueva.</small></div>`;
   const chipCu = (x, r, ks) => { const e = x.v.revision && x.v.revision.estado; return e === 'aprobado' ? '<span class="chip st-LEGALIZADO">APROBADA</span>' : e === 'enviado' ? '<span class="chip st-SIS">ENVIADA</span>' : `<span class="chip ${r ? 'st-PENDIENTE' : ''}">${r ? 'DEVUELTA' : ks ? 'CON CORTES' : 'SIN ENVIAR'}</span>`; };
   h += `<div class="list adm-list">${l.map(x => { const r = x.v.revision && x.v.revision.estado === 'devuelto', ks = cortesDe(x.v).length; return `<button class="item adm-item" data-act="cu-abrir" data-id="${esc(x.e + '|' + x.v.id)}">
     <span class="t">${esc(x.nombre)}</span><span class="a num">${fmtCOP(x.g)}</span>
@@ -5050,7 +5217,8 @@ let EMPED = null, PRYED = null, admGuardando = '', admEstado = null;
 const shaCache = {};
 async function shaCorreo(e) { e = String(e || '').toLowerCase(); if (!shaCache[e]) shaCache[e] = await sha256Hex(e); return shaCache[e]; }
 async function cargarResumenes() {
-  if (!esAdminPrincipal() || USR.cargando) return;
+  if (!esAdminPrincipal()) { if ((puede('usr') || puede('ant')) && !USR.cargando) { USR.fecha = Date.now(); usrCombinar(); if (tab === 'admin') render(); } return; } // los demás administradores ven la lista de Firebase
+  if (USR.cargando) return;
   USR.cargando = true; USR.error = ''; if (tab === 'admin') render();
   try {
     let fs = [], tok = '';
@@ -5063,8 +5231,9 @@ async function cargarResumenes() {
   } catch (e) { USR.error = e.message || 'No se pudo cargar'; }
   USR.cargando = false; if (tab === 'admin') render();
 }
+const vistaAdmOk = v => v === 'usuarios' ? puede('usr') : v === 'anticipos' ? puede('ant') : ['empresa', 'proyectos', 'conceptos'].includes(v) ? puede('emp') : administra();
 function abrirAdmin(vista) {
-  if (!esAdminPrincipal()) return;
+  if (!vistaAdmOk(vista || 'menu')) return;
   admVista = vista || 'menu'; admAbierto = ''; admBloq = ''; admEstado = null; tab = 'admin';
   if (vista === 'empresa') EMPED = JSON.parse(JSON.stringify({ razon: '', nit: (S.empresa || {}).nit || '', foCodigo: 'FO-AD-03', foVersion: '3', foFecha: '', logo: '', centros: [], ...empCentral() }));
   if (vista === 'proyectos') PRYED = JSON.parse(JSON.stringify(central().proyectos || []));
@@ -5073,18 +5242,18 @@ function abrirAdmin(vista) {
 }
 const haceCuanto = iso => { const ms = Date.now() - new Date(iso).getTime(); if (!(ms >= 0)) return ''; const m = Math.round(ms / 60000); return m < 2 ? 'hace un momento' : m < 60 ? `hace ${m} min` : m < 1440 ? `hace ${Math.round(m / 60)} h` : `hace ${Math.round(m / 1440)} día${Math.round(m / 1440) === 1 ? '' : 's'}`; };
 function vAdminCfg() {
-  if (!esAdminPrincipal()) return '';
+  if (!puede('emp') && !puede('ant')) return '';
   const it = (v, ic, t, s) => `<button class="item adm-menu" data-act="admin-ir" data-v="${v}"><span class="t">${ic} ${t}</span><span class="a">›</span><span class="s">${s}</span></button>`;
   return `<h2>Administración</h2>
   <div class="list">
-    ${it('empresa', '🏢', 'Empresa y formato', 'NIT, logo, centros de costo y encabezado del FO-AD-03')}
-    ${it('conceptos', '🗂️', 'Conceptos para todos', central().conceptos ? 'Publicada ' + fechaCorta(central().conceptos.fecha) : 'Cada persona usa su propia lista')}
-    ${it('proyectos', '📁', 'Proyectos y clientes', `${(central().proyectos || []).length} en la lista`)}
-    ${it('anticipos', '💰', 'Anticipos y recordatorios', `Saldos por legalizar · aviso a los ${diasRecordatorio()} días`)}
+    ${puede('emp') ? it('empresa', '🏢', 'Empresa y formato', 'NIT, logo, centros de costo y encabezado del FO-AD-03') : ''}
+    ${puede('emp') ? it('conceptos', '🗂️', 'Conceptos para todos', central().conceptos ? 'Publicada ' + fechaCorta(central().conceptos.fecha) : 'Cada persona usa su propia lista') : ''}
+    ${puede('emp') ? it('proyectos', '📁', 'Proyectos y clientes', `${(central().proyectos || []).length} en la lista`) : ''}
+    ${!puede('ant') ? '' : it('anticipos', '💰', 'Anticipos y recordatorios', `Saldos por legalizar · aviso a los ${diasRecordatorio()} días`)}
   </div>`;
 }
 function vAdmin() {
-  if (!cfgAbierta || !esAdminPrincipal()) { tab = 'gastos'; return vGastos(viaje()); }
+  if (!cfgAbierta || !vistaAdmOk(admVista)) { tab = 'gastos'; return vGastos(viaje()); }
   const volver = admVista === 'usuarios' ? '' : `<div class="row" style="margin:0 0 6px"><button class="btn" data-act="cp-volver">‹ Configuración</button></div>`;
   return volver + ({ empresa: vAdmEmpresa, proyectos: vAdmProyectos, usuarios: vAdmUsuarios, anticipos: vAdmAnticipos }[admVista] || (() => vAdminCfg()))();
 }
@@ -5135,7 +5304,74 @@ function iaUsrTxt(u, comp) {
   const otros = comp[u.email];
   return otros ? `<span class="s ia-comp" style="grid-column:1/-1">⚠️ Usa la <b>misma clave de IA</b> que ${otros.map(x => esc(x.nombre)).join(', ')}</span>` : '<span class="s" style="grid-column:1/-1">🔑 Clave de IA propia</span>';
 }
+// v85: pestañas Personas / Perfiles
 function vAdmUsuarios() {
+  const t = USR.tab || 'personas';
+  const seg = `<div class="seg adm-seg usr-tabs" role="group"><button aria-pressed="${t === 'personas'}" data-act="usr-tab" data-v="personas">👤 Personas</button><button aria-pressed="${t === 'perfiles'}" data-act="usr-tab" data-v="perfiles">🪪 Perfiles</button></div>`;
+  return seg + (t === 'perfiles' ? vAdmPerfiles() : vAdmPersonas());
+}
+let PERFED = null, perfBorrar = '', perfMsg = null;
+const cuantosPerfil = id => USR.lista.filter(u => u.email !== ADMIN_CORREO && rolDeCorreo(u.email) === id).length + Object.keys(perfilesMapa()).filter(e => perfilesMapa()[e] === id && !USR.lista.some(u => u.email === e)).length;
+const resumenPermisos = p => PERMS.map(([g, l]) => { const n = l.filter(x => p[x[0]]).length; return n ? `${g}${n < l.length ? ` (${n})` : ''}` : ''; }).filter(Boolean).join(' · ') || 'Sin pantallas';
+function vAdmPerfiles() {
+  if (PERFED) return vPerfilEditor();
+  const D = defsPerfiles(), ocup = perfMsg && perfMsg.estado === 'guardando';
+  let h = `<h2>Perfiles</h2><p class="hint" style="margin:0 0 10px">Cada perfil decide qué pantallas ve la persona en el menú. Toque uno para cambiar sus permisos. Nadie aprueba sus propias solicitudes ni legalizaciones, y la cuenta del administrador principal siempre tiene todo.</p>`;
+  if (perfMsg && perfMsg.estado !== 'guardando') h += `<div class="note ${perfMsg.estado === 'ok' ? 'ok' : ''}">${perfMsg.estado === 'ok' ? '✔ ' : '⚠ '}${esc(perfMsg.msg)}</div>`;
+  h += `<div class="list perf-list">${Object.entries(D).map(([id, x]) => { const n = cuantosPerfil(id); return `<div class="item perf-item">
+    <button class="perf-h" data-act="perf-editar" data-id="${esc(id)}"><span class="t">${esc(x.nombre)} ${x.base ? '' : '<span class="chip perf-chip">Nuevo</span>'}</span><span class="a"><b>${n}</b> <small>${n === 1 ? 'persona' : 'personas'}</small> ›</span>
+    <span class="s" style="grid-column:1/-1">${esc(x.desc || '')}</span>
+    <span class="s perf-res" style="grid-column:1/-1">${esc(resumenPermisos(x.p || {}))}</span></button>
+    ${x.base ? '' : `<span style="grid-column:1/-1;margin-top:6px"><button class="btn ${perfBorrar === id ? 'danger' : ''}" data-act="perf-borrar" data-id="${esc(id)}" ${ocup || n ? 'disabled' : ''}>${n ? 'Para borrarlo, cámbiele el perfil a sus personas' : perfBorrar === id ? '¿Borrar? Toque otra vez' : 'Borrar perfil'}</button></span>`}
+  </div>`; }).join('')}</div>
+  <button class="btn primary block" data-act="perf-nuevo" ${ocup ? 'disabled' : ''}>➕ Crear perfil nuevo</button>
+  <p class="hint">Los 5 perfiles de base se pueden editar pero no borrar. Un perfil nuevo se puede borrar cuando nadie lo tiene.</p>`;
+  return h;
+}
+function vPerfilEditor() {
+  const e = PERFED, ocup = perfMsg && perfMsg.estado === 'guardando', sinVia = !e.p.via;
+  return `<button class="btn adm-volver" data-act="perf-cancelar">← Volver a perfiles</button>
+  <h2>${e.id ? 'Editar perfil' : 'Perfil nuevo'}</h2>
+  <div class="card form perf-ed">
+    <label class="field"><span>Nombre</span><input id="perf-nombre" maxlength="40" value="${esc(e.nombre)}" placeholder="Ej. Auditoría"></label>
+    <label class="field"><span>Descripción</span><input id="perf-desc" maxlength="120" value="${esc(e.desc)}" placeholder="Ej. Consulta legalizaciones y reportes"></label>
+    ${PERMS.map(([g, l]) => `<div class="perf-g"><div class="perf-gt">${esc(g)}</div>${l.map(([k, ic, t]) => { const dep = (k === 'sol' || k === 'tq') && sinVia; return `<label class="perf-p ${dep ? 'off' : ''}"><span class="e">${ic}</span><span class="l">${esc(t)}${dep ? '<small>Requiere "Viajes, gastos y legalización propia"</small>' : ''}</span><input type="checkbox" data-perm="${k}" ${e.p[k] && !dep ? 'checked' : ''} ${dep ? 'disabled' : ''}></label>`; }).join('')}</div>`).join('')}
+    <p class="hint" style="margin:0">Quien aprueba nunca puede aprobar lo suyo. "Usuarios y perfiles" deja cambiar perfiles a otras personas: déselo solo a quien confíe.</p>
+    <div class="row"><button class="btn primary" data-act="perf-guardar" ${ocup ? 'disabled' : ''}>${ocup ? '<span class="spin"></span> Guardando…' : 'Guardar perfil'}</button><button class="btn" data-act="perf-cancelar">Cancelar</button></div>
+    ${perfMsg && perfMsg.estado === 'error' ? `<div class="note">⚠ ${esc(perfMsg.msg)}</div>` : ''}
+  </div>`;
+}
+function perfLeerForm() { if (!PERFED) return; const n = $('#perf-nombre'), d = $('#perf-desc'); if (n) PERFED.nombre = n.value; if (d) PERFED.desc = d.value; document.querySelectorAll('[data-perm]').forEach(c => { if (!c.disabled) PERFED.p[c.dataset.perm] = c.checked; }); }
+async function guardarDefPerfil() {
+  if (!puede('usr') || !PERFED) return;
+  perfLeerForm();
+  const e = PERFED, nombre = String(e.nombre || '').trim().slice(0, 40);
+  if (!nombre) { perfMsg = { estado: 'error', msg: 'Escriba el nombre del perfil' }; render(); return; }
+  const D = defsPerfiles();
+  if (Object.entries(D).some(([id, x]) => id !== e.id && x.nombre.trim().toLowerCase() === nombre.toLowerCase())) { perfMsg = { estado: 'error', msg: 'Ya hay un perfil con ese nombre' }; render(); return; }
+  const id = e.id || 'p_' + Math.random().toString(36).slice(2, 9), p = {};
+  for (const k of PERM_KEYS) if (e.p[k] && (k !== 'sol' && k !== 'tq' || e.p.via)) p[k] = true;
+  const defs = { ...(central().perfilesDef || {}), [id]: { nombre, desc: String(e.desc || '').trim().slice(0, 120), p } };
+  perfMsg = { estado: 'guardando' }; render();
+  try {
+    await guardarCentral({ perfilesDef: defs });
+    if (esAdminPrincipal()) await guardarAprobadores(aprobadoresDePerfiles());
+    FBX.accesoH = ''; await fbSubirAcceso();
+    PERFED = null; perfMsg = { estado: 'ok', msg: `Perfil "${nombre}" guardado. Las personas con este perfil lo toman al abrir la app con internet.` };
+    rolCambio(); try { pintarMenu(); } catch {}
+  } catch (er) { perfMsg = { estado: 'error', msg: er.message || 'No se pudo guardar' }; }
+  render();
+}
+async function borrarDefPerfil(id) {
+  const D = defsPerfiles(); if (!puede('usr') || !D[id] || D[id].base || cuantosPerfil(id)) return;
+  const defs = { ...(central().perfilesDef || {}) }; delete defs[id];
+  const mapa = { ...perfilesMapa() }; for (const k of Object.keys(mapa)) if (mapa[k] === id) delete mapa[k];
+  perfMsg = { estado: 'guardando' }; perfBorrar = ''; render();
+  try { await guardarCentral({ perfilesDef: defs, perfiles: mapa }); perfMsg = { estado: 'ok', msg: `Perfil "${D[id].nombre}" borrado.` }; }
+  catch (er) { perfMsg = { estado: 'error', msg: er.message || 'No se pudo borrar' }; }
+  render();
+}
+function vAdmPersonas() {
   const ocup = admEstado && admEstado.estado === 'guardando', comp = clavesCompartidas(), nComp = Object.keys(comp).length;
   const nMig = USR.lista.filter(u => u.mig && u.mig.ok).length, nDif = USR.lista.filter(u => u.mig && !u.mig.ok).length, nFalta = USR.lista.length - nMig - nDif;
   const nAhora = USR.lista.filter(u => usrActivo(u, 10)).length, nHoy = USR.lista.filter(u => usrActivo(u, 1440)).length, n7 = USR.lista.filter(u => usrActivo(u, 10080)).length;
@@ -5165,8 +5401,8 @@ function vAdmUsuarios() {
 function vPerfilSel(email) {
   if (email === ADMIN_CORREO) return '<span class="s" style="grid-column:1/-1">Perfil: <b>👑 Administrador principal</b></span>';
   const r = rolDeCorreo(email), pe = perfilEstado && perfilEstado.email === email ? perfilEstado : null;
-  return `<label class="perfil-sel" style="grid-column:1/-1"><span>Perfil</span><select data-perfil="${esc(email)}" ${perfilEstado && perfilEstado.estado === 'guardando' ? 'disabled' : ''}>${Object.entries(PERFILES).map(([k, t]) => `<option value="${k}" ${r === k ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
-    <span class="s" style="grid-column:1/-1">${pe ? (pe.estado === 'guardando' ? '<span class="spin"></span> Guardando…' : pe.estado === 'ok' ? '✔ ' + esc(pe.msg) : '⚠ ' + esc(pe.msg)) : esc(PERFIL_DESC[r])}</span>`;
+  return `<label class="perfil-sel" style="grid-column:1/-1"><span>Perfil</span><select data-perfil="${esc(email)}" ${perfilEstado && perfilEstado.estado === 'guardando' ? 'disabled' : ''}>${Object.entries(defsPerfiles()).map(([k, t]) => `<option value="${k}" ${r === k ? 'selected' : ''}>${esc(t.nombre)}</option>`).join('')}</select></label>
+    <span class="s" style="grid-column:1/-1">${pe ? (pe.estado === 'guardando' ? '<span class="spin"></span> Guardando…' : pe.estado === 'ok' ? '✔ ' + esc(pe.msg) : '⚠ ' + esc(pe.msg)) : esc((defsPerfiles()[r] || {}).desc || '')}</span>`;
 }
 // Perfiles: explicación, agregar a alguien que aún no abre la app y los que ya tienen perfil pero no han entrado
 function vPerfilesCfg() {
@@ -5174,9 +5410,9 @@ function vPerfilesCfg() {
   const faltan = Object.keys(perfilesMapa()).filter(e => !listados.has(e)).sort();
   return `<div class="card form perfiles-card">
     <b>Asignar perfil</b>
-    <details class="perfiles-d"><summary>Qué puede hacer cada perfil</summary><div class="perfiles-l">${Object.entries(PERFILES).map(([k, t]) => `<div><b>${esc(t)}</b><small>${esc(PERFIL_DESC[k])}</small></div>`).join('')}</div></details>
+    <details class="perfiles-d"><summary>Qué puede hacer cada perfil</summary><div class="perfiles-l">${Object.entries(defsPerfiles()).map(([k, t]) => `<div><b>${esc(t.nombre)}</b><small>${esc(t.desc)}</small></div>`).join('')}</div></details>
     <p class="hint" style="margin:0">Quien entra por primera vez queda como <b>Ingeniería</b>. Nadie aprueba sus propias solicitudes ni legalizaciones. Cambie el perfil de cada persona en la lista de abajo, o agréguela aquí antes de que entre.</p>
-    <div class="row" style="flex-wrap:nowrap;gap:6px"><input id="perfil-nuevo" type="email" inputmode="email" autocapitalize="off" placeholder="correo@sistronic.com.co" style="flex:1;min-width:0"><select id="perfil-nuevo-r" style="flex:0 0 auto;width:auto">${Object.entries(PERFILES).map(([k, t]) => `<option value="${k}">${esc(t)}</option>`).join('')}</select></div>
+    <div class="row" style="flex-wrap:nowrap;gap:6px"><input id="perfil-nuevo" type="email" inputmode="email" autocapitalize="off" placeholder="correo@sistronic.com.co" style="flex:1;min-width:0"><select id="perfil-nuevo-r" style="flex:0 0 auto;width:auto">${Object.entries(defsPerfiles()).map(([k, t]) => `<option value="${k}">${esc(t.nombre)}</option>`).join('')}</select></div>
     <button class="btn primary" data-act="perfil-agregar" ${ocup ? 'disabled' : ''}>Asignar perfil</button>
     ${perfilEstado && !listados.has(perfilEstado.email) && !faltan.includes(perfilEstado.email) ? `<div class="note ${perfilEstado.estado === 'ok' ? 'ok' : ''}">${perfilEstado.estado === 'guardando' ? '<span class="spin"></span> Guardando…' : esc(perfilEstado.msg)}</div>` : ''}
     ${faltan.length ? `<div class="hint" style="margin:6px 0 0">Con perfil, pero todavía no abren la app:</div><div class="list">${faltan.map(e => `<div class="item usr"><span class="t">${esc(e)}</span><span class="a"></span>${vPerfilSel(e)}</div>`).join('')}</div>` : ''}
@@ -5561,7 +5797,7 @@ const solTotalAprob = x => Number(x.totalAprobado) || solTotalLin(solLineasAprob
 const solTitulo = d => [d.cliente || 'Sin cliente', d.cot ? 'COT ' + d.cot : ''].filter(Boolean).join(' · ');
 const solDias = (a, b) => { const x = parseISO(a), y = parseISO(b || a); return x && y ? Math.max(1, Math.round((y - x) / 864e5) + 1) : 1; };
 const solPend = () => Object.values(SOL.todas).filter(x => x.estado === 'pendiente' && x.email !== correoActual()).length;
-const pendAprob = () => admPend() + (esAdmin() ? solPend() : 0);
+const pendAprob = () => admPend() + (puede('apS') ? solPend() : 0);
 const solConceptos = () => Object.keys((S && S.listas) || LISTAS_DEF);
 const solTxtLinea = a => a.c + (a.det ? ' - ' + a.det : '');
 const solMiasLista = () => Object.values(SOL.mias).filter(x => x.estado !== 'anulado').sort((a, b) => String(b.enviado).localeCompare(String(a.enviado)));
@@ -5571,7 +5807,7 @@ const solFirmaOk = f => typeof f === 'string' && /^data:image\/png;base64,/.test
 function fbEscucharMisSols() {
   const M = FBX.M, email = FBX.email;
   FBX.subs.push(M.onSnapshot(M.query(M.collection(FBX.db, 'solicitudes'), M.where('email', '==', email)), sn => {
-    const o = {}; sn.forEach(d => { o[d.id] = { ...d.data(), _id: d.id }; }); SOL.mias = o; SOL.listo = true; SOL.error = '';
+    const o = {}; sn.forEach(d => { o[d.id] = { ...d.data(), _id: d.id }; }); SOL.mias = o; SOL.listo = true; SOL.error = ''; try { notiMisSols(o); } catch (e) { console.error(e); }
     for (const x of Object.values(o)) {
       if (x.estado === 'aprobado' && !x.viajeCreado) solAplicarAprobada(x).catch(e => console.warn('solicitud aprobada', e));
       else if (x.estado === 'aprobado' && !x.arch && GW.valido()) solSubirDrive(x).catch(e => console.warn('FO-AD-02 a Drive', e));
@@ -5582,7 +5818,7 @@ function fbEscucharMisSols() {
 function fbEscucharSols() {
   const M = FBX.M;
   FBX.subs.push(M.onSnapshot(M.collection(FBX.db, 'solicitudes'), sn => {
-    const o = {}; sn.forEach(d => { o[d.id] = { ...d.data(), _id: d.id }; }); SOL.todas = o;
+    const o = {}; sn.forEach(d => { o[d.id] = { ...d.data(), _id: d.id }; }); SOL.todas = o; try { notiSols(o); } catch (e) { console.error(e); }
     if (modoAdmin && !SOL.ajuste && !SOL.devolviendo && !SOL.decidiendo) render(); else pintarAdmSwitch();
   }, e => console.warn('solicitudes', e)));
 }
@@ -5762,7 +5998,7 @@ function vSolDetalle(x, adm) {
     if (['pendiente', 'devuelto'].includes(x.estado)) h += `<div class="row adm-dec"><button class="btn ${x.estado === 'devuelto' ? 'primary' : ''}" data-act="sol-editar" data-id="${esc(x._id)}">✎ ${x.estado === 'devuelto' ? 'Corregir y reenviar' : 'Corregir'}</button><button class="btn ${SOL.anulando === x._id ? 'danger' : ''}" data-act="sol-anular" data-id="${esc(x._id)}">${SOL.anulando === x._id ? '¿Anular? Toque otra vez' : 'Anular solicitud'}</button></div>`;
     return h;
   }
-  if (!esAdmin()) return h;
+  if (!puede('apS')) return h;
   if (x.email === correoActual()) return h + (x.estado === 'pendiente' ? `<div class="note">${NADIE_PROPIO}</div>` : '');
   if (SOL.pideFirma && !S.firma && x.estado !== 'aprobado') h += `<div class="card form" id="sol-firma"><b>Para aprobar necesita su firma</b><p class="hint" style="margin:0">Se pondrá en <b>REVISÓ</b> y <b>APROBÓ</b> del formato. Se guarda una sola vez.</p>${vFirmaCfg().replace(/<p class="hint"[^>]*>Se pone en[\s\S]*?<\/p>/, '')}</div>`;
   if (SOL.devolviendo) h += `<div class="card form adm-dec"><label class="field"><span>Motivo de la devolución</span><textarea id="sol-nota" rows="3" placeholder="Ej.: el hotel en Barranquilla está en $120.000"></textarea></label><div class="row"><button class="btn danger" data-act="sol-devolver-ok" ${SOL.decidiendo ? 'disabled' : ''}>↩ Devolver al trabajador</button><button class="btn" data-act="sol-adm-cancelar">Cancelar</button></div></div>`;
@@ -5777,10 +6013,10 @@ function vSolDetalle(x, adm) {
 function vSolAprob() {
   if (SOL.admAbierta) { const x = SOL.todas[SOL.admAbierta]; if (x) return vSolDetalle(x, true); SOL.admAbierta = ''; }
   const todas = Object.values(SOL.todas).filter(x => x.estado !== 'anulado'), cuenta = e => todas.filter(x => x.estado === e).length;
-  const yo = correoActual(), mias = x => x.decididoPor === yo, soloMias = esAdmin() && SOL.soloMias && SOL.filtro !== 'pendiente';
+  const yo = correoActual(), mias = x => x.decididoPor === yo, soloMias = puede('apS') && SOL.soloMias && SOL.filtro !== 'pendiente';
   const lista = todas.filter(x => x.estado === SOL.filtro && (!soloMias || mias(x))).sort((a, b) => String(b.decididoEn || b.enviado).localeCompare(String(a.decididoEn || a.enviado)));
-  let h = (esAdmin() ? vSolHistorial(todas) : '') + `<div class="seg adm-seg" role="group">${['pendiente', 'aprobado', 'devuelto'].map(e => `<button aria-pressed="${SOL.filtro === e}" data-act="sol-filtro" data-f="${e}">${e === 'pendiente' ? 'Pendientes' : e === 'aprobado' ? 'Aprobadas' : 'Devueltas'} <b>${cuenta(e)}</b></button>`).join('')}</div>`;
-  if (SOL.filtro !== 'pendiente' && esAdmin()) h += `<div class="seg sol-mias" role="group"><button aria-pressed="${!soloMias}" data-act="sol-mias" data-v="">Todas</button><button aria-pressed="${soloMias}" data-act="sol-mias" data-v="1">Solo las mías</button></div>`;
+  let h = (puede('apS') ? vSolHistorial(todas) : '') + `<div class="seg adm-seg" role="group">${['pendiente', 'aprobado', 'devuelto'].map(e => `<button aria-pressed="${SOL.filtro === e}" data-act="sol-filtro" data-f="${e}">${e === 'pendiente' ? 'Pendientes' : e === 'aprobado' ? 'Aprobadas' : 'Devueltas'} <b>${cuenta(e)}</b></button>`).join('')}</div>`;
+  if (SOL.filtro !== 'pendiente' && puede('apS')) h += `<div class="seg sol-mias" role="group"><button aria-pressed="${!soloMias}" data-act="sol-mias" data-v="">Todas</button><button aria-pressed="${soloMias}" data-act="sol-mias" data-v="1">Solo las mías</button></div>`;
   if (!fbListo()) h += `<div class="note">Las solicitudes llegan por la base central (Firebase). ${FBX.estado === 'conectando' ? 'Conectando…' : 'Revise la conexión.'}</div>`;
   if (!lista.length) h += `<div class="empty">${SOL.filtro === 'pendiente' ? 'No hay solicitudes de viáticos por aprobar. 🎉<br><small>Aquí aparecen las que los trabajadores envían antes de viajar.</small>' : 'No hay solicitudes en esta lista.'}</div>`;
   return h + `<div class="list adm-list">${lista.map(x => vSolItem(x, 'sol-adm-abrir')).join('')}</div>`;
@@ -5795,7 +6031,7 @@ function vSolHistorial(todas) {
 }
 async function solDecidir(estado, nota) {
   const x = SOL.todas[SOL.admAbierta]; if (!x || SOL.decidiendo) return;
-  if (!esAdmin() || x.email === correoActual()) { toast(NADIE_PROPIO.slice(3)); return; }
+  if (!puede('apS') || x.email === correoActual()) { toast(NADIE_PROPIO.slice(3)); return; }
   if (!fbListo()) { toast('Sin conexión con la base central. Intente otra vez en un momento.'); return; }
   if (estado === 'aprobado' && !S.firma) { SOL.pideFirma = true; render(); setTimeout(() => $('#sol-firma')?.scrollIntoView({ block: 'center' }), 50); return; }
   if (estado === 'aprobado' && SOL.ajuste && !SOL.ajuste.some(a => Number(a.v) > 0 && Number(a.n) > 0)) { toast('Ponga al menos un valor'); return; }
@@ -5963,7 +6199,7 @@ async function solDescargar(id, adm, tipo) {
 }
 /* Avisos de la campana */
 function solAvisos() {
-  const out = [];
+  const out = []; if (!puede('sol')) return out;
   for (const x of solMiasLista()) if (x.estado === 'devuelto') out.push({ h: `<div class="note">↩ <b>Su solicitud ${esc(x.consecutivo)} fue devuelta</b>${x.nota ? ': ' + esc(x.nota) : ''}.<div class="row" style="margin-top:8px"><button class="btn" data-act="sol-abrir" data-id="${esc(x._id)}">Corregir la solicitud</button></div></div>` });
   return out;
 }
@@ -6037,6 +6273,10 @@ document.addEventListener('click', async e => {
     case 'menu-cerrar': cerrarMenu(); break;
     case 'menu-viajes': cerrarMenu(); if (modoAdmin) ponerModoAdmin(false); abrirViajes(); break;
     case 'avisos': abrirAvisos(); break;
+    case 'noti-ir': notiAbrir(t.dataset.id); break;
+    case 'noti-leidas': notiLeerTodas(); abrirAvisos(); break;
+    case 'noti-activar': notiActivar(); break;
+    case 'noti-ahorano': try { localStorage.setItem(notiK('noti:ahorano'), '1'); } catch {} pintarAvisosBtn(); if ($('.avisos-sheet')) abrirAvisos(); break;
     case 'sol-ir': if (modoAdmin) ponerModoAdmin(false); tab = 'solicitudes'; SOL.abierta = ''; render(); window.scrollTo(0, 0); break;
     case 'sol-nueva-menu': if (modoAdmin) ponerModoAdmin(false); tab = 'solicitudes'; SOL.abierta = ''; cfgAbierta = false; // sigue en 'sol-nueva'
     case 'sol-nueva': if (!fbListo()) fbReintentar(); SOL.form = solNuevoForm(); render(); window.scrollTo(0, 0); break;
@@ -6081,6 +6321,12 @@ document.addEventListener('click', async e => {
     case 'drw-admin': cerrarMenu(); cfgAbierta = true; abrirAdmin('menu'); break;
     case 'admin-usr': cerrarMenu(); cfgAbierta = true; if (modoAdmin) ponerModoAdmin(false); abrirAdmin('usuarios'); break;
     case 'usr-filtro': USR.filtro = t.dataset.f; render(); break;
+    case 'usr-tab': USR.tab = t.dataset.v; PERFED = null; perfMsg = null; perfBorrar = ''; render(); window.scrollTo(0, 0); break;
+    case 'perf-nuevo': PERFED = { id: '', nombre: '', desc: '', p: pset(['via', 'sol', 'tq']) }; perfMsg = null; render(); window.scrollTo(0, 0); break;
+    case 'perf-editar': { const x = defsPerfiles()[t.dataset.id]; if (!x) break; PERFED = { id: t.dataset.id, nombre: x.nombre, desc: x.desc || '', p: { ...(x.p || {}) } }; perfMsg = null; render(); window.scrollTo(0, 0); break; }
+    case 'perf-cancelar': PERFED = null; perfMsg = null; render(); window.scrollTo(0, 0); break;
+    case 'perf-guardar': guardarDefPerfil(); break;
+    case 'perf-borrar': if (perfBorrar !== t.dataset.id) { perfBorrar = t.dataset.id; render(); break; } borrarDefPerfil(t.dataset.id); break;
     case 'adm-modo': cerrarMenu(); ponerModoAdmin(t.dataset.m === 'aprob'); if (modoAdmin) tab = 'inicio'; ADM.abierta = ''; if (modoAdmin && ADM.vista && ADM.vista !== 'leg') cursoIniciar(); render(); window.scrollTo(0, 0); break;
     case 'adm-filtro': ADM.filtro = t.dataset.f; render(); break;
     case 'adm-vista': ADM.vista = t.dataset.v; if (ADM.vista !== 'leg') cursoIniciar(); render(); window.scrollTo(0, 0); break;
@@ -6243,6 +6489,7 @@ document.addEventListener('input', e => {
 document.addEventListener('change', async e => {
   const el = e.target;
   if (el.dataset.perfil) { guardarPerfil(el.dataset.perfil, el.value); return; }
+  if (el.dataset.perm && PERFED) { perfLeerForm(); if (el.dataset.perm === 'via') render(); return; }
   if (el.dataset.sf === 'viajeId' && SOL.form) { const v = S.viajes.find(x => x.id === el.value); if (v) Object.assign(SOL.form, { cliente: v.cliente || '', cot: v.cot || '', servicio: v.servicio || '', os: v.os || '', ciudad: v.ciudad || SOL.form.ciudad, inicio: v.inicio || SOL.form.inicio, fin: v.fin || SOL.form.fin, centroCosto: v.centroCosto || SOL.form.centroCosto }); const y = window.scrollY; render(); window.scrollTo(0, y); }
   if ((el.dataset.sf === 'inicio' || el.dataset.sf === 'fin') && SOL.form) { const f = SOL.form; if (f.inicio && (!f.fin || f.fin < f.inicio)) f.fin = f.inicio; const n = solDias(f.inicio, f.fin); f.lineas.forEach(a => { if (a.auto) a.n = solDiasDe(a.c, n); }); const y = window.scrollY; render(); window.scrollTo(0, y); }
   if (el.id === 'pv-nit') buscarRUESProveedor(false);
@@ -6594,6 +6841,7 @@ function vTqBanner() {
   return `<button class="note tq-banner" data-act="tq-ir">✈️ <b>${n === 1 ? 'Tiene 1 tiquete aéreo por asignar' : `Tiene ${n} tiquetes aéreos por asignar`}</b><span>Ya está registrado como pagado por Sistronic. Toque para escoger el viaje →</span></button>`;
 }
 function tqAviso() {
+  if (!puede('tq')) return null;
   if (!(window.Android && Android.web && GW.ls('email'))) return null;
   const n = tqPendientes().length;
   if (n) return { h: `<div class="note">✈️ <b>${n === 1 ? '1 tiquete aéreo por asignar' : n + ' tiquetes aéreos por asignar'}</b>. Ya quedó registrado como pagado por Sistronic.<div class="row" style="margin-top:8px"><button class="btn" data-act="tq-ir">Asignar al viaje</button></div></div>` };
@@ -6620,6 +6868,7 @@ function tqAviso() {
   render();
   // Guía de la clave de IA: no depende de que la sincronización termine (puede quedar esperando un toque)
   leerModoAdmin(); navRestaurar(); if (tienePanel()) setTimeout(admCargar, 1500);
+  try { const q = new URLSearchParams(location.search), n = q.get('noti'); if (n) { q.delete('noti'); history.replaceState(history.state, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash); setTimeout(() => notiAbrir(n), 2500); } } catch {}
   setTimeout(cargarAprobadores, 2000); setTimeout(() => { reverificarExterno(); cargarExternosAdmin(); }, 3000); setInterval(() => { if (document.visibilityState === 'visible') cargarAprobadores(); }, 600000);
   // Enlace desde la app de Órdenes de servicio (?os=3201&cliente=Abbott&cot=34-2): abre "Registrar gasto" con la OS ya puesta
   try {
@@ -6661,6 +6910,7 @@ function tqAviso() {
     // Actualización automática: busca versión nueva al abrir y al volver a la app, y recarga cuando el service worker nuevo toma control
     const habia = !!navigator.serviceWorker.controller; let recargado = false;
     navigator.serviceWorker.addEventListener('controllerchange', () => { if (habia && !recargado) { recargado = true; location.reload(); } });
+    navigator.serviceWorker.addEventListener('message', e => { const d = e.data || {}; if (d.noti) notiAbrir(d.noti); }); // toque en una notificación del celular
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
       reg.update().catch(() => {});
       document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
