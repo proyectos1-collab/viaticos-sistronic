@@ -1942,6 +1942,7 @@ function iaErrorES(status, msg) {
   if (status === 400) return 'Gemini no pudo procesar la foto. Intente con una foto más clara.';
   return 'Gemini no respondió (error ' + status + '). Intente de nuevo.';
 }
+const iaDeEsta = () => !SM || !SM.cuenta || SM.cuenta === GW.ls('email'); // la clave cargada en memoria es de la cuenta abierta
 async function cargarIA() { try { const x = await DB.get('ia'); if (x) IA = Object.assign(IA, x); } catch {} }
 async function guardarIA() { await DB.set('ia', IA); try { if (S) { await sellar(); if (sellar.cambio) programarSync(); } } catch (e) { console.error(e); } }
 const iaLista = () => !!(IA.key && IA.key.trim());
@@ -3570,6 +3571,8 @@ async function sincronizar(manual) {
     // Otra cuenta en este dispositivo: se guarda una copia local de los datos anteriores y se empieza con los de la nueva cuenta
     if (M.cuenta && email && M.cuenta !== email) {
       await DB.set('respaldo:' + M.cuenta, JSON.parse(JSON.stringify(S)));
+      // v89: la clave de IA es de cada cuenta. Se guarda la de la cuenta anterior y se toma la de la nueva (o ninguna), nunca se hereda
+      await DB.set('ia:' + M.cuenta, { ...IA }); IA = Object.assign({ key: '', modelo: IA.modelo || 'gemini-flash-latest', auto: true, propia: false, borrada: 0 }, (await DB.get('ia:' + email)) || {}); await DB.set('ia', IA);
       const v = nuevoViaje(); S = { viajes: [v], activo: v.id, listas: JSON.parse(JSON.stringify(LISTAS_DEF)), perfil: {} };
       await DB.set('state', S);
       SM = { recs: {}, del: {}, fv: {}, primera: true, cuenta: email, ultima: 0, nuevo: true }; M = SM;
@@ -4424,7 +4427,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '88 (28/11/2026)';
+const APP_VERSION = '89 (29/11/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -4842,6 +4845,7 @@ async function fbPublicarUsuario(forzar) {
   const email = correoActual(); if (!email || email !== FBX.email) return;
   try {
     const d = datosResumen();
+    if (!iaDeEsta()) return; // recién cambió de cuenta: espera a que la sincronización traiga la clave de esta cuenta
     d.ia = iaLista() ? { h: (await sha256Hex('viaticos-ia|' + IA.key.trim())).slice(0, 16), propia: !!IA.propia } : null;
     const mg = migDe(email), datos = { ...d, email, rol: rolDe(email), firma: S.firma && S.firma.length < 300000 ? S.firma : '', mig: mg ? { ok: !!mg.ok, fecha: mg.fecha || '', viajes: mg.viajes || 0, gastos: mg.gastos || 0, anticipos: mg.anticipos || 0, cortes: mg.cortes || 0, dif: mg.dif || [] } : null }, h = JSON.stringify(datos);
     if (!forzar && h === FBX.usrH) return;
@@ -5197,7 +5201,7 @@ async function publicarResumen(forzar) {
   if (!enAndroidGoogle() || !GW.valido() || !S || resPublicando || syncCorriendo) return;
   const email = correoActual(); if (!email) return;
   const d = datosResumen(), k = 'res:' + email;
-  d.ia = iaLista() ? { h: (await sha256Hex('viaticos-ia|' + IA.key.trim())).slice(0, 16), propia: !!IA.propia } : null; // huella: no deja recuperar la clave
+  d.ia = !iaDeEsta() ? undefined : iaLista() ? { h: (await sha256Hex('viaticos-ia|' + IA.key.trim())).slice(0, 16), propia: !!IA.propia } : null; // huella: no deja recuperar la clave
   const huella = JSON.stringify(d);
   let prev = {}; try { prev = JSON.parse(localStorage.getItem(k) || '{}'); } catch {}
   if (!forzar && prev.h === huella && Date.now() - (prev.t || 0) < 3600000) return;
@@ -6871,7 +6875,7 @@ function tqAviso() {
 (async function init() {
   const t0 = Date.now();
   try { $('#splash-logo').src = LOGO; $('#hdr-logo').src = LOGO; } catch {}
-  await cargar(); await cargarIA();
+  await cargar(); await cargarIA(); try { await metaSync(); } catch {}
   try { aplicarCentral(); } catch (e) { console.error(e); }
   try { const em = window.Android && Android.web && GW.ls('email'); if (em && !(await correoPermitido(em))) { Android.logoutSilencioso(); loginEstado = { cargando: false, msg: `La cuenta ${em} no tiene acceso. ${textoAcceso()}`, config: false }; } } catch {}
   try { pintarLogin(); } catch {}
