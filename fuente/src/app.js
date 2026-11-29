@@ -1236,7 +1236,14 @@ function iaErrorES(status, msg) {
 }
 const iaDeEsta = () => !SM || !SM.cuenta || SM.cuenta === GW.ls('email'); // la clave cargada en memoria es de la cuenta abierta
 async function cargarIA() { try { const x = await DB.get('ia'); if (x) IA = Object.assign(IA, x); } catch {} }
-async function guardarIA() { await DB.set('ia', IA); try { if (S) { await sellar(); if (sellar.cambio) programarSync(); } } catch (e) { console.error(e); } }
+async function guardarIA() {
+  await DB.set('ia', IA); try { if (S) { await sellar(); if (sellar.cambio) programarSync(); } } catch (e) { console.error(e); }
+  iaCodigoCalc(); // v92: la huella nueva se publica de una vez (antes esperaba hasta 5 minutos con la app abierta y el aviso de clave repetida quedaba viejo)
+  setTimeout(() => { try { fbPublicarUsuario(true); } catch {} try { publicarResumen(true); } catch {} }, 1500);
+}
+// Código corto de la clave (4 letras de su huella): sirve para comparar en Usuarios sin mostrar la clave
+let iaCodigo = '';
+async function iaCodigoCalc() { iaCodigo = iaLista() ? (await sha256Hex('viaticos-ia|' + IA.key.trim())).slice(0, 4).toUpperCase() : ''; const el = $('#ia-codigo'); if (el) el.textContent = iaCodigo; return iaCodigo; }
 const iaLista = () => !!(IA.key && IA.key.trim());
 let iaLeyendo = false;
 
@@ -1382,6 +1389,7 @@ function vIA() {
     <p class="hint" style="margin:0">Al tomar la foto de una factura, la app la envía a Gemini de Google y llena sola el valor, la fecha, el proveedor, el N° de factura y el concepto. Usted revisa y guarda. Sin internet o sin clave, todo sigue funcionando a mano.</p>
     <label class="field"><span>Clave de API de Gemini</span>
       <div class="row" style="flex-wrap:nowrap"><input id="ia-key" type="password" autocomplete="off" spellcheck="false" placeholder="AIza…" value="${esc(IA.key)}" style="flex:1;min-width:0"><button class="btn" type="button" data-act="ia-ver" style="flex:0 0 auto">Ver</button></div></label>
+    ${iaLista() ? `<p class="hint" style="margin:0">Código de su clave: <b id="ia-codigo">${esc(iaCodigo)}</b>. En Usuarios, el administrador ve este mismo código; si dos personas tienen el mismo código, usan la misma clave.</p>` : ''}
     <label class="field"><span>Modelo</span><input id="ia-modelo" value="${esc(IA.modelo)}" spellcheck="false"></label>
     <label class="row" style="align-items:center;gap:10px;flex-wrap:nowrap"><input id="ia-auto" type="checkbox" ${IA.auto ? 'checked' : ''} style="width:22px;height:22px;flex:0 0 22px;min-width:0"> <span style="flex:1">Leer la factura automáticamente al tomar la foto</span></label>
     <div class="row"><button class="btn primary" data-act="ia-probar">Probar clave</button>${IA.key ? '<button class="btn" data-act="ia-borrar">Borrar clave</button>' : ''}</div>
@@ -1430,7 +1438,7 @@ function ofrecerClaveIA(forzar) {
       const k = cont.querySelector('#ia-guia-key').value.replace(/[^\x21-\x7E]/g, '');
       if (k.length < 20) return st('⚠ La clave está incompleta. Cópiela otra vez completa desde Google AI Studio.');
       b.disabled = true; st('<span class="spin"></span> Probando la clave…');
-      const antes = IA.key; IA.key = k;
+      const antes = IA.key; IA.key = k; IA.cambio = new Date().toISOString();
       try {
         const r = await iaFetch({ contents: [{ parts: [{ text: 'Responda solo: OK' }] }], generationConfig: { maxOutputTokens: 5 } }, { intentos: 1, maxModelos: 3, porLlamada: 15000, total: 35000, progreso: t => st(esc(t)) });
         const j = await r.json().catch(() => ({}));
@@ -2729,7 +2737,7 @@ function registros() {
   R.cfg = { listas: S.listas || null, empresa: S.empresa || null, conceptosCfg: S.conceptosCfg || null, conceptosOff: S.conceptosOff || null, firma: S.firma || '', firmaQuitada: S.firmaQuitada || 0, osClientes: S.osClientes || null };
   for (const [k, x] of Object.entries(S.perfil || {})) R.cfg['perfil.' + k] = x;
   for (const [k, x] of Object.entries(S.drive || {})) R.cfg['drive.' + k] = x;
-  R.ia = { key: IA.key || '', modelo: IA.modelo || '', auto: IA.auto !== false, propia: !!IA.propia, borrada: IA.borrada || 0 };
+  R.ia = { key: IA.key || '', modelo: IA.modelo || '', auto: IA.auto !== false, propia: !!IA.propia, borrada: IA.borrada || 0, cambio: IA.cambio || '' };
   return R;
 }
 /* Marca la fecha de cambio de cada registro modificado desde el último guardado */
@@ -2804,7 +2812,7 @@ function aplicarRegistros(F) {
   S.tiquetes = T; if (F.recs.tqx && F.recs.tqx.d && F.recs.tqx.d.v) S.tqVistos = F.recs.tqx.d.v;
   const c = F.recs.cfg && F.recs.cfg.d;
   const ia = F.recs.ia && F.recs.ia.d;
-  if (ia) { IA = Object.assign(IA, ia); DB.set('ia', IA); }
+  if (ia) { const k0 = IA.key; IA = Object.assign(IA, ia); DB.set('ia', IA); if (IA.key !== k0) { iaCodigoCalc().catch(() => {}); setTimeout(() => { try { fbPublicarUsuario(true); } catch {} }, 1500); } }
   if (c) {
     if (c.listas) S.listas = c.listas; if (c.empresa) S.empresa = c.empresa; if (c.conceptosCfg) S.conceptosCfg = c.conceptosCfg; if (c.conceptosOff) S.conceptosOff = c.conceptosOff;
     if (typeof c.firma === 'string') S.firma = c.firma;
@@ -3724,7 +3732,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '91 (29/11/2026)';
+const APP_VERSION = '92 (29/11/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -4143,7 +4151,7 @@ async function fbPublicarUsuario(forzar) {
   try {
     const d = datosResumen();
     if (!iaDeEsta()) return; // recién cambió de cuenta: espera a que la sincronización traiga la clave de esta cuenta
-    d.ia = iaLista() ? { h: (await sha256Hex('viaticos-ia|' + IA.key.trim())).slice(0, 16), propia: !!IA.propia } : null;
+    d.ia = iaLista() ? { h: (await sha256Hex('viaticos-ia|' + IA.key.trim())).slice(0, 16), propia: !!IA.propia, f: IA.cambio || '' } : null;
     const mg = migDe(email), datos = { ...d, email, rol: rolDe(email), firma: S.firma && S.firma.length < 300000 ? S.firma : '', mig: mg ? { ok: !!mg.ok, fecha: mg.fecha || '', viajes: mg.viajes || 0, gastos: mg.gastos || 0, anticipos: mg.anticipos || 0, cortes: mg.cortes || 0, dif: mg.dif || [] } : null }, h = JSON.stringify(datos);
     if (!forzar && h === FBX.usrH) return;
     await FBX.M.setDoc(FBX.M.doc(FBX.db, 'usuarios', email), { ...datos, ultima: new Date().toISOString(), t: FBX.M.serverTimestamp() });
@@ -4498,7 +4506,7 @@ async function publicarResumen(forzar) {
   if (!enAndroidGoogle() || !GW.valido() || !S || resPublicando || syncCorriendo) return;
   const email = correoActual(); if (!email) return;
   const d = datosResumen(), k = 'res:' + email;
-  d.ia = !iaDeEsta() ? undefined : iaLista() ? { h: (await sha256Hex('viaticos-ia|' + IA.key.trim())).slice(0, 16), propia: !!IA.propia } : null; // huella: no deja recuperar la clave
+  d.ia = !iaDeEsta() ? undefined : iaLista() ? { h: (await sha256Hex('viaticos-ia|' + IA.key.trim())).slice(0, 16), propia: !!IA.propia, f: IA.cambio || '' } : null; // huella: no deja recuperar la clave
   const huella = JSON.stringify(d);
   let prev = {}; try { prev = JSON.parse(localStorage.getItem(k) || '{}'); } catch {}
   if (!forzar && prev.h === huella && Date.now() - (prev.t || 0) < 3600000) return;
@@ -4619,7 +4627,8 @@ function iaUsrTxt(u, comp) {
   if (u.ia === undefined) return '';
   if (!u.ia) return '<span class="s" style="grid-column:1/-1">🔑 Sin clave de IA (llena las facturas a mano)</span>';
   const otros = comp[u.email];
-  return otros ? `<span class="s ia-comp" style="grid-column:1/-1">⚠️ Usa la <b>misma clave de IA</b> que ${otros.map(x => esc(x.nombre)).join(', ')}</span>` : '<span class="s" style="grid-column:1/-1">🔑 Clave de IA propia</span>';
+  const cod = String(u.ia.h || '').slice(0, 4).toUpperCase(), cuando = u.ia.f ? ' · cambiada ' + fmtFH(u.ia.f) : '';
+  return otros ? `<span class="s ia-comp" style="grid-column:1/-1">⚠️ Usa la <b>misma clave de IA</b> que ${otros.map(x => esc(x.nombre)).join(', ')} <small>(código ${esc(cod)}${esc(cuando)})</small></span>` : `<span class="s" style="grid-column:1/-1">🔑 Clave de IA propia <small>(código ${esc(cod)}${esc(cuando)})</small></span>`;
 }
 // v85: pestañas Personas / Perfiles
 function vAdmUsuarios() {
@@ -5800,7 +5809,7 @@ document.addEventListener('input', e => {
   if (el.id === 'emp-logo-file' && el.files[0] && EMPED) { leerLogo(el.files[0]).then(u => { EMPED.logo = u; render(); }, er => toast(er.message || 'No se pudo leer la imagen')); }
   if (el.id === 'emp-nit') { S.empresa = Object.assign(S.empresa || {}, { nit: soloDig(el.value) }); guardar(); }
   if (el.id === 'dr-correos') { driveCfg().correos = el.value; guardar(); }
-  if (el.id === 'ia-key') { IA.key = el.value.trim(); IA.propia = !!IA.key; guardarIA(); }
+  if (el.id === 'ia-key') { IA.key = el.value.trim(); IA.propia = !!IA.key; IA.cambio = new Date().toISOString(); guardarIA(); }
   if (el.id === 'ia-modelo') { IA.modelo = el.value.trim() || IA_MODELOS[0]; guardarIA(); }
   if (el.id === 'cp-buscar') { cpBuscar = el.value; const pos = el.selectionStart; render(); const n = $('#cp-buscar'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch {} } }
   if (el.dataset.lista) { S.listas[el.dataset.lista] = el.value.split('\n').map(s => s.trim()).filter(Boolean); guardar(); }
@@ -6173,7 +6182,7 @@ function tqAviso() {
 (async function init() {
   const t0 = Date.now();
   try { $('#splash-logo').src = LOGO; $('#hdr-logo').src = LOGO; } catch {}
-  await cargar(); await cargarIA(); try { await metaSync(); } catch {}
+  await cargar(); await cargarIA(); try { await metaSync(); } catch {} iaCodigoCalc().catch(() => {});
   try { aplicarCentral(); } catch (e) { console.error(e); }
   try { const em = window.Android && Android.web && GW.ls('email'); if (em && !(await correoPermitido(em))) { Android.logoutSilencioso(); loginEstado = { cargando: false, msg: `La cuenta ${em} no tiene acceso. ${textoAcceso()}`, config: false }; } } catch {}
   try { pintarLogin(); } catch {}
