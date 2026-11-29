@@ -2532,23 +2532,28 @@ const GW = {
   /* Pide un token. Llamar dentro de un toque del usuario para que Google pueda abrir su ventana. */
   pedir(forzarCuenta) {
     if (this.valido()) return Promise.resolve(this.tok);
-    if (this.pendiente) return this.pendiente;
+    if (this.pendiente && !forzarCuenta) return this.pendiente; // el botón Iniciar sesión siempre abre una ventana nueva (no espera un intento viejo)
     if (!GOOGLE_CLIENT_ID) return Promise.reject(Object.assign(new Error('Falta configurar el acceso de la app en Google Cloud (ID de cliente web).'), { config: true }));
-    const go = () => new Promise((res, rej) => {
+    const go = () => new Promise((res0, rej0) => {
+      // v90: en celulares Google a veces avisa "ventana cerrada" justo antes de entregar el permiso. Se espera unos segundos
+      // antes de darlo por cancelado; si el permiso llega, se entra de una vez (antes tocaba darle Iniciar sesión dos veces).
+      let fin = false, espera = 0;
+      const res = t => { if (fin) return; fin = true; clearTimeout(espera); res0(t); }, rej = e => { if (fin) return; fin = true; clearTimeout(espera); rej0(e); };
       const c = google.accounts.oauth2.initTokenClient({
         client_id: GOOGLE_CLIENT_ID, scope: G_SCOPES + (tqOn() ? ' ' + GMAIL_RO : ''), include_granted_scopes: true,
         callback: r => {
           if (r && r.access_token) { this.ls('scope', r.scope || ''); this.tok = r.access_token; this.exp = Date.now() + (Number(r.expires_in) || 3600) * 1000; try { localStorage.setItem('g:tok', JSON.stringify([this.tok, this.exp])); } catch {} res(this.tok); setTimeout(() => { window.programarSync && programarSync(800); window.programarVivo && programarVivo(5000); window.fbConectar && fbConectar(); }, 0); }
           else rej(new Error(r && r.error === 'access_denied' ? 'Inicio de sesión cancelado.' : 'Google no entregó el permiso (' + ((r && r.error) || 'sin respuesta') + ').'));
         },
-        error_callback: e => rej(new Error(e && e.type === 'popup_closed' ? 'Inicio de sesión cancelado.' : e && e.type === 'popup_failed_to_open' ? 'El navegador bloqueó la ventana de Google. Toque el botón otra vez.' : 'No se pudo abrir el inicio de sesión de Google.'))
+        error_callback: e => { if (e && e.type === 'popup_closed') { clearTimeout(espera); espera = setTimeout(() => rej(new Error('Inicio de sesión cancelado.')), 8000); return; } rej(new Error( e && e.type === 'popup_failed_to_open' ? 'El navegador bloqueó la ventana de Google. Toque el botón otra vez.' : 'No se pudo abrir el inicio de sesión de Google.')); }
       });
       const em = this.ls('email');
       c.requestAccessToken(forzarCuenta || !em ? { prompt: 'select_account' } : { prompt: '', login_hint: em });
     });
     const pr = (window.google && google.accounts && google.accounts.oauth2) ? go() : this.cargarGIS().then(go);
-    this.pendiente = pr.finally(() => { this.pendiente = null; });
-    return this.pendiente;
+    const p = pr.finally(() => { if (this.pendiente === p) this.pendiente = null; });
+    this.pendiente = p;
+    return p;
   },
   async api(method, url, body, ctype) {
     const t = await this.pedir();
@@ -3719,7 +3724,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '89 (29/11/2026)';
+const APP_VERSION = '90 (29/11/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
