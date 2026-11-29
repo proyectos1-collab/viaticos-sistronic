@@ -381,7 +381,7 @@ function render0() {
   if (modoAdmin && !tienePanel()) modoAdmin = false;
   const enAjustes = ['config', 'conceptos', 'admin'].includes(tab);
   if (!modoAdmin && !haceViaticos() && tienePanel() && !enAjustes) modoAdmin = true; // Administración y Contabilidad no llevan viáticos propios
-  if (!haceViaticos() && !enAjustes && !tienePanel()) tab = 'config';
+  if (correoActual() && !haceViaticos() && !enAjustes && !tienePanel()) tab = 'config';
   if ((tab === 'facturas' && !puede('fac')) || (tab === 'tiquetes' && !puede('tq')) || (tab === 'solicitudes' && !puede('sol'))) tab = 'inicio';
   if (tab === 'conceptos' && !puede('emp')) tab = 'config';
   if (tab === 'admin' && !administra()) tab = 'config';
@@ -3724,7 +3724,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '90 (29/11/2026)';
+const APP_VERSION = '91 (29/11/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -4830,7 +4830,8 @@ function pintarLogin() {
     <p class="hint">Sus gastos se guardan en este equipo y en una carpeta privada de la app en su Google Drive, para verlos desde cualquier equipo con la misma cuenta.</p>
   </div>`;
 }
-window.onLoginOk = email => { programarSync(300); setTimeout(fbConectar, 1200); setTimeout(() => publicarResumen(true), 6000); leerModoAdmin(); if (tienePanel()) admCargar(); setTimeout(cargarAprobadores, 1500); setTimeout(cargarExternosAdmin, 2000); setTimeout(() => revisarFichas(true), 4000); loginEstado = { cargando: false, msg: '', config: false }; const p = perfil(); toast('Bienvenido, ' + (p ? p.corto : email)); pintarLogin(); render(); };
+window.onLoginOk = email => { tab = 'inicio'; cfgAbierta = false; cerrarMenu(); ADM.abierta = ''; SOL.abierta = ''; // v91: al iniciar sesión siempre abre Inicio (o el panel, si el perfil no lleva viáticos)
+  programarSync(300); setTimeout(fbConectar, 1200); setTimeout(() => publicarResumen(true), 6000); leerModoAdmin(); if (tienePanel()) admCargar(); setTimeout(cargarAprobadores, 1500); setTimeout(cargarExternosAdmin, 2000); setTimeout(() => revisarFichas(true), 4000); loginEstado = { cargando: false, msg: '', config: false }; const p = perfil(); toast('Bienvenido, ' + (p ? p.corto : email)); pintarLogin(); render(); };
 window.onLoginError = (msg, config) => { loginEstado = { cargando: false, msg, config: config === 'config' }; pintarLogin(); };
 window.onLogout = () => { pintarLogin(); render(); };
 
