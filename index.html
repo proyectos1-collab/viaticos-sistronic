@@ -4634,7 +4634,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '99 (30/11/2026)';
+const APP_VERSION = '100 (30/11/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -7049,6 +7049,8 @@ async function tqBuscar(manual) {
     const errs = (() => { try { return JSON.parse(localStorage.getItem('tq:err2') || '{}') || {}; } catch { return {}; } })();
     const nuevosL = l.filter(m => !vistos.has(m.id) && (errs[m.id] || 0) < 3);
     TQ.revividos = tqRevivir(); if (TQ.revividos) revisados++;
+    TQ.msg = 'Revisando tiquetes asignados en otras cuentas…'; pintarTQ();
+    for (const tq of tqTodos()) if (tq.estado === 'asignado' && tqDondeEsta(tq) && !tq.reg) { tqRegEscribir(tq, 'asignado', tqDondeEsta(tq)); tq.reg = 1; revisados++; } // los asignados antes de v100 entran al registro
     // v96: los tiquetes del correo que ya estaban registrados también se muestran (marcados como asignados), pedido de Andres
     { const ids = new Set(l.map(m => m.id)); TQ.enCorreo = tqTodos().filter(x => x.estado === 'asignado' && ids.has(x.msg)).map(x => x.id); try { localStorage.setItem('tq:enCorreo:' + correoActual(), JSON.stringify(TQ.enCorreo)); } catch {} }
     TQ.diag = []; TQ.encontrados = l.length; TQ.yaVistos = l.length - l.filter(m => !vistos.has(m.id)).length; TQ.sinIA = 0;
@@ -7079,6 +7081,7 @@ async function tqBuscar(manual) {
     if (e.status === 403 && /scope|insufficient|permission/i.test(e.message || '')) { GW.ls('scope', (GW.ls('scope') || '').replace(GMAIL_RO, '')); TQ.error = 'Falta el permiso para leer el correo. Toque "Permitir" otra vez.'; }
     else TQ.error = e.message || 'No se pudo revisar el correo';
   } finally { TQ.corriendo = false; TQ.msg = ''; }
+  try { if (await tqRevisarOtros(tqTodos().filter(x => x.estado === 'pendiente' || x.estado === 'otraCuenta'))) revisados++; } catch (e) { console.warn(e); }
   if (revisados) await guardar();
   if (TQ.revividos && !nuevos) toast(`${TQ.revividos === 1 ? '1 tiquete volvió' : TQ.revividos + ' tiquetes volvieron'} a Por asignar (su gasto se había borrado del viaje)`, 5000);
   if (nuevos) toast(`✈️ ${nuevos === 1 ? 'Llegó 1 tiquete aéreo' : `Llegaron ${nuevos} tiquetes aéreos`}: solo falta asignarlo${nuevos === 1 ? '' : 's'} al viaje`, 5000);
@@ -7103,12 +7106,38 @@ function tqDondeEsta(tq) {
   return null;
 }
 // Al buscar otra vez: los tiquetes asignados cuyo gasto se borró del viaje vuelven a "Por asignar" (solo facturas electrónicas)
+/* v100: registro de tiquetes en Firebase (colección "tiquetes", llave NIT_factura), para que un tiquete asignado en una cuenta
+   no se pueda asignar en otra (pasa cuando la factura se reenvía). Si Firebase no responde o faltan las reglas, la app sigue como antes. */
+const tqLlave = tq => { const f = normFact(tq && tq.g && tq.g.factura).toUpperCase(); return f.length >= 4 ? (soloDig(tq.g.nit) || 'X') + '_' + f : ''; };
+async function tqRegLeer(tq) {
+  const k = tqLlave(tq); if (!k || !fbListo() || !FBX.M.getDocFromServer) return null;
+  try { const sn = await conTope(FBX.M.getDocFromServer(FBX.M.doc(FBX.db, 'tiquetes', k)), 8000); return sn && sn.exists() ? sn.data() : null; }
+  catch (e) { console.warn('Registro de tiquetes no disponible', e && e.code); return null; }
+}
+function tqRegEscribir(tq, estado, v) {
+  const k = tqLlave(tq); if (!k || !fbListo()) return;
+  const p = perfil() || {}, d = { email: correoActual(), nombre: p.nombre || '', estado, viaje: v ? nomViaje(v) : '', factura: tq.g.factura || '', proveedor: tq.g.proveedor || '', valor: Number(tq.g.valor) || 0, fecha: new Date().toISOString() };
+  FBX.M.setDoc(FBX.M.doc(FBX.db, 'tiquetes', k), d).catch(e => console.warn('No se pudo guardar el registro del tiquete', e && e.code));
+}
+const quienTq = o => o ? (o.nombre ? `${o.nombre} (${o.email})` : o.email) : 'otra persona';
+// Revisa en el registro si otra cuenta ya asignó estos tiquetes; los que se liberaron vuelven a Por asignar
+async function tqRevisarOtros(lista) {
+  const yo = correoActual(); let cambio = 0;
+  for (const tq of lista) {
+    const r = await tqRegLeer(tq); if (r === null && tq.estado !== 'otraCuenta') continue;
+    const otro = r && r.estado === 'asignado' && r.email && r.email !== yo;
+    if (otro && tq.estado === 'pendiente') { tq.estado = 'otraCuenta'; tq.otro = { email: r.email, nombre: r.nombre || '', viaje: r.viaje || '' }; cambio++; }
+    else if (!otro && tq.estado === 'otraCuenta' && (r === null ? false : true)) { tq.estado = 'pendiente'; delete tq.otro; cambio++; }
+  }
+  return cambio;
+}
 function tqRevivir() {
   let n = 0;
-  for (const tq of tqTodos()) if (tq.estado === 'asignado' && !tqDondeEsta(tq) && tqProbable(tq.asunto, tq.de)) { tq.estado = 'pendiente'; delete tq.viaje; delete tq.asignado; n++; }
+  for (const tq of tqTodos()) if (tq.estado === 'asignado' && !tqDondeEsta(tq) && tqProbable(tq.asunto, tq.de)) { tq.estado = 'pendiente'; delete tq.viaje; delete tq.asignado; tqRegEscribir(tq, 'liberado'); n++; }
   return n;
 }
 function tqYaAsignado(tq) {
+  if (tq.estado === 'otraCuenta') { cerrarSheet(); render(); toast(`Este tiquete ya lo asignó ${quienTq(tq.otro)} en su cuenta${tq.otro && tq.otro.viaje ? ' (' + tq.otro.viaje + ')' : ''}. No se puede asignar otra vez.`, 6000); return true; }
   const v = tqDondeEsta(tq); if (!v) return false;
   if (tq.estado !== 'asignado') { tq.estado = 'asignado'; tq.viaje = v.id; tq.asignado = tq.asignado || new Date().toISOString(); guardar(); }
   cerrarSheet(); render(); toast(`Este tiquete ya fue asignado a ${nomViaje(v)}. No se puede asignar otra vez.`, 5000);
@@ -7130,6 +7159,7 @@ async function tqAsignar(id, vid) {
   if (!tq || !v) return;
   if (viajeBloqueado(v)) { toast('Ese viaje ya se envió a revisión: escoja otro'); return; }
   if (tqYaAsignado(tq)) return;
+  { const r = await tqRegLeer(tq); if (r && r.estado === 'asignado' && r.email && r.email !== correoActual()) { tq.estado = 'otraCuenta'; tq.otro = { email: r.email, nombre: r.nombre || '', viaje: r.viaje || '' }; await guardar(); tqYaAsignado(tq); return; } }
   const g = JSON.parse(JSON.stringify(tq.g));
   let src = await DB.get('foto:' + g.id);
   if (!src && tq.pdf && GW.valido() && tqPermiso()) { // registrado en otro celular: se vuelve a traer el PDF del correo
@@ -7139,7 +7169,7 @@ async function tqAsignar(id, vid) {
   if (esServ(v) && !g.os && v.os) g.os = v.os;
   v.gastos.push(g);
   try { registrarProveedor(g, g.nit ? { nit: g.nit, razon: g.razon || g.proveedor, tipoId: '31', tipo: 'Empresa' } : null); } catch (e) { console.error(e); }
-  tq.estado = 'asignado'; tq.viaje = v.id; tq.asignado = new Date().toISOString();
+  tq.estado = 'asignado'; tq.viaje = v.id; tq.asignado = new Date().toISOString(); tqRegEscribir(tq, 'asignado', v);
   await guardar(); cerrarSheet(); render();
   toast(`✔ Tiquete agregado a ${nomViaje(v)} como pagado por Sistronic`, 4000);
 }
@@ -7163,6 +7193,7 @@ function vTqItem(x) {
   return `<div class="card tq-card ${x.estado}"><div class="tq-h"><span class="tq-ic">✈️</span><div class="tq-t"><b>${esc(x.g.proveedor)} · ${esc(x.ruta || [x.origen, x.destino].filter(Boolean).join(' → ') || 'Tiquete aéreo')}</b><small>${esc(tqTxt(x))}</small></div><b class="num tq-v">${x.g.valor ? fmtCOP(x.g.valor) : 'Sin valor'}</b></div>
     <div class="tq-m"><span class="chip st-SIS">PAGADO POR SISTRONIC</span>${x.numero ? `<span class="hint" style="margin:0">Tiquete ${esc(x.numero)}</span>` : ''}${x.pdf ? '<span class="hint" style="margin:0">📎 PDF</span>' : ''}</div>
     ${x.estado === 'pendiente' ? `<div class="row"><button class="btn primary" data-act="tq-asignar" data-id="${esc(x.id)}">Asignar a viaje</button><button class="btn" data-act="tq-correo" data-id="${esc(x.id)}">Ver correo</button><button class="btn" data-act="tq-descartar" data-id="${esc(x.id)}">No es de trabajo</button></div>`
+      : x.estado === 'otraCuenta' ? `<p class="hint" style="margin:6px 0 0">🔒 <b>Ya asignado en otra cuenta</b> por ${esc(quienTq(x.otro))}${x.otro && x.otro.viaje ? ' · ' + esc(x.otro.viaje) : ''}</p><div class="row"><button class="btn" data-act="tq-asignar" data-id="${esc(x.id)}">Asignar a viaje</button><button class="btn" data-act="tq-correo" data-id="${esc(x.id)}">Ver correo</button></div>`
       : x.estado === 'asignado' ? (() => { const vv = tqDondeEsta(x) || v; return `<p class="hint" style="margin:6px 0 0">🔒 <b>Ya asignado</b> a ${esc(vv ? nomViaje(vv) : 'un viaje')}${x.asignado ? ' · ' + fechaCorta(x.asignado) : ''}</p><div class="row"><button class="btn" data-act="tq-asignar" data-id="${esc(x.id)}">Asignar a viaje</button><button class="btn" data-act="tq-correo" data-id="${esc(x.id)}">Ver correo</button></div>`; })()
       : `<div class="row"><span class="hint" style="margin:0;flex:1">Descartado</span><button class="btn" data-act="tq-recuperar" data-id="${esc(x.id)}">Recuperar</button></div>`}
   </div>`;
@@ -7183,7 +7214,7 @@ function vTiquetes() {
   h += `<div class="sec-h"><h2>Por asignar (${pend.length})</h2></div>`;
   h += pend.length ? pend.map(vTqItem).join('') : '<div class="empty">No tiene tiquetes por asignar. Cuando le llegue uno al correo, toque <b>Buscar tiquetes</b>.</div>';
   const enC = new Set(TQ.enCorreo || (() => { try { return JSON.parse(localStorage.getItem('tq:enCorreo:' + correoActual()) || '[]'); } catch { return []; } })());
-  const asig = todos.filter(x => x.estado === 'asignado' && enC.has(x.id) && tqProbable(x.asunto, x.de));
+  const asig = todos.filter(x => (x.estado === 'otraCuenta' || (x.estado === 'asignado' && enC.has(x.id))) && tqProbable(x.asunto, x.de));
   if (asig.length) h += `<div class="sec-h"><h2>Ya asignados (${asig.length})</h2></div><p class="hint" style="margin-top:0">Están en su correo pero ya se registraron en un viaje; no se pueden asignar otra vez.</p>` + asig.map(vTqItem).join('');
   if (otros.length) {
     const ver = tqVerTodos ? otros : otros.slice(0, 3);
