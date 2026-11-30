@@ -375,7 +375,7 @@ const vVolverOS = () => origenOS() ? `<div class="os-volver no-print"><button ty
 
 /* ---------- Render ---------- */
 // v95: en computador (pantalla ancha) el menú queda fijo a la izquierda y reemplaza la barra inferior
-const esPC = () => { try { return matchMedia('(min-width: 1024px)').matches; } catch { return false; } };
+const esPC = () => { try { return matchMedia('(min-width: 900px)').matches; } catch { return false; } };
 function menuFijo() {
   const pc = esPC(); document.body.classList.toggle('pc', pc);
   try { $('#main').dataset.pag = modoAdmin && !['config', 'conceptos', 'admin'].includes(tab) ? 'panel' : tab; } catch {}

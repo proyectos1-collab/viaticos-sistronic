@@ -696,11 +696,11 @@ input:disabled, select:disabled { opacity: .7; }
 main:focus { outline: none; }
 .dg.solo-pc { display: none; }
 .ini-cols { display: block; }
-@media (min-width: 1024px) {
-  body.pc { padding-left: 264px; }
+@media (min-width: 900px) {
+  body.pc { --sb: clamp(220px, 18vw, 300px); padding-left: var(--sb); }
   body.pc #menu-btn, body.pc .tabs, body.pc .fab { display: none !important; }
-  body.pc #drawer { inset: 0 auto 0 0; width: 264px; z-index: 25; pointer-events: auto; }
-  body.pc #drawer .drw { width: 264px; transform: none; transition: none; box-shadow: none; border-right: 1px solid var(--line); }
+  body.pc #drawer { inset: 0 auto 0 0; width: var(--sb); z-index: 25; pointer-events: auto; }
+  body.pc #drawer .drw { width: var(--sb); transform: none; transition: none; box-shadow: none; border-right: 1px solid var(--line); }
   body.pc #drawer .drw-back { display: none; }
   body.pc .drw-h { padding: 16px 18px 14px; }
   body.pc .di { padding: 9px 18px; font-size: 14.5px; }
@@ -715,12 +715,12 @@ main:focus { outline: none; }
   body.pc .trip-btn { flex: 0 1 620px; }
   body.pc .topbar::after { content: ""; flex: 1; order: 1; }
   body.pc #bell-btn { order: 2; }
-  body.pc main { max-width: 1160px; padding: 24px 32px 48px; }
-  body.pc main[data-pag="viaje"], body.pc main[data-pag="config"], body.pc main[data-pag="conceptos"] { max-width: 940px; }
+  body.pc main { max-width: none; padding: clamp(16px, 2vw, 32px) clamp(16px, 2.6vw, 56px) 48px; }
+  body.pc main[data-pag="viaje"], body.pc main[data-pag="config"], body.pc main[data-pag="conceptos"] { max-width: 1100px; margin: 0 auto; }
   body.pc .vistas-g { top: 72px; max-width: 520px; }
-  body.pc .toast { bottom: 32px; left: calc(50% + 132px); }
+  body.pc .toast { bottom: 32px; left: calc(50% + var(--sb) / 2); }
   /* Inicio en dos columnas: saldos y accesos a la izquierda, últimos gastos a la derecha */
-  body.pc .ini-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+  body.pc .ini-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(16px, 2vw, 40px); align-items: start; }
   body.pc .ini-b .sec-h h2 { margin-top: 4px; }
   body.pc .saldosB { margin-top: 0; }
   body.pc .qa { margin-top: 14px; }
@@ -739,7 +739,9 @@ main:focus { outline: none; }
   .sheet { max-width: 720px; max-height: 90vh; border-radius: 18px; box-shadow: 0 20px 60px rgba(0,0,0,.3); }
   .ia-guia-back { align-items: center; padding: 24px; }
   .ia-guia { border-radius: 18px; max-height: 90vh; box-shadow: 0 20px 60px rgba(0,0,0,.3); }
-  body.pc .sheet-back, body.pc .ia-guia-back { padding-left: 288px; }
+  body.pc .sheet-back, body.pc .ia-guia-back { padding-left: calc(var(--sb) + 24px); }
+  @media (min-width: 1600px) { body.pc .ini-cols { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); } body.pc .ini-b .list { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } }
+  @media (max-width: 1150px) { body.pc #main .list > .item[data-edit] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 110px 110px; gap: 0 10px; } body.pc .di { padding: 9px 14px; gap: 10px; } }
   body.pc .drw-reg { background: var(--brand-red); border-color: var(--brand-red); color: #fff; }
 }
 
@@ -1138,7 +1140,7 @@ const vVolverOS = () => origenOS() ? `<div class="os-volver no-print"><button ty
 
 /* ---------- Render ---------- */
 // v95: en computador (pantalla ancha) el menú queda fijo a la izquierda y reemplaza la barra inferior
-const esPC = () => { try { return matchMedia('(min-width: 1024px)').matches; } catch { return false; } };
+const esPC = () => { try { return matchMedia('(min-width: 900px)').matches; } catch { return false; } };
 function menuFijo() {
   const pc = esPC(); document.body.classList.toggle('pc', pc);
   try { $('#main').dataset.pag = modoAdmin && !['config', 'conceptos', 'admin'].includes(tab) ? 'panel' : tab; } catch {}
