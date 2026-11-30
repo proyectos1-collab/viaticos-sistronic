@@ -3849,7 +3849,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '97 (30/11/2026)';
+const APP_VERSION = '98 (30/11/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -6069,14 +6069,16 @@ const GMAIL_RO = 'https://www.googleapis.com/auth/gmail.readonly';
 const GM_API = 'https://gmail.googleapis.com/gmail/v1/users/me';
 const TQ_Q = 'newer_than:45d -in:sent -in:drafts -in:chats {from:avianca from:latam from:latamairlines from:jetsmart from:satena from:wingo from:clicair from:copaair from:copa from:iberia from:aa.com from:united from:aviatur from:despegar from:viajala from:kiwi.com from:expedia from:almundo subject:tiquete subject:tiquetes subject:"e-ticket" subject:eticket subject:itinerario subject:boleto subject:"confirmación de compra" subject:"confirmacion de compra" subject:"reserva confirmada" subject:vuelo}';
 // Facturas electrónicas de la DIAN: llegan en ZIP (PDF + XML) desde plataformas de facturación, con el nombre de la aerolínea en el asunto o el texto
-const TQ_Q2 = 'newer_than:45d -in:sent -in:drafts -in:chats {filename:zip filename:pdf} {avianca latam jetsmart satena wingo clic aerolinea aerolineas aerovias "transporte aereo" "transporte aéreo" tiquete tiquetes pasaje pasajes}';
-const TQ_DESDE = Date.parse('2026-11-28T18:30:00Z');
+const TQ_Q2 = 'newer_than:45d -in:sent -in:drafts -in:chats {filename:zip filename:pdf filename:eml} {avianca latam jetsmart satena wingo clic aerolinea aerolineas aerovias "transporte aereo" "transporte aéreo" tiquete tiquetes pasaje pasajes}';
+const TQ_DESDE = Date.parse('2026-12-01T01:00:00Z'); // v98: lo descartado antes (p. ej. correos reenviados) se vuelve a revisar
 // ¿Vale la pena leerlo con Gemini? Facturas electrónicas DIAN (NIT;Nombre;Número;01;...) de aerolíneas o agencias, o asuntos de compra/tiquete que no sean publicidad
 const TQ_AEREO = /avianca|latam|jetsmart|satena|wingo|clic|aerov|aerol|a[eé]re|aviatur|despegar|viajala|kiwi|expedia|almundo|copa|iberia|american airlines|united|viaje|travel|tour/i;
 // v76: solo FACTURAS ELECTRÓNICAS (pedido de Andres): las reservas y confirmaciones de compra no se registran, porque la factura llega aparte por el mismo valor.
 // Por ley el asunto de una factura electrónica DIAN es "NIT;Nombre del emisor;Número;Tipo;...", así que se reconoce sin usar Gemini.
+// v98: los correos reenviados traen "RV:", "Fwd:", "RE:"… antes del asunto de la DIAN; se quitan antes de reconocer la factura
+const tqSinReenvio = a => { a = String(a || ''); let b; do { b = a; a = a.replace(/^\s*(?:\[[^\]]*\]\s*)?(?:re|rv|fw|fwd|tr|enc|res|reenv[ií]ado|reenviar|reenv[ií]o)\s*:\s*/i, ''); } while (a !== b); return a; };
 function tqProbable(asunto, de) {
-  const a = String(asunto || ''), t = a + ' ' + String(de || '');
+  const a = tqSinReenvio(asunto), t = a + ' ' + String(de || '');
   return /^\s*\d{6,12}\s*;[^;]*;[^;]*;\s*0?[1-4]\s*;/.test(a) && TQ_AEREO.test(t);
 } // lo revisado antes de leer ZIP se vuelve a revisar
 let TQ = { enCorreo: null, corriendo: false, msg: '', error: '', diag: null, encontrados: 0, yaVistos: 0, sinIA: 0, faltan: 0, revividos: 0 }, tqVerTodos = false;
@@ -6116,17 +6118,26 @@ const utf8De = b64 => { try { return new TextDecoder().decode(b64Bytes(b64url(b6
 async function tqCorreo(id, conPdf = true) {
   const m = await GW.api('GET', `${GM_API}/messages/${encodeURIComponent(id)}?format=full`);
   const H = n => (((m.payload && m.payload.headers) || []).find(h => h.name.toLowerCase() === n) || {}).value || '';
-  let plano = '', html = '', pdf = null, zip = null;
+  let plano = '', html = '', pdf = null, zip = null, eml = null;
   (function rec(p) {
     if (!p) return;
     const mt = (p.mimeType || '').toLowerCase(), fn = p.filename || '';
     if ((/zip/.test(mt) || /\.zip$/i.test(fn)) && !zip && p.body && (p.body.attachmentId || p.body.data) && (p.body.size || 0) < 12e6) zip = { nombre: fn || 'factura.zip', att: p.body.attachmentId || '', data: p.body.data || '' };
     else if ((mt === 'application/pdf' || /\.pdf$/i.test(fn)) && !pdf && p.body && (p.body.attachmentId || p.body.data) && (p.body.size || 0) < 8e6) pdf = { nombre: fn || 'tiquete.pdf', att: p.body.attachmentId || '', data: p.body.data || '' };
+    else if ((mt === 'message/rfc822' || /\.eml$/i.test(fn)) && !eml && p.body && (p.body.attachmentId || p.body.data) && (p.body.size || 0) < 15e6) eml = { att: p.body.attachmentId || '', data: p.body.data || '' };
     else if (mt === 'text/plain' && !fn && p.body && p.body.data) plano += utf8De(p.body.data) + '\n';
     else if (mt === 'text/html' && !fn && p.body && p.body.data) html += utf8De(p.body.data) + '\n';
     (p.parts || []).forEach(rec);
   })(m.payload);
   const adjunto = async a => { let d = b64url(a.data || (await GW.api('GET', `${GM_API}/messages/${encodeURIComponent(id)}/attachments/${encodeURIComponent(a.att)}`)).data || '').replace(/\s+/g, ''); while (d.length % 4) d += '='; return d; };
+  // Reenviado "como adjunto" (Outlook): el ZIP o el PDF vienen dentro de un .eml; se sacan de ahí
+  if (!zip && !pdf && eml) {
+    try {
+      const raw = new TextDecoder('latin1').decode(b64Bytes(await adjunto(eml)));
+      const re = /filename\*?=\s*"?([^"\r\n;]+\.(zip|pdf))"?[\s\S]*?\r?\n\r?\n([A-Za-z0-9+\/=\r\n]+)/gi; let mm;
+      while ((mm = re.exec(raw))) { const d = mm[3].replace(/\s+/g, ''); if (d.length < 100) continue; const o = { nombre: mm[1], att: '', data: d }; if (/zip/i.test(mm[2]) && !zip) zip = o; else if (!pdf) pdf = o; }
+    } catch (e) { console.warn('No se pudo abrir el correo adjunto', e); }
+  }
   let pdfB64 = '', xml = '', pdfNombre = pdf ? pdf.nombre : '';
   if (pdf && conPdf) pdfB64 = await adjunto(pdf);
   if (zip && (conPdf || !pdf)) { // factura electrónica: el ZIP trae el PDF y el XML de la DIAN
