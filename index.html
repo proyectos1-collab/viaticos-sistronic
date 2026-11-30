@@ -4563,7 +4563,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '95 (30/11/2026)';
+const APP_VERSION = '96 (30/11/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -6720,7 +6720,7 @@ function tqProbable(asunto, de) {
   const a = String(asunto || ''), t = a + ' ' + String(de || '');
   return /^\s*\d{6,12}\s*;[^;]*;[^;]*;\s*0?[1-4]\s*;/.test(a) && TQ_AEREO.test(t);
 } // lo revisado antes de leer ZIP se vuelve a revisar
-let TQ = { corriendo: false, msg: '', error: '', diag: null, encontrados: 0, yaVistos: 0, sinIA: 0, faltan: 0, revividos: 0 }, tqVerTodos = false;
+let TQ = { enCorreo: null, corriendo: false, msg: '', error: '', diag: null, encontrados: 0, yaVistos: 0, sinIA: 0, faltan: 0, revividos: 0 }, tqVerTodos = false;
 function tqOn() { try { return localStorage.getItem('tq:on:' + (GW.ls('email') || '').toLowerCase()) === '1'; } catch { return false; } }
 const tqPermiso = () => /gmail\.readonly/.test(GW.ls('scope') || '');
 const tqUlt = () => { try { return Number(localStorage.getItem('tq:ult:' + correoActual()) || 0); } catch { return 0; } };
@@ -6879,6 +6879,8 @@ async function tqBuscar(manual) {
     const errs = (() => { try { return JSON.parse(localStorage.getItem('tq:err2') || '{}') || {}; } catch { return {}; } })();
     const nuevosL = l.filter(m => !vistos.has(m.id) && (errs[m.id] || 0) < 3);
     TQ.revividos = tqRevivir(); if (TQ.revividos) revisados++;
+    // v96: los tiquetes del correo que ya estaban registrados también se muestran (marcados como asignados), pedido de Andres
+    { const ids = new Set(l.map(m => m.id)); TQ.enCorreo = tqTodos().filter(x => x.estado === 'asignado' && ids.has(x.msg)).map(x => x.id); try { localStorage.setItem('tq:enCorreo:' + correoActual(), JSON.stringify(TQ.enCorreo)); } catch {} }
     TQ.diag = []; TQ.encontrados = l.length; TQ.yaVistos = l.length - l.filter(m => !vistos.has(m.id)).length; TQ.sinIA = 0;
     // Primero se mira solo el asunto y el remitente (sin gastar Gemini): la publicidad y los recordatorios se descartan aquí
     const cand = [];
@@ -6910,7 +6912,7 @@ async function tqBuscar(manual) {
   if (revisados) await guardar();
   if (TQ.revividos && !nuevos) toast(`${TQ.revividos === 1 ? '1 tiquete volvió' : TQ.revividos + ' tiquetes volvieron'} a Por asignar (su gasto se había borrado del viaje)`, 5000);
   if (nuevos) toast(`✈️ ${nuevos === 1 ? 'Llegó 1 tiquete aéreo' : `Llegaron ${nuevos} tiquetes aéreos`}: solo falta asignarlo${nuevos === 1 ? '' : 's'} al viaje`, 5000);
-  else if (manual && !TQ.error && !TQ.revividos) toast(TQ.faltan ? `Faltan ${TQ.faltan} correos por leer: toque Buscar tiquetes otra vez` : 'No hay tiquetes nuevos en su correo', 5000);
+  else if (manual && !TQ.error && !TQ.revividos) toast(TQ.faltan ? `Faltan ${TQ.faltan} correos por leer: toque Buscar tiquetes otra vez` : (TQ.enCorreo && TQ.enCorreo.length ? `No hay tiquetes nuevos; ${TQ.enCorreo.length === 1 ? '1 ya estaba asignado' : TQ.enCorreo.length + ' ya estaban asignados'} (vea abajo)` : 'No hay tiquetes nuevos en su correo'), 5000);
   if (!hojaAbierta() && !escribiendo()) render(); else { pintarTQ(); pintarAvisosBtn(); }
 }
 function tqSugeridos(tq) {
@@ -6991,7 +6993,7 @@ function vTqItem(x) {
   return `<div class="card tq-card ${x.estado}"><div class="tq-h"><span class="tq-ic">✈️</span><div class="tq-t"><b>${esc(x.g.proveedor)} · ${esc(x.ruta || [x.origen, x.destino].filter(Boolean).join(' → ') || 'Tiquete aéreo')}</b><small>${esc(tqTxt(x))}</small></div><b class="num tq-v">${x.g.valor ? fmtCOP(x.g.valor) : 'Sin valor'}</b></div>
     <div class="tq-m"><span class="chip st-SIS">PAGADO POR SISTRONIC</span>${x.numero ? `<span class="hint" style="margin:0">Tiquete ${esc(x.numero)}</span>` : ''}${x.pdf ? '<span class="hint" style="margin:0">📎 PDF</span>' : ''}</div>
     ${x.estado === 'pendiente' ? `<div class="row"><button class="btn primary" data-act="tq-asignar" data-id="${esc(x.id)}">Asignar a viaje</button><button class="btn" data-act="tq-correo" data-id="${esc(x.id)}">Ver correo</button><button class="btn" data-act="tq-descartar" data-id="${esc(x.id)}">No es de trabajo</button></div>`
-      : x.estado === 'asignado' ? `<p class="hint" style="margin:6px 0 0">✔ En ${esc(v ? nomViaje(v) : 'un viaje')}${x.asignado ? ' · ' + fechaCorta(x.asignado) : ''}</p>`
+      : x.estado === 'asignado' ? (() => { const vv = tqDondeEsta(x) || v; return `<p class="hint" style="margin:6px 0 0">🔒 <b>Ya asignado</b> a ${esc(vv ? nomViaje(vv) : 'un viaje')}${x.asignado ? ' · ' + fechaCorta(x.asignado) : ''}</p><div class="row"><button class="btn" data-act="tq-asignar" data-id="${esc(x.id)}">Asignar a viaje</button><button class="btn" data-act="tq-correo" data-id="${esc(x.id)}">Ver correo</button></div>`; })()
       : `<div class="row"><span class="hint" style="margin:0;flex:1">Descartado</span><button class="btn" data-act="tq-recuperar" data-id="${esc(x.id)}">Recuperar</button></div>`}
   </div>`;
 }
@@ -7010,6 +7012,9 @@ function vTiquetes() {
   h += `<div class="card" id="tq-estado">${vTqEstado()}</div>`;
   h += `<div class="sec-h"><h2>Por asignar (${pend.length})</h2></div>`;
   h += pend.length ? pend.map(vTqItem).join('') : '<div class="empty">No tiene tiquetes por asignar. Cuando le llegue uno al correo, toque <b>Buscar tiquetes</b>.</div>';
+  const enC = new Set(TQ.enCorreo || (() => { try { return JSON.parse(localStorage.getItem('tq:enCorreo:' + correoActual()) || '[]'); } catch { return []; } })());
+  const asig = todos.filter(x => x.estado === 'asignado' && enC.has(x.id) && tqProbable(x.asunto, x.de));
+  if (asig.length) h += `<div class="sec-h"><h2>Ya asignados (${asig.length})</h2></div><p class="hint" style="margin-top:0">Están en su correo pero ya se registraron en un viaje; no se pueden asignar otra vez.</p>` + asig.map(vTqItem).join('');
   if (otros.length) {
     const ver = tqVerTodos ? otros : otros.slice(0, 3);
     h += `<div class="sec-h"><h2>Descartados</h2>${otros.length > 3 ? `<button class="link" data-act="tq-ver-todos">${tqVerTodos ? 'Ver menos' : `Ver todos (${otros.length}) →`}</button>` : ''}</div>` + ver.map(vTqItem).join('');
