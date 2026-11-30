@@ -676,3 +676,7 @@ input:disabled, select:disabled { opacity: .7; }
 .noti-it small{display:block;margin-top:2px}
 .noti-it .noti-f{color:var(--muted,#6b7280);font-size:11px}
 .noti-it.leido{border-left-color:var(--line,#e5e7eb);opacity:.8}
+/* v94: encuesta */
+.note.enc-card { background: #e8f0fe; color: #0b3d91; margin-bottom: 12px; }
+.note.enc-card small { display: block; font-weight: 500; margin-top: 4px; }
+@media (prefers-color-scheme: dark) { .note.enc-card { background: #1b2a44; color: #b9d0ff; } }

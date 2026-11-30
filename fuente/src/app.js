@@ -432,7 +432,7 @@ function vInicio(v) {
   const qa = (act, ic, l, cls = '') => `<button class="qa-b ${cls}" data-act="${act}"><i>${ic}</i><span>${l}</span></button>`;
   const qaTab = (tb, ic, l) => `<button class="qa-b" data-tab="${tb}"><i>${ic}</i><span>${l}</span></button>`;
   return `${vMigCard()}<div class="hola">${p ? `Hola, ${esc(p.corto)} 👋` : 'Hola 👋'}<span id="sync-dot">${puede('sync') ? syncDotHTML() : ''}</span></div>
-  ${bloq ? vAvisoBloqueo(v) : ''}${vTqBanner()}
+  ${bloq ? vAvisoBloqueo(v) : ''}${vEncuestaCard()}${vTqBanner()}
   ${vSaldos(v, I, ant, con)}
   <div class="qa">${bloq ? qa('new-trip', ICON.plus, 'Nuevo viaje', 'rojo') : qa('nuevo-gasto', ICON.plus, 'Registrar gasto', 'rojo') + qa('escanear', ICON.cam, 'Escanear factura')}${qaTab('resumen', ICON.resumen, 'Resumen')}${bloq ? qaTab('legal', ICON.legal, 'Ver legalización') : qa('ir-enviar', ICON.send, 'Enviar a revisión')}</div>
   <div class="sec-h"><h2>Últimos gastos</h2>${v.gastos.length ? `<button class="link" data-tab="gastos">Ver todos (${v.gastos.length}) →</button>` : ''}</div>
@@ -511,6 +511,7 @@ function notiAbrir(id) {
   notiCargar(); const it = NOTI.lista.find(x => x.id === id); if (!it) return;
   it.leido = true; notiGuardar(); cerrarSheet(); cerrarMenu();
   const ir = it.ir || {};
+  if (ir.encuesta) { encAbrir(); render(); return; }
   if (ir.panel) {
     ponerModoAdmin(true); tab = 'inicio'; ADM.vista = 'leg'; ADM.tipo = ir.panel;
     if (ir.panel === 'sol') { SOL.filtro = 'pendiente'; SOL.admAbierta = ir.id; } else { ADM.filtro = 'pendiente'; const f = ADM.fichas.find(x => x.fs === ir.id); ADM.abierta = f ? f.id : ''; }
@@ -536,6 +537,56 @@ function notiMisLegs(l) {
 function notiMisSols(o) {
   notiRevisar('misSols', Object.values(o).filter(x => /^(aprobado|devuelto)$/.test(x.estado) && x.decididoEn).map(x => ({ id: 'MS' + x._id, key: x.estado + x.decididoEn, t: x.decididoEn, titulo: x.estado === 'aprobado' ? `✔ Le aprobaron la solicitud de viáticos${x.consecutivo ? ' ' + x.consecutivo : ''}` : `↩ Le devolvieron la solicitud${x.consecutivo ? ' ' + x.consecutivo : ''}`, cuerpo: [x.estado === 'aprobado' && x.totalAprobado ? 'Anticipo aprobado ' + fmtCOP(x.totalAprobado) : notiSolTitulo(x), x.estado === 'devuelto' && x.nota ? 'Motivo: ' + x.nota : ''].filter(Boolean).join(' · '), ir: { sol: x._id } })));
 }
+/* ----- v94: encuesta (Google Forms) -----
+   El administrador pega el enlace en Configuración y la activa. A cada cuenta le llega una vez el aviso (campana y celular)
+   y en Inicio sale una tarjeta con Responder / Ya la respondí. Viaja en config/empresa: no necesita reglas nuevas. */
+const encValida = u => /^https:\/\/(docs\.google\.com\/forms\/|forms\.gle\/)[^\s"'<>]+$/.test(String(u || '').trim());
+const encActual = () => { const e = central().encuesta; return e && e.activa && encValida(e.url) ? e : null; };
+const encK = e => 'enc:hecha:' + e.id + ':' + correoActual();
+const encHecha = e => { try { return localStorage.getItem(encK(e)) === '1'; } catch { return false; } };
+const encPendiente = () => { const e = encActual(); return e && correoActual() && !encHecha(e) ? e : null; };
+const ENC_TITULO = '¿Cuánto tiempo nos ahorra la app de viáticos?';
+function notiEncuesta() {
+  const e = encPendiente(); if (!e) return; notiCargar(); NOTI.mapa = NOTI.mapa || {};
+  const m = NOTI.mapa.encuesta = NOTI.mapa.encuesta || {}; if (m[e.id]) return; m[e.id] = 1;
+  const it = { id: 'E' + e.id, key: e.id, t: new Date().toISOString(), titulo: '📋 Encuesta de 2 minutos', cuerpo: e.titulo || ENC_TITULO, ir: { encuesta: 1 } };
+  NOTI.lista = NOTI.lista.filter(x => x.id !== it.id); NOTI.lista.unshift({ ...it, leido: false, f: it.t }); notiGuardar();
+  notiSistema(it); try { pintarAvisosBtn(); } catch {}
+}
+function vEncuestaCard() {
+  const e = encPendiente(); if (!e) return '';
+  return `<div class="note enc-card">📋 <b>${esc(e.titulo || ENC_TITULO)}</b><small>Encuesta de 2 minutos. Sus respuestas nos ayudan a medir cuánto tiempo ahorra la app.</small><div class="row" style="margin-top:8px"><button class="btn primary" data-act="enc-abrir">Responder</button><button class="btn" data-act="enc-hecha">Ya la respondí</button></div></div>`;
+}
+function encAbrir() {
+  const e = encActual(); if (!e) return; cerrarSheet();
+  if (window.Android && Android.openUrl) Android.openUrl(e.url); else window.open(e.url, '_blank', 'noopener');
+}
+function encMarcar() {
+  const e = encActual(); if (!e) return; try { localStorage.setItem(encK(e), '1'); } catch {}
+  notiCargar(); const n = NOTI.lista.find(x => x.id === 'E' + e.id); if (n) { n.leido = true; notiGuardar(); }
+  toast('¡Gracias por responder la encuesta!'); cerrarSheet(); render();
+}
+function vEncuestaCfg() {
+  const e = central().encuesta || {}, ocup = admEstado && admEstado.estado === 'guardando';
+  return `<h2>Encuesta para todos</h2>
+  <div class="card form" id="enc-cfg">
+    <p class="hint" style="margin:0">Pegue el enlace de un formulario de Google. Al activarla, a todas las cuentas les llega un aviso en la campana 🔔 (y en el celular si tienen las notificaciones activadas), y en Inicio les sale una tarjeta para responderla.</p>
+    <label class="field"><span>Enlace del formulario</span><input id="enc-url" inputmode="url" autocapitalize="off" value="${esc(e.url || '')}" placeholder="https://forms.gle/..."></label>
+    <label class="field"><span>Título que verán</span><input id="enc-tit" value="${esc(e.titulo || ENC_TITULO)}"></label>
+    <label class="row" style="align-items:center;gap:10px;flex-wrap:nowrap"><input id="enc-act" type="checkbox" ${e.activa ? 'checked' : ''} style="width:22px;height:22px;flex:0 0 22px;min-width:0"> <span style="flex:1">Encuesta activa (mostrarla a todos)</span></label>
+    <p class="hint" style="margin:0">${e.activa && e.url ? '✔ Activa desde ' + esc(fechaCorta(e.id)) + '. Al apagarla deja de aparecer.' : 'Las respuestas llegan a la cuenta dueña del formulario, no a la app.'}</p>
+    <button class="btn primary block" data-act="enc-guardar" ${ocup ? 'disabled' : ''}>Guardar para todos</button>
+    ${vAdmEstado()}
+  </div>`;
+}
+function encGuardar() {
+  const url = ($('#enc-url')?.value || '').trim(), titulo = ($('#enc-tit')?.value || '').trim(), activa = !!$('#enc-act')?.checked, ant = central().encuesta || {};
+  if (!url && !activa) { admGuardar({ encuesta: null }, 'Encuesta quitada.'); return; }
+  if (!encValida(url)) { toast('Pegue el enlace de un formulario de Google (docs.google.com/forms o forms.gle)'); return; }
+  // id nuevo (aviso nuevo para todos) si cambia el enlace o si se vuelve a activar
+  const id = ant.id && ant.url === url && (ant.activa || !activa) ? ant.id : new Date().toISOString();
+  admGuardar({ encuesta: { url, titulo: titulo || ENC_TITULO, activa, id } }, activa ? 'Guardado. A todos les llegará el aviso al abrir la app con internet.' : 'Guardado. La encuesta ya no se muestra.');
+}
 function vNotiActivar(enConfig) {
   const p = notiPermiso(); if (p === 'no') return enConfig ? '<p class="hint" style="margin:0">Este navegador no permite notificaciones.</p>' : '';
   if (p === 'granted') return enConfig ? '<div class="note ok" style="margin:0">🔔 Activadas en este equipo. Le llegan con la app abierta o en segundo plano; si la cerró, las ve al abrirla.</div>' : '';
@@ -548,6 +599,7 @@ function listaAvisos() {
   const out = [], v = S && viaje();
   for (const n of notiNoLeidas().slice(0, 10)) out.push({ h: `<button class="note noti-it" data-act="noti-ir" data-id="${esc(n.id)}"><b>${esc(n.titulo)}</b>${n.cuerpo ? `<small>${esc(n.cuerpo)}</small>` : ''}<small class="noti-f">${esc(haceCuanto(n.f))}</small></button>` });
   const na = vNotiActivar(false); if (na) out.push({ h: na });
+  const enc = vEncuestaCard(); if (enc && !NOTI.lista.some(x => !x.leido && x.ir && x.ir.encuesta)) out.push({ h: enc });
   if (!v || modoAdmin) return out;
   const nDup = gruposDuplicados().filter(gr => gr.some(x => x.v.id === v.id)).length;
   if (nDup) out.push({ c: 'red', h: `<div class="note dup">⛔ <b>${nDup === 1 ? 'Hay una factura registrada más de una vez' : `Hay ${nDup} facturas registradas más de una vez`}</b> en este viaje.<div class="row" style="margin-top:8px"><button class="btn dup-btn" data-act="dup-abrir">Revisar y eliminar repetidas</button></div></div>` });
@@ -3732,7 +3784,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '93 (30/11/2026)';
+const APP_VERSION = '94 (30/11/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -3803,7 +3855,7 @@ function vConfig() {
     </div>
     `;
   }
-  if (puede('emp')) h += vAvisoCentralCfg();
+  if (puede('emp')) h += vAvisoCentralCfg() + vEncuestaCfg();
   if (puede('emp') || haceViaticos()) h += `<h2>Empresa</h2>
   <div class="card form">
     ${empCentral().nit ? `<div class="field"><span>NIT de Sistronic</span><div class="note ok" style="margin:0">${esc(fmtNit(empCentral().nit))}${empCentral().razon ? ' · ' + esc(empCentral().razon) : ''} <small>(lo fija el administrador)</small></div></div>` : `<label class="field"><span>NIT de Sistronic (sin dígito de verificación)</span><input id="emp-nit" inputmode="numeric" value="${esc((S.empresa || {}).nit || '')}" placeholder="Ej. 900123456"></label>`}
@@ -3963,6 +4015,7 @@ function limpiarCentral(d) {
   if (d.perfiles && typeof d.perfiles === 'object') { o.perfiles = {}; for (const [e, r] of Object.entries(d.perfiles).slice(0, 500)) { const c = String(e).trim().toLowerCase(); if (correoValido(c) && c !== ADMIN_CORREO && /^[a-z0-9_]{2,24}$/.test(String(r))) o.perfiles[c] = String(r); } }
   if (Array.isArray(d.cursoOcultos)) o.cursoOcultos = [...new Set(d.cursoOcultos.map(x => String(x)).filter(x => /^[^|]{3,120}\|[A-Za-z0-9_-]{1,60}$/.test(x)))].slice(-2000);
   if (d.aviso && typeof d.aviso === 'object') o.aviso = { correos: [...new Set((Array.isArray(d.aviso.correos) ? d.aviso.correos : []).map(x => String(x).trim().toLowerCase()).filter(correoValido))].slice(0, 30), auto: !!d.aviso.auto };
+  if (d.encuesta && typeof d.encuesta === 'object' && encValida(d.encuesta.url)) o.encuesta = { url: txt(d.encuesta.url, 400), titulo: txt(d.encuesta.titulo, 120), activa: !!d.encuesta.activa, id: txt(d.encuesta.id, 40) };
   if (d.perfilesDef && typeof d.perfilesDef === 'object') { o.perfilesDef = {}; for (const [id, x] of Object.entries(d.perfilesDef).slice(0, 40)) { if (!/^[a-z0-9_]{2,24}$/.test(id) || !x || typeof x !== 'object') continue; const p = {}; for (const k of PERM_KEYS) if (x.p && x.p[k] === true) p[k] = true; o.perfilesDef[id] = { nombre: txt(x.nombre, 40) || 'Perfil', desc: txt(x.desc, 120), p }; } }
   return o;
 }
@@ -3986,6 +4039,7 @@ function aplicarCentral() {
   try { const l = logoEmp(); ['#hdr-logo'].forEach(s => { const im = $(s); if (im && im.getAttribute('src') !== l) im.src = l; }); } catch {}
   if (S && aplicarConceptosCentral()) { cambio = true; guardar(); }
   revisarBloqueo();
+  try { notiEncuesta(); } catch (e) { console.error(e); }
   return cambio;
 }
 // La lista de conceptos del administrador reemplaza la de cada persona. Los conceptos que la persona ya usó y que
@@ -4108,7 +4162,7 @@ function fbParar() { for (const f of FBX.subs) { try { f(); } catch {} } FBX.sub
 function fbSalir() { fbParar(); FBX.estado = ''; FBX.email = ''; try { if (FBX.auth) FBX.M.signOut(FBX.auth); } catch {} }
 function fbEscuchar() {
   fbParar(); const M = FBX.M, db = FBX.db;
-  FBX.subs.push(M.onSnapshot(M.doc(db, 'config', 'empresa'), d => { FBX.remotoAct = d.exists() ? String(d.data().actualizado || '') : ''; if (d.exists()) fbAplicarCentral(d.data()); if (esAdminPrincipal()) fbSubirConfig(); }, fbFallo));
+  FBX.subs.push(M.onSnapshot(M.doc(db, 'config', 'empresa'), d => { FBX.remotoAct = d.exists() ? String(d.data().actualizado || '') : ''; if (d.exists()) fbAplicarCentral(d.data()); try { notiEncuesta(); } catch (e) { console.error(e); } if (esAdminPrincipal()) fbSubirConfig(); }, fbFallo));
   if (esAdminPrincipal() || puede('usr') || puede('ant')) FBX.subs.push(M.onSnapshot(M.collection(db, 'usuarios'), sn => fbUsuarios(sn).catch(console.error), fbFallo));
   fbEscucharDatos(); fbEscucharMisLegs(); fbEscucharMisSols();
   if (tienePanel()) { fbEscucharLegs(); fbEscucharSols(); CURSO.on = false; CURSO.subs = {}; CURSO.recs = {}; CURSO.cache = null; if (modoAdmin && ADM.vista && ADM.vista !== 'leg') cursoIniciar(); }
@@ -5747,6 +5801,9 @@ document.addEventListener('click', async e => {
     case 'emp-logo-quitar': EMPED.logo = ''; render(); break;
     case 'emp-cc-agregar': { const i = $('#emp-cc-nuevo'), c = (i?.value || '').trim(); if (!c) { toast('Escriba el centro de costo'); break; } if (EMPED.centros.some(x => x.toLowerCase() === c.toLowerCase())) { toast('Ya está en la lista'); break; } EMPED.centros.push(c); render(); break; }
     case 'emp-cc-quitar': EMPED.centros.splice(+t.dataset.i, 1); render(); break;
+    case 'enc-guardar': encGuardar(); break;
+    case 'enc-abrir': encAbrir(); break;
+    case 'enc-hecha': encMarcar(); break;
     case 'aviso-guardar': { const l = ($('#av-correos')?.value || '').split(/[\s,;]+/).map(x => x.trim().toLowerCase()).filter(Boolean), malos = l.filter(x => !correoValido(x)); if (malos.length) { toast('Revise: ' + malos.join(', ')); break; } admGuardar({ aviso: { correos: l, auto: !!$('#av-auto')?.checked } }, 'Guardado. Todas las apps lo toman al abrirse con internet.'); break; }
     case 'emp-guardar': { const e = EMPED; if (e.nit && soloDig(e.nit).length < 6) { toast('Revise el NIT'); break; } admGuardar({ empresa: e }, 'Guardado. Las apps de todos lo toman al abrirse con internet.'); break; }
     case 'pry-agregar': { const c = ($('#pry-cli')?.value || '').trim(), pr = ($('#pry-pro')?.value || '').trim(); if (!c && !pr) { toast('Escriba el cliente o el proyecto'); break; } if (PRYED.some(x => x.cliente.toLowerCase() === c.toLowerCase() && x.proyecto.toLowerCase() === pr.toLowerCase())) { toast('Ya está en la lista'); break; } PRYED.push({ cliente: c, proyecto: pr }); PRYED.sort((a, b) => (a.cliente + a.proyecto).localeCompare(b.cliente + b.proyecto, 'es')); render(); break; }
