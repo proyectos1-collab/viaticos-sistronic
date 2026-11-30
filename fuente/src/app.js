@@ -3920,6 +3920,7 @@ function vConfig() {
     </div>
     `;
   }
+  if (esAdminPrincipal() && enAndroidGoogle()) h += vLimpCfg();
   if (puede('emp')) h += vAvisoCentralCfg() + vEncuestaCfg();
   if (puede('emp') || haceViaticos()) h += `<h2>Empresa</h2>
   <div class="card form">
@@ -3929,6 +3930,70 @@ function vConfig() {
   if (haceViaticos()) h += vIA();
   h += `<p class="hint" style="text-align:center">Versión de la app: ${APP_VERSION}</p>`;
   return h;
+}
+/* v97: el administrador busca en la carpeta de viáticos las carpetas de viajes que ya no existen en la app (de nadie)
+   y escoge cuáles mandar a la papelera. Nunca se borra nada sin que él lo confirme. */
+const LIMP = { estado: '', lista: [], sel: {}, msg: '', ok: false };
+const esCarpetaApp = n => /^COT /.test(n) || /^Servicios diarios - /.test(n);
+async function limpEsperarDatos() {
+  cursoIniciar(); const t0 = Date.now();
+  while (Date.now() - t0 < 20000) {
+    const us = Object.keys(CURSO.usr || {});
+    if (CURSO.usrListo && us.length && us.every(e => CURSO.listo && CURSO.listo[e])) break;
+    await new Promise(r => setTimeout(r, 400));
+  }
+  const us = Object.keys(CURSO.usr || {});
+  if (!CURSO.usrListo || !us.length || us.some(e => !CURSO.listo || CURSO.listo[e] !== 1)) throw new Error('No se pudieron leer los viajes de todas las personas. Revise la conexión e intente otra vez.');
+}
+async function limpBuscar() {
+  if (!esAdminPrincipal()) return;
+  LIMP.estado = 'buscando'; LIMP.msg = ''; LIMP.lista = []; LIMP.sel = {}; LIMP.ok = false; render();
+  try {
+    if (!fbListo()) throw new Error('Esta opción necesita la base central. Revise su conexión.');
+    await limpEsperarDatos();
+    const vs = [...S.viajes, ...cursoTodos().map(x => x.v)];
+    const nombres = new Set(vs.map(carpetaProyecto)), ids = new Set(vs.map(v => v.driveVivo && v.driveVivo.carpetaId).filter(Boolean));
+    // Resúmenes de cada persona (por si alguien aún no ha pasado sus datos a la base central): se protege todo lo que empiece igual
+    const pref = [];
+    for (const [e, u] of Object.entries(CURSO.usr || {})) for (const y of u.viajes || []) {
+      if (y.cot || y.cliente) pref.push(`COT ${y.cot || 'sin COT'} ${y.cliente || ''}`.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim());
+    }
+    const raiz = await vivoRaiz(), lim = Date.now() - 2 * 864e5, out = [];
+    let tok = '';
+    do {
+      const r = await GW.api('GET', `${DRIVE}?${GW.TODAS}&pageSize=200&fields=nextPageToken,files(id,name,modifiedTime)${tok ? '&pageToken=' + tok : ''}&q=${encodeURIComponent(`'${raiz}' in parents and trashed = false and mimeType = 'application/vnd.google-apps.folder'`)}`);
+      for (const f of r.files || []) if (esCarpetaApp(f.name) && !nombres.has(f.name) && !ids.has(f.id) && !pref.some(x => f.name.startsWith(x)) && Date.parse(f.modifiedTime) < lim) out.push(f);
+      tok = r.nextPageToken || '';
+    } while (tok);
+    for (const f of out) { try { f.n = ((await hijosDe(f.id)) || []).length; } catch { f.n = '?'; } }
+    LIMP.lista = out.sort((a, b) => a.name.localeCompare(b.name)); LIMP.lista.forEach(f => { LIMP.sel[f.id] = true; });
+    LIMP.estado = 'lista';
+  } catch (e) { LIMP.estado = 'error'; LIMP.msg = e.message || 'No se pudo buscar'; }
+  render();
+}
+async function limpBorrar() {
+  const l = LIMP.lista.filter(f => LIMP.sel[f.id]); if (!l.length || !esAdminPrincipal()) return;
+  LIMP.estado = 'borrando'; render(); let n = 0;
+  for (const f of l) { try { await GW.api('PATCH', `${DRIVE}/${f.id}?supportsAllDrives=true&fields=id`, JSON.stringify({ trashed: true }), JSON_CT); n++; } catch (e) { console.error(e); } }
+  LIMP.estado = 'hecho'; LIMP.msg = `${n} de ${l.length} carpetas quedaron en la papelera de Drive (se pueden recuperar durante 30 días).`; LIMP.lista = []; LIMP.ok = false; render();
+}
+function vLimpCfg() {
+  const L = LIMP, n = L.lista.filter(f => L.sel[f.id]).length;
+  let h = `<h2>Carpetas de viajes borrados</h2><div class="card form" id="limp">
+    <p class="hint" style="margin:0">Busca en la carpeta de viáticos de Drive las carpetas de proyectos que ya no existen en la app de ninguna persona (viajes borrados). Usted revisa la lista y escoge cuáles mandar a la papelera.</p>`;
+  if (L.estado === 'buscando') h += '<p class="hint"><span class="spin"></span> Revisando los viajes de todas las personas y las carpetas de Drive…</p>';
+  else if (L.estado === 'borrando') h += '<p class="hint"><span class="spin"></span> Mandando a la papelera…</p>';
+  else if (L.estado === 'lista') {
+    if (!L.lista.length) h += '<div class="note ok" style="margin:0">✔ No hay carpetas sobrantes: todas corresponden a viajes que siguen en la app.</div>';
+    else {
+      h += `<div class="list limp-list">${L.lista.map(f => `<label class="limp-item"><input type="checkbox" data-limp="${esc(f.id)}" ${L.sel[f.id] ? 'checked' : ''}><span><b>${esc(f.name)}</b><small>${f.n === '?' ? '' : f.n + ' archivo' + (f.n === 1 ? '' : 's') + ' · '}modificada el ${esc(fmtFH(f.modifiedTime).slice(0, 10))}</small></span></label>`).join('')}</div>`;
+      h += L.ok ? `<div class="note">¿Mandar ${n} carpeta${n === 1 ? '' : 's'} a la papelera de Drive? Se pueden recuperar durante 30 días.</div><div class="row"><button class="btn danger" data-act="limp-ok" ${n ? '' : 'disabled'}>Sí, mandar a la papelera</button><button class="btn" data-act="limp-no">Cancelar</button></div>`
+        : `<div class="row"><button class="btn danger" data-act="limp-borrar" ${n ? '' : 'disabled'}>🗑️ Mandar ${n} a la papelera</button></div>`;
+    }
+  } else if (L.estado === 'error') h += `<div class="note" style="margin:0">${esc(L.msg)}</div>`;
+  else if (L.estado === 'hecho') h += `<div class="note ok" style="margin:0">✔ ${esc(L.msg)}</div>`;
+  if (!/buscando|borrando/.test(L.estado) && !(L.estado === 'lista' && L.lista.length)) h += `<div class="row"><button class="btn" data-act="limp-buscar">🔎 Buscar carpetas de viajes borrados</button></div>`;
+  return h + '</div>';
 }
 /* Elegir carpeta compartida de Drive */
 let carpetasDrive = null;
@@ -4483,9 +4548,9 @@ function cursoIniciar() {
         FBX.subs.push(M.onSnapshot(M.query(M.collection(FBX.db, 'datos', e, 'recs'), M.where('t', 'in', ['v', 'g'])), s2 => {
           const R = CURSO.recs[e] = CURSO.recs[e] || {};
           for (const ch of s2.docChanges()) { const k = decodeURIComponent(ch.doc.id); if (ch.type === 'removed') { delete R[k]; continue; } try { const r = JSON.parse(ch.doc.data().j); if (r.x) delete R[k]; else R[k] = r; } catch {} }
-          CURSO.cache = null; cursoPintar();
-        }, er => console.warn('datos de', e, er))); } });
-    CURSO.cache = null; cursoPintar();
+          CURSO.cache = null; (CURSO.listo = CURSO.listo || {})[e] = 1; cursoPintar();
+        }, er => { (CURSO.listo = CURSO.listo || {})[e] = -1; console.warn('datos de', e, er); })); } });
+    CURSO.usrListo = true; CURSO.cache = null; cursoPintar();
   }, er => console.warn('usuarios', er)));
 }
 let cursoT = 0; function cursoPintar() { clearTimeout(cursoT); cursoT = setTimeout(() => { if (modoAdmin && (ADM.vista === 'curso' || ADM.vista === 'rep')) render(); else pintarAdmSwitch(); }, 250); }
@@ -5732,6 +5797,10 @@ document.addEventListener('click', async e => {
     case 'menu-cerrar': cerrarMenu(); break;
     case 'menu-viajes': cerrarMenu(); if (modoAdmin) ponerModoAdmin(false); abrirViajes(t.dataset.v || 'curso'); break;
     case 'vj-vista': abrirViajes(t.dataset.v); break;
+    case 'limp-buscar': limpBuscar(); break;
+    case 'limp-borrar': LIMP.ok = true; render(); break;
+    case 'limp-no': LIMP.ok = false; render(); break;
+    case 'limp-ok': limpBorrar(); break;
     case 'avisos': abrirAvisos(); break;
     case 'noti-ir': notiAbrir(t.dataset.id); break;
     case 'noti-leidas': notiLeerTodas(); abrirAvisos(); break;
@@ -5957,6 +6026,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', async e => {
   const el = e.target;
+  if (el.dataset.limp) { LIMP.sel[el.dataset.limp] = el.checked; LIMP.ok = false; render(); return; }
   if (el.dataset.perfil) { guardarPerfil(el.dataset.perfil, el.value); return; }
   if (el.dataset.perm && PERFED) { perfLeerForm(); if (el.dataset.perm === 'via') render(); return; }
   if (el.dataset.sf === 'viajeId' && SOL.form) { const v = S.viajes.find(x => x.id === el.value); if (v) Object.assign(SOL.form, { cliente: v.cliente || '', cot: v.cot || '', servicio: v.servicio || '', os: v.os || '', ciudad: v.ciudad || SOL.form.ciudad, inicio: v.inicio || SOL.form.inicio, fin: v.fin || SOL.form.fin, centroCosto: v.centroCosto || SOL.form.centroCosto }); const y = window.scrollY; render(); window.scrollTo(0, y); }

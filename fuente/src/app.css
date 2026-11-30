@@ -734,3 +734,7 @@ main:focus { outline: none; }
   body.pc .drw-reg { background: var(--brand-red); border-color: var(--brand-red); color: #fff; }
 }
 .vj-seg{margin:2px 0 4px}.vj-seg button{flex:1}
+.limp-list{display:flex;flex-direction:column;gap:6px;max-height:340px;overflow:auto}
+.limp-item{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:9px 10px;background:var(--surface)}
+.limp-item input{margin-top:3px;width:18px;height:18px;flex:none}
+.limp-item span{display:flex;flex-direction:column;min-width:0}.limp-item b{font-size:14px;overflow-wrap:anywhere}.limp-item small{color:var(--muted);font-size:12px}
