@@ -374,7 +374,17 @@ function activarAtrasOS() {
 const vVolverOS = () => origenOS() ? `<div class="os-volver no-print"><button type="button" class="btn" data-act="volver-os">← Volver a OS ${esc(origenOS())}</button></div>` : '';
 
 /* ---------- Render ---------- */
-function render() { render0(); if (navListo && !navPend) { navPend = true; setTimeout(() => { navPend = false; try { navRegistrar(); } catch (e) { console.error(e); } }, 0); } } // un solo paso de historial por toque
+// v95: en computador (pantalla ancha) el menú queda fijo a la izquierda y reemplaza la barra inferior
+const esPC = () => { try { return matchMedia('(min-width: 1024px)').matches; } catch { return false; } };
+function menuFijo() {
+  const pc = esPC(); document.body.classList.toggle('pc', pc);
+  try { $('#main').dataset.pag = modoAdmin && !['config', 'conceptos', 'admin'].includes(tab) ? 'panel' : tab; } catch {}
+  if (!pc) return;
+  let d = $('#drawer'); if (!d) { d = document.createElement('div'); d.id = 'drawer'; document.body.appendChild(d); }
+  pintarMenu();
+}
+(() => { let t = null, ant = esPC(); addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => { const pc = esPC(); if (pc !== ant) { ant = pc; cerrarMenu(); try { render(); } catch (e) { console.error(e); } } }, 150); }); })();
+function render() { render0(); try { menuFijo(); } catch (e) { console.error(e); } if (navListo && !navPend) { navPend = true; setTimeout(() => { navPend = false; try { navRegistrar(); } catch (e) { console.error(e); } }, 0); } } // un solo paso de historial por toque
 function render0() {
   try { recalcAnticipos(); } catch (e) { console.error(e); }
   const v = viaje();
@@ -423,7 +433,7 @@ function vVistasG() {
 function vInicio(v) {
   const I = indicadores(v), pct = Math.min(100, Math.max(0, I.ejecutado * 100)), p = perfil();
   let ant = 0, con = 0; for (const x of S.viajes) { ant += anticipoReal(x); con += empleadoTotal(x.gastos); }
-  const ult = [...v.gastos].sort((a, b) => (b.fecha || '').localeCompare(a.fecha || '')).slice(0, 3), bloq = viajeBloqueado(v);
+  const ult = [...v.gastos].sort((a, b) => (b.fecha || '').localeCompare(a.fecha || '')).slice(0, esPC() ? 7 : 3), bloq = viajeBloqueado(v);
   const tarjetas = [
     `<div class="tj hero ${I.saldo < 0 ? 'neg' : ''}"><div class="l">Saldo disponible</div><div class="v num">${fmtCOP(I.saldo)}</div><div class="meter"><i style="width:${pct}%"></i></div><div class="f"><span>Anticipo ${fmtCOP(I.anticipo)}</span><span>${fmtPct(I.ejecutado)} usado</span></div>${I.usado ? `<div class="f usado-l">↪ ${fmtCOP(I.usado)} usado en otros proyectos</div>` : ''}</div>`,
     `<div class="tj"><div class="l">Total gastado en este viaje</div><div class="v num">${fmtCOP(I.total)}</div><div class="f"><span>Empleado <b class="num">${fmtCOP(I.gastado)}</b></span><span>Sistronic <b class="num">${fmtCOP(I.sistronic)}</b></span></div><div class="f"><span>${conValor(v).length} gastos · ${diasServicio(v) || 0} días</span></div></div>`,
@@ -433,10 +443,10 @@ function vInicio(v) {
   const qaTab = (tb, ic, l) => `<button class="qa-b" data-tab="${tb}"><i>${ic}</i><span>${l}</span></button>`;
   return `${vMigCard()}<div class="hola">${p ? `Hola, ${esc(p.corto)} 👋` : 'Hola 👋'}<span id="sync-dot">${puede('sync') ? syncDotHTML() : ''}</span></div>
   ${bloq ? vAvisoBloqueo(v) : ''}${vEncuestaCard()}${vTqBanner()}
-  ${vSaldos(v, I, ant, con)}
-  <div class="qa">${bloq ? qa('new-trip', ICON.plus, 'Nuevo viaje', 'rojo') : qa('nuevo-gasto', ICON.plus, 'Registrar gasto', 'rojo') + qa('escanear', ICON.cam, 'Escanear factura')}${qaTab('resumen', ICON.resumen, 'Resumen')}${bloq ? qaTab('legal', ICON.legal, 'Ver legalización') : qa('ir-enviar', ICON.send, 'Enviar a revisión')}</div>
-  <div class="sec-h"><h2>Últimos gastos</h2>${v.gastos.length ? `<button class="link" data-tab="gastos">Ver todos (${v.gastos.length}) →</button>` : ''}</div>
-  ${ult.length ? `<div class="list">${ult.map(g => { const e = estado(g); return `<button class="item" data-edit="${g.id}"><span class="t">${esc(g.sub || g.concepto)}${g.proveedor ? ' · ' + esc(g.proveedor) : ''}</span><span class="a num">${fmtCOP(g.valor)}</span><span class="s">${fmtDia(g.fecha)}${g.factura ? ' · Fact. ' + esc(g.factura) : ' · sin factura'}${g.foto ? ' · 📷' : ''}</span><span class="chip ${chipClass(e)}">${e === 'PAGADO POR SISTRONIC' ? 'SISTRONIC' : e}</span></button>`; }).join('')}</div>` : `<div class="empty">Todavía no hay gastos en este viaje.<br>Toque <b>Registrar</b> para agregar el primero.</div>`}`;
+  <div class="ini-cols"><div class="ini-a">${vSaldos(v, I, ant, con)}
+  <div class="qa">${bloq ? qa('new-trip', ICON.plus, 'Nuevo viaje', 'rojo') : qa('nuevo-gasto', ICON.plus, 'Registrar gasto', 'rojo') + qa('escanear', ICON.cam, 'Escanear factura')}${qaTab('resumen', ICON.resumen, 'Resumen')}${bloq ? qaTab('legal', ICON.legal, 'Ver legalización') : qa('ir-enviar', ICON.send, 'Enviar a revisión')}</div></div>
+  <div class="ini-b"><div class="sec-h"><h2>Últimos gastos</h2>${v.gastos.length ? `<button class="link" data-tab="gastos">Ver todos (${v.gastos.length}) →</button>` : ''}</div>
+  ${ult.length ? `<div class="list">${ult.map(g => { const e = estado(g); return `<button class="item" data-edit="${g.id}"><span class="t">${esc(g.sub || g.concepto)}${g.proveedor ? ' · ' + esc(g.proveedor) : ''}</span><span class="a num">${fmtCOP(g.valor)}</span><span class="s">${fmtDia(g.fecha)}${g.factura ? ' · Fact. ' + esc(g.factura) : ' · sin factura'}${g.foto ? ' · 📷' : ''}</span><span class="chip ${chipClass(e)}">${e === 'PAGADO POR SISTRONIC' ? 'SISTRONIC' : e}</span></button>`; }).join('')}</div>` : `<div class="empty">Todavía no hay gastos en este viaje.<br>Toque <b>Registrar</b> para agregar el primero.</div>`}</div></div>`;
 }
 // v84: saldos sin deslizar (diseño B que eligió Andres): el saldo grande arriba y debajo una lista con los demás valores
 function vSaldos(v, I, ant, con) {
@@ -621,7 +631,7 @@ function pintarAvisosBtn() {
   const m = $('#menu-btn'); if (m && !m.innerHTML) m.innerHTML = ICON.menu;
   const ch = $('#trip-chev'); if (ch && !ch.innerHTML) ch.innerHTML = ICON.down;
   const sd = $('#sync-dot'); if (sd) sd.innerHTML = puede('sync') ? syncDotHTML() : '';
-  if (menuAbierto()) pintarMenu();
+  if (menuAbierto() || document.body.classList.contains('pc')) pintarMenu();
 }
 function abrirAvisos() {
   const l = listaAvisos(), v = viaje();
@@ -649,6 +659,10 @@ function pintarMenu() {
       ${p ? `<div class="drw-u">${avatarHTML(p)}<div><b>${esc(p.nombre)}</b><small>${esc(p.email)}</small><small class="drw-perfil">${esc(esAdminPrincipal() ? 'Administrador principal' : nombrePerfil(miRol()))}</small></div></div>` : '<div class="drw-u"><div><b>Viáticos Sistronic</b></div></div>'}</div>
     <div class="drw-b">
     ${origenOS() ? `<div class="dg">${it('data-act="volver-os"', '←', `Volver a OS ${esc(origenOS())}`)}</div>` : ''}
+    ${haceViaticos() ? `<div class="dg solo-pc">
+      <button class="btn primary drw-reg" data-act="nuevo-gasto" ${viajeBloqueado(viaje()) ? 'disabled' : ''}>${ICON.plus}<span>Registrar gasto</span></button>
+      ${TABS.map(([k, l, i]) => it(`data-tab="${k}"`, i, l, '', !enP && !['config', 'conceptos', 'admin', 'solicitudes', 'tiquetes'].includes(tab) && tb === k)).join('')}
+    </div>` : ''}
     ${puede('sol') ? `<div class="dg"><div class="gt">Solicitudes de viáticos</div>
       ${it('data-act="sol-ir"', '📝', 'Mis solicitudes', nSol ? `<b class="n">${nSol}</b>` : '', !modoAdmin && tab === 'solicitudes')}
       ${it('data-act="sol-nueva-menu"', '➕', 'Nueva solicitud')}
@@ -3784,7 +3798,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '94 (30/11/2026)';
+const APP_VERSION = '95 (30/11/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {

@@ -692,6 +692,57 @@ input:disabled, select:disabled { opacity: .7; }
 .note.enc-card small { display: block; font-weight: 500; margin-top: 4px; }
 @media (prefers-color-scheme: dark) { .note.enc-card { background: #1b2a44; color: #b9d0ff; } }
 
+/* ---------- v95: vista en computador (pantalla ancha) ---------- */
+main:focus { outline: none; }
+.dg.solo-pc { display: none; }
+.ini-cols { display: block; }
+@media (min-width: 1024px) {
+  body.pc { padding-left: 264px; }
+  body.pc #menu-btn, body.pc .tabs, body.pc .fab { display: none !important; }
+  body.pc #drawer { inset: 0 auto 0 0; width: 264px; z-index: 25; pointer-events: auto; }
+  body.pc #drawer .drw { width: 264px; transform: none; transition: none; box-shadow: none; border-right: 1px solid var(--line); }
+  body.pc #drawer .drw-back { display: none; }
+  body.pc .drw-h { padding: 16px 18px 14px; }
+  body.pc .di { padding: 9px 18px; font-size: 14.5px; }
+  body.pc .di:hover { background: var(--surface-2); }
+  body.pc .di.on { background: var(--blue-bg); }
+  body.pc .dg.solo-pc { display: block; padding: 12px 0 8px; }
+  body.pc .dg.solo-pc .di .e svg { width: 20px; height: 20px; display: block; margin: 0 auto; }
+  body.pc .dg:not(.solo-pc) .di[data-tab="legal"] { display: none; }
+  .drw-reg { display: flex; align-items: center; justify-content: center; gap: 8px; width: calc(100% - 32px); margin: 0 16px 10px; padding: 11px 14px; font-weight: 700; }
+  .drw-reg svg { width: 20px; height: 20px; }
+  body.pc .topbar { padding-left: 24px; padding-right: 24px; }
+  body.pc .trip-btn { flex: 0 1 620px; }
+  body.pc .topbar::after { content: ""; flex: 1; order: 1; }
+  body.pc #bell-btn { order: 2; }
+  body.pc main { max-width: 1160px; padding: 24px 32px 48px; }
+  body.pc main[data-pag="viaje"], body.pc main[data-pag="config"], body.pc main[data-pag="conceptos"] { max-width: 940px; }
+  body.pc .vistas-g { top: 72px; max-width: 520px; }
+  body.pc .toast { bottom: 32px; left: calc(50% + 132px); }
+  /* Inicio en dos columnas: saldos y accesos a la izquierda, últimos gastos a la derecha */
+  body.pc .ini-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+  body.pc .ini-b .sec-h h2 { margin-top: 4px; }
+  body.pc .saldosB { margin-top: 0; }
+  body.pc .qa { margin-top: 14px; }
+  body.pc .qa-b:hover i { border-color: var(--accent); }
+  /* Listas de gastos como tabla: concepto · detalle · valor · estado en una sola línea */
+  body.pc #main .list > .item[data-edit] { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.4fr) 130px 120px; align-items: center; gap: 0 16px; padding: 11px 16px; }
+  body.pc #main .list > .item[data-edit] > .t { grid-column: 1; grid-row: 1; }
+  body.pc #main .list > .item[data-edit] > .s { grid-column: 2; grid-row: 1; }
+  body.pc #main .list > .item[data-edit] > .a { grid-column: 3; grid-row: 1; }
+  body.pc #main .list > .item[data-edit] > .chip { grid-column: 4; grid-row: 1; }
+  body.pc .ini-b .list > .item[data-edit] { grid-template-columns: minmax(0, 1fr) auto !important; gap: 2px 10px !important; }
+  body.pc .ini-b .list > .item[data-edit] > * { grid-column: auto !important; grid-row: auto !important; }
+  body.pc .item:hover { border-color: #b9c4d6; }
+  /* Formularios: ventana centrada en vez de hoja desde abajo */
+  .sheet-back { align-items: center; padding: 24px; }
+  .sheet { max-width: 720px; max-height: 90vh; border-radius: 18px; box-shadow: 0 20px 60px rgba(0,0,0,.3); }
+  .ia-guia-back { align-items: center; padding: 24px; }
+  .ia-guia { border-radius: 18px; max-height: 90vh; box-shadow: 0 20px 60px rgba(0,0,0,.3); }
+  body.pc .sheet-back, body.pc .ia-guia-back { padding-left: 288px; }
+  body.pc .drw-reg { background: var(--brand-red); border-color: var(--brand-red); color: #fff; }
+}
+
 :root{padding-top:env(safe-area-inset-top,0px)}
 [hidden]{display:none!important}
 </style>
@@ -1086,7 +1137,17 @@ function activarAtrasOS() {
 const vVolverOS = () => origenOS() ? `<div class="os-volver no-print"><button type="button" class="btn" data-act="volver-os">← Volver a OS ${esc(origenOS())}</button></div>` : '';
 
 /* ---------- Render ---------- */
-function render() { render0(); if (navListo && !navPend) { navPend = true; setTimeout(() => { navPend = false; try { navRegistrar(); } catch (e) { console.error(e); } }, 0); } } // un solo paso de historial por toque
+// v95: en computador (pantalla ancha) el menú queda fijo a la izquierda y reemplaza la barra inferior
+const esPC = () => { try { return matchMedia('(min-width: 1024px)').matches; } catch { return false; } };
+function menuFijo() {
+  const pc = esPC(); document.body.classList.toggle('pc', pc);
+  try { $('#main').dataset.pag = modoAdmin && !['config', 'conceptos', 'admin'].includes(tab) ? 'panel' : tab; } catch {}
+  if (!pc) return;
+  let d = $('#drawer'); if (!d) { d = document.createElement('div'); d.id = 'drawer'; document.body.appendChild(d); }
+  pintarMenu();
+}
+(() => { let t = null, ant = esPC(); addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => { const pc = esPC(); if (pc !== ant) { ant = pc; cerrarMenu(); try { render(); } catch (e) { console.error(e); } } }, 150); }); })();
+function render() { render0(); try { menuFijo(); } catch (e) { console.error(e); } if (navListo && !navPend) { navPend = true; setTimeout(() => { navPend = false; try { navRegistrar(); } catch (e) { console.error(e); } }, 0); } } // un solo paso de historial por toque
 function render0() {
   try { recalcAnticipos(); } catch (e) { console.error(e); }
   const v = viaje();
@@ -1135,7 +1196,7 @@ function vVistasG() {
 function vInicio(v) {
   const I = indicadores(v), pct = Math.min(100, Math.max(0, I.ejecutado * 100)), p = perfil();
   let ant = 0, con = 0; for (const x of S.viajes) { ant += anticipoReal(x); con += empleadoTotal(x.gastos); }
-  const ult = [...v.gastos].sort((a, b) => (b.fecha || '').localeCompare(a.fecha || '')).slice(0, 3), bloq = viajeBloqueado(v);
+  const ult = [...v.gastos].sort((a, b) => (b.fecha || '').localeCompare(a.fecha || '')).slice(0, esPC() ? 7 : 3), bloq = viajeBloqueado(v);
   const tarjetas = [
     `<div class="tj hero ${I.saldo < 0 ? 'neg' : ''}"><div class="l">Saldo disponible</div><div class="v num">${fmtCOP(I.saldo)}</div><div class="meter"><i style="width:${pct}%"></i></div><div class="f"><span>Anticipo ${fmtCOP(I.anticipo)}</span><span>${fmtPct(I.ejecutado)} usado</span></div>${I.usado ? `<div class="f usado-l">↪ ${fmtCOP(I.usado)} usado en otros proyectos</div>` : ''}</div>`,
     `<div class="tj"><div class="l">Total gastado en este viaje</div><div class="v num">${fmtCOP(I.total)}</div><div class="f"><span>Empleado <b class="num">${fmtCOP(I.gastado)}</b></span><span>Sistronic <b class="num">${fmtCOP(I.sistronic)}</b></span></div><div class="f"><span>${conValor(v).length} gastos · ${diasServicio(v) || 0} días</span></div></div>`,
@@ -1145,10 +1206,10 @@ function vInicio(v) {
   const qaTab = (tb, ic, l) => `<button class="qa-b" data-tab="${tb}"><i>${ic}</i><span>${l}</span></button>`;
   return `${vMigCard()}<div class="hola">${p ? `Hola, ${esc(p.corto)} 👋` : 'Hola 👋'}<span id="sync-dot">${puede('sync') ? syncDotHTML() : ''}</span></div>
   ${bloq ? vAvisoBloqueo(v) : ''}${vEncuestaCard()}${vTqBanner()}
-  ${vSaldos(v, I, ant, con)}
-  <div class="qa">${bloq ? qa('new-trip', ICON.plus, 'Nuevo viaje', 'rojo') : qa('nuevo-gasto', ICON.plus, 'Registrar gasto', 'rojo') + qa('escanear', ICON.cam, 'Escanear factura')}${qaTab('resumen', ICON.resumen, 'Resumen')}${bloq ? qaTab('legal', ICON.legal, 'Ver legalización') : qa('ir-enviar', ICON.send, 'Enviar a revisión')}</div>
-  <div class="sec-h"><h2>Últimos gastos</h2>${v.gastos.length ? `<button class="link" data-tab="gastos">Ver todos (${v.gastos.length}) →</button>` : ''}</div>
-  ${ult.length ? `<div class="list">${ult.map(g => { const e = estado(g); return `<button class="item" data-edit="${g.id}"><span class="t">${esc(g.sub || g.concepto)}${g.proveedor ? ' · ' + esc(g.proveedor) : ''}</span><span class="a num">${fmtCOP(g.valor)}</span><span class="s">${fmtDia(g.fecha)}${g.factura ? ' · Fact. ' + esc(g.factura) : ' · sin factura'}${g.foto ? ' · 📷' : ''}</span><span class="chip ${chipClass(e)}">${e === 'PAGADO POR SISTRONIC' ? 'SISTRONIC' : e}</span></button>`; }).join('')}</div>` : `<div class="empty">Todavía no hay gastos en este viaje.<br>Toque <b>Registrar</b> para agregar el primero.</div>`}`;
+  <div class="ini-cols"><div class="ini-a">${vSaldos(v, I, ant, con)}
+  <div class="qa">${bloq ? qa('new-trip', ICON.plus, 'Nuevo viaje', 'rojo') : qa('nuevo-gasto', ICON.plus, 'Registrar gasto', 'rojo') + qa('escanear', ICON.cam, 'Escanear factura')}${qaTab('resumen', ICON.resumen, 'Resumen')}${bloq ? qaTab('legal', ICON.legal, 'Ver legalización') : qa('ir-enviar', ICON.send, 'Enviar a revisión')}</div></div>
+  <div class="ini-b"><div class="sec-h"><h2>Últimos gastos</h2>${v.gastos.length ? `<button class="link" data-tab="gastos">Ver todos (${v.gastos.length}) →</button>` : ''}</div>
+  ${ult.length ? `<div class="list">${ult.map(g => { const e = estado(g); return `<button class="item" data-edit="${g.id}"><span class="t">${esc(g.sub || g.concepto)}${g.proveedor ? ' · ' + esc(g.proveedor) : ''}</span><span class="a num">${fmtCOP(g.valor)}</span><span class="s">${fmtDia(g.fecha)}${g.factura ? ' · Fact. ' + esc(g.factura) : ' · sin factura'}${g.foto ? ' · 📷' : ''}</span><span class="chip ${chipClass(e)}">${e === 'PAGADO POR SISTRONIC' ? 'SISTRONIC' : e}</span></button>`; }).join('')}</div>` : `<div class="empty">Todavía no hay gastos en este viaje.<br>Toque <b>Registrar</b> para agregar el primero.</div>`}</div></div>`;
 }
 // v84: saldos sin deslizar (diseño B que eligió Andres): el saldo grande arriba y debajo una lista con los demás valores
 function vSaldos(v, I, ant, con) {
@@ -1333,7 +1394,7 @@ function pintarAvisosBtn() {
   const m = $('#menu-btn'); if (m && !m.innerHTML) m.innerHTML = ICON.menu;
   const ch = $('#trip-chev'); if (ch && !ch.innerHTML) ch.innerHTML = ICON.down;
   const sd = $('#sync-dot'); if (sd) sd.innerHTML = puede('sync') ? syncDotHTML() : '';
-  if (menuAbierto()) pintarMenu();
+  if (menuAbierto() || document.body.classList.contains('pc')) pintarMenu();
 }
 function abrirAvisos() {
   const l = listaAvisos(), v = viaje();
@@ -1361,6 +1422,10 @@ function pintarMenu() {
       ${p ? `<div class="drw-u">${avatarHTML(p)}<div><b>${esc(p.nombre)}</b><small>${esc(p.email)}</small><small class="drw-perfil">${esc(esAdminPrincipal() ? 'Administrador principal' : nombrePerfil(miRol()))}</small></div></div>` : '<div class="drw-u"><div><b>Viáticos Sistronic</b></div></div>'}</div>
     <div class="drw-b">
     ${origenOS() ? `<div class="dg">${it('data-act="volver-os"', '←', `Volver a OS ${esc(origenOS())}`)}</div>` : ''}
+    ${haceViaticos() ? `<div class="dg solo-pc">
+      <button class="btn primary drw-reg" data-act="nuevo-gasto" ${viajeBloqueado(viaje()) ? 'disabled' : ''}>${ICON.plus}<span>Registrar gasto</span></button>
+      ${TABS.map(([k, l, i]) => it(`data-tab="${k}"`, i, l, '', !enP && !['config', 'conceptos', 'admin', 'solicitudes', 'tiquetes'].includes(tab) && tb === k)).join('')}
+    </div>` : ''}
     ${puede('sol') ? `<div class="dg"><div class="gt">Solicitudes de viáticos</div>
       ${it('data-act="sol-ir"', '📝', 'Mis solicitudes', nSol ? `<b class="n">${nSol}</b>` : '', !modoAdmin && tab === 'solicitudes')}
       ${it('data-act="sol-nueva-menu"', '➕', 'Nueva solicitud')}
@@ -4496,7 +4561,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '94 (30/11/2026)';
+const APP_VERSION = '95 (30/11/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {

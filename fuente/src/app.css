@@ -680,3 +680,54 @@ input:disabled, select:disabled { opacity: .7; }
 .note.enc-card { background: #e8f0fe; color: #0b3d91; margin-bottom: 12px; }
 .note.enc-card small { display: block; font-weight: 500; margin-top: 4px; }
 @media (prefers-color-scheme: dark) { .note.enc-card { background: #1b2a44; color: #b9d0ff; } }
+
+/* ---------- v95: vista en computador (pantalla ancha) ---------- */
+main:focus { outline: none; }
+.dg.solo-pc { display: none; }
+.ini-cols { display: block; }
+@media (min-width: 1024px) {
+  body.pc { padding-left: 264px; }
+  body.pc #menu-btn, body.pc .tabs, body.pc .fab { display: none !important; }
+  body.pc #drawer { inset: 0 auto 0 0; width: 264px; z-index: 25; pointer-events: auto; }
+  body.pc #drawer .drw { width: 264px; transform: none; transition: none; box-shadow: none; border-right: 1px solid var(--line); }
+  body.pc #drawer .drw-back { display: none; }
+  body.pc .drw-h { padding: 16px 18px 14px; }
+  body.pc .di { padding: 9px 18px; font-size: 14.5px; }
+  body.pc .di:hover { background: var(--surface-2); }
+  body.pc .di.on { background: var(--blue-bg); }
+  body.pc .dg.solo-pc { display: block; padding: 12px 0 8px; }
+  body.pc .dg.solo-pc .di .e svg { width: 20px; height: 20px; display: block; margin: 0 auto; }
+  body.pc .dg:not(.solo-pc) .di[data-tab="legal"] { display: none; }
+  .drw-reg { display: flex; align-items: center; justify-content: center; gap: 8px; width: calc(100% - 32px); margin: 0 16px 10px; padding: 11px 14px; font-weight: 700; }
+  .drw-reg svg { width: 20px; height: 20px; }
+  body.pc .topbar { padding-left: 24px; padding-right: 24px; }
+  body.pc .trip-btn { flex: 0 1 620px; }
+  body.pc .topbar::after { content: ""; flex: 1; order: 1; }
+  body.pc #bell-btn { order: 2; }
+  body.pc main { max-width: 1160px; padding: 24px 32px 48px; }
+  body.pc main[data-pag="viaje"], body.pc main[data-pag="config"], body.pc main[data-pag="conceptos"] { max-width: 940px; }
+  body.pc .vistas-g { top: 72px; max-width: 520px; }
+  body.pc .toast { bottom: 32px; left: calc(50% + 132px); }
+  /* Inicio en dos columnas: saldos y accesos a la izquierda, últimos gastos a la derecha */
+  body.pc .ini-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+  body.pc .ini-b .sec-h h2 { margin-top: 4px; }
+  body.pc .saldosB { margin-top: 0; }
+  body.pc .qa { margin-top: 14px; }
+  body.pc .qa-b:hover i { border-color: var(--accent); }
+  /* Listas de gastos como tabla: concepto · detalle · valor · estado en una sola línea */
+  body.pc #main .list > .item[data-edit] { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.4fr) 130px 120px; align-items: center; gap: 0 16px; padding: 11px 16px; }
+  body.pc #main .list > .item[data-edit] > .t { grid-column: 1; grid-row: 1; }
+  body.pc #main .list > .item[data-edit] > .s { grid-column: 2; grid-row: 1; }
+  body.pc #main .list > .item[data-edit] > .a { grid-column: 3; grid-row: 1; }
+  body.pc #main .list > .item[data-edit] > .chip { grid-column: 4; grid-row: 1; }
+  body.pc .ini-b .list > .item[data-edit] { grid-template-columns: minmax(0, 1fr) auto !important; gap: 2px 10px !important; }
+  body.pc .ini-b .list > .item[data-edit] > * { grid-column: auto !important; grid-row: auto !important; }
+  body.pc .item:hover { border-color: #b9c4d6; }
+  /* Formularios: ventana centrada en vez de hoja desde abajo */
+  .sheet-back { align-items: center; padding: 24px; }
+  .sheet { max-width: 720px; max-height: 90vh; border-radius: 18px; box-shadow: 0 20px 60px rgba(0,0,0,.3); }
+  .ia-guia-back { align-items: center; padding: 24px; }
+  .ia-guia { border-radius: 18px; max-height: 90vh; box-shadow: 0 20px 60px rgba(0,0,0,.3); }
+  body.pc .sheet-back, body.pc .ia-guia-back { padding-left: 288px; }
+  body.pc .drw-reg { background: var(--brand-red); border-color: var(--brand-red); color: #fff; }
+}
