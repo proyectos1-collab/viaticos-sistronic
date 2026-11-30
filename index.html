@@ -4440,7 +4440,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '92 (29/11/2026)';
+const APP_VERSION = '93 (30/11/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -4669,6 +4669,7 @@ function limpiarCentral(d) {
   if (d.recordatorioDias != null && d.recordatorioDias !== '') o.recordatorioDias = Math.max(0, Math.min(365, Math.round(Number(d.recordatorioDias)) || 0));
   if (Array.isArray(d.bloqueados)) o.bloqueados = d.bloqueados.filter(x => /^[0-9a-f]{64}$/.test(x)).slice(0, 500);
   if (d.perfiles && typeof d.perfiles === 'object') { o.perfiles = {}; for (const [e, r] of Object.entries(d.perfiles).slice(0, 500)) { const c = String(e).trim().toLowerCase(); if (correoValido(c) && c !== ADMIN_CORREO && /^[a-z0-9_]{2,24}$/.test(String(r))) o.perfiles[c] = String(r); } }
+  if (Array.isArray(d.cursoOcultos)) o.cursoOcultos = [...new Set(d.cursoOcultos.map(x => String(x)).filter(x => /^[^|]{3,120}\|[A-Za-z0-9_-]{1,60}$/.test(x)))].slice(-2000);
   if (d.aviso && typeof d.aviso === 'object') o.aviso = { correos: [...new Set((Array.isArray(d.aviso.correos) ? d.aviso.correos : []).map(x => String(x).trim().toLowerCase()).filter(correoValido))].slice(0, 30), auto: !!d.aviso.auto };
   if (d.perfilesDef && typeof d.perfilesDef === 'object') { o.perfilesDef = {}; for (const [id, x] of Object.entries(d.perfilesDef).slice(0, 40)) { if (!/^[a-z0-9_]{2,24}$/.test(id) || !x || typeof x !== 'object') continue; const p = {}; for (const k of PERM_KEYS) if (x.p && x.p[k] === true) p[k] = true; o.perfilesDef[id] = { nombre: txt(x.nombre, 40) || 'Perfil', desc: txt(x.desc, 120), p }; } }
   return o;
@@ -5083,13 +5084,22 @@ function cursoTodos() {
   for (const [e, R] of Object.entries(CURSO.recs)) { const u = CURSO.usr[e] || {}; for (const v of viajesDeRecs(R)) { if (viajeDeRelleno(v)) continue; out.push({ e, nombre: u.nombre || v.trabajador || e.split('@')[0], v, u }); } }
   return CURSO.cache = out;
 }
+// v93: el administrador puede quitar (archivar) proyectos de la lista; el viaje y los gastos del trabajador no se tocan
+const cursoOculto = x => (central().cursoOcultos || []).includes(x.e + '|' + x.v.id);
+async function cursoArchivar(id, si) {
+  const l = new Set(central().cursoOcultos || []); if (si) l.add(id); else l.delete(id);
+  CURSO.borrar = ''; CURSO.guardando = true; render();
+  try { await guardarCentral({ cursoOcultos: [...l] }); toast(si ? 'Proyecto quitado de la lista' : 'El proyecto volvió a la lista'); if (si) CURSO.abierto = ''; }
+  catch (e) { toast(e.message || 'No se pudo guardar'); }
+  CURSO.guardando = false; render(); window.scrollTo(0, 0);
+}
 const enCurso = x => !(x.v.revision && /^(enviado|aprobado)$/.test(x.v.revision.estado));
 const estGasto = (v, g) => { const k = g.corte ? (v.cortes || []).find(c => c.id === g.corte) : null, r = (k && k.revision) || v.revision; return r && r.estado ? r.estado : 'sin'; };
 const EST_TXT = { sin: 'Sin enviar', enviado: 'Enviada', aprobado: 'Aprobada', devuelto: 'Devuelta' };
 function vCurso() {
   if (!fbListo()) return '<div class="note">Esta vista necesita la base central. Revise su conexión.</div>';
   if (CURSO.abierto) { const [e, id] = CURSO.abierto.split('|'), x = cursoTodos().find(y => y.e === e && y.v.id === id); if (x) return vCursoDetalle(x); CURSO.abierto = ''; }
-  const todos = cursoTodo() ? cursoTodos() : cursoTodos().filter(enCurso), per = [...new Map(todos.map(x => [x.e, x.nombre])).entries()].sort((a, b) => a[1].localeCompare(b[1])), cli = [...new Set(todos.map(x => x.v.cliente || (esServ(x.v) ? SERV : '')).filter(Boolean))].sort();
+  const todos0 = cursoTodo() ? cursoTodos() : cursoTodos().filter(enCurso), nOcultos = todos0.filter(cursoOculto).length, todos = todos0.filter(x => !!CURSO.verOcultos === cursoOculto(x)), per = [...new Map(todos.map(x => [x.e, x.nombre])).entries()].sort((a, b) => a[1].localeCompare(b[1])), cli = [...new Set(todos.map(x => x.v.cliente || (esServ(x.v) ? SERV : '')).filter(Boolean))].sort();
   const l = todos.filter(x => (!CURSO.fP || x.e === CURSO.fP) && (!CURSO.fC || (x.v.cliente || (esServ(x.v) ? SERV : '')) === CURSO.fC))
     .map(x => { const g = empleadoTotal(x.v.gastos), a = anticipoReal(x.v), uv = (x.u.viajes || []).find(y => y.id === x.v.id) || {}, ult = x.v.gastos.map(y => y.fecha || '').sort().pop() || ''; return { ...x, g, a, dias: uv.pendiente > 0 && !uv.enRevision ? uv.dias || 0 : 0, ult }; })
     .sort((a, b) => (b.ult || '').localeCompare(a.ult || ''));
@@ -5099,7 +5109,8 @@ function vCurso() {
   <div class="adm-kpis"><div><small>Costo total</small><b class="num">${fmtCOP(tot.g + tot.s)}</b></div><div><small>Gastado (empleado)</small><b class="num">${fmtCOP(tot.g)}</b></div><div><small>Pagado por Sistronic</small><b class="num">${fmtCOP(tot.s)}</b></div><div><small>Anticipos</small><b class="num">${fmtCOP(tot.a)}</b></div></div>`
     : `<div class="note ok" style="margin:10px 0">🟢 <b>En vivo.</b> Viajes y servicios que todavía no se han enviado a revisión. Solo para consultar: se aprueba únicamente lo que la persona envía.</div>
   <div class="row" style="gap:8px;margin:0 0 10px;flex-wrap:nowrap"><select id="cu-p" style="flex:1;min-width:0"><option value="">Todas las personas</option>${per.map(([e, n]) => `<option value="${esc(e)}" ${CURSO.fP === e ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select><select id="cu-c" style="flex:1;min-width:0"><option value="">Todos los clientes</option>${cli.map(c => `<option ${CURSO.fC === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>`;
-  if (!l.length) return h + `<div class="empty">${Object.keys(CURSO.recs).length ? (cursoTodo() ? 'No hay viajes con estos filtros.' : 'No hay viajes sin enviar con estos filtros.') : '<span class="spin"></span> Cargando los viajes de todos…'}<br><small>Aquí salen las personas que ya abrieron la versión 69 o una más nueva.</small></div>`;
+  if (nOcultos || CURSO.verOcultos) h += `<div class="row" style="margin:0 0 10px"><button class="btn" data-act="cu-ocultos">${CURSO.verOcultos ? '← Volver a los proyectos en curso' : `🗂️ Ver los quitados de la lista (${nOcultos})`}</button></div>`;
+  if (!l.length) return h + `<div class="empty">${CURSO.verOcultos ? 'No hay proyectos quitados de la lista.' : ''}${CURSO.verOcultos ? '' : Object.keys(CURSO.recs).length ? (cursoTodo() ? 'No hay viajes con estos filtros.' : 'No hay viajes sin enviar con estos filtros.') : '<span class="spin"></span> Cargando los viajes de todos…'}<br><small>Aquí salen las personas que ya abrieron la versión 69 o una más nueva.</small></div>`;
   const chipCu = (x, r, ks) => { const e = x.v.revision && x.v.revision.estado; return e === 'aprobado' ? '<span class="chip st-LEGALIZADO">APROBADA</span>' : e === 'enviado' ? '<span class="chip st-SIS">ENVIADA</span>' : `<span class="chip ${r ? 'st-PENDIENTE' : ''}">${r ? 'DEVUELTA' : ks ? 'CON CORTES' : 'SIN ENVIAR'}</span>`; };
   h += `<div class="list adm-list">${l.map(x => { const r = x.v.revision && x.v.revision.estado === 'devuelto', ks = cortesDe(x.v).length; return `<button class="item adm-item" data-act="cu-abrir" data-id="${esc(x.e + '|' + x.v.id)}">
     <span class="t">${esc(x.nombre)}</span><span class="a num">${fmtCOP(x.g)}</span>
@@ -5115,7 +5126,9 @@ function vCursoDetalle(x) {
   <div class="adm-kpis"><div><small>Gastado (empleado)</small><b class="num">${fmtCOP(I.g)}</b></div><div><small>Anticipo</small><b class="num">${fmtCOP(I.a)}</b></div><div><small>Pagado por Sistronic</small><b class="num">${fmtCOP(I.s)}</b></div></div>
   <div class="hint">${esc([v.servicio && v.servicio !== SERV ? v.servicio : '', v.ciudad, v.inicio ? fechaCorta(v.inicio) + ' a ' + fechaCorta(v.fin) : ''].filter(Boolean).join(' · '))}</div></div>
   <h2>Gastos (${gs.length})</h2><div class="tbl-wrap"><table><tr><th>Fecha</th><th>Concepto</th><th>Proveedor</th><th class="r">Valor</th></tr>${gs.map(g => `<tr><td>${fechaCorta(g.fecha)}</td><td>${esc(g.sub || g.concepto || '')}</td><td>${esc(g.proveedor || '')}${g.pagadoPor === 'Sistronic' ? ' <small>(Sistronic)</small>' : ''}</td><td class="r">${fmtCOP(g.valor)}</td></tr>`).join('') || '<tr><td colspan="4">Sin gastos todavía.</td></tr>'}</table></div>
-  <p class="hint">Solo para consultar. Cuando la persona envíe la legalización aparecerá en "Por aprobar".</p>`;
+  <p class="hint">Solo para consultar. Cuando la persona envíe la legalización aparecerá en "Por aprobar".</p>
+  ${!administra() ? '' : cursoOculto(x) ? `<div class="card form"><b>Este proyecto está quitado de la lista.</b><button class="btn" data-act="cu-mostrar" data-id="${esc(x.e + '|' + v.id)}" ${CURSO.guardando ? 'disabled' : ''}>↩ Volver a mostrarlo en Proyectos en curso</button></div>`
+    : `<div class="card form"><button class="btn ${CURSO.borrar ? 'danger' : ''}" data-act="cu-quitar" data-id="${esc(x.e + '|' + v.id)}" ${CURSO.guardando ? 'disabled' : ''}>${CURSO.guardando ? '<span class="spin"></span> Guardando…' : CURSO.borrar ? '¿Quitarlo? Toque otra vez' : '🗑️ Quitar de Proyectos en curso'}</button><p class="hint" style="margin:0">Deja de salir en esta lista para todos los del panel. El viaje y los gastos de ${esc(x.nombre)} no se borran, y se puede volver a mostrar.</p></div>`}`;
 }
 const REP = { mes: '', por: 'cliente', per: '', est: '' };
 const REP_POR = { cliente: 'cliente', persona: 'persona', proyecto: 'proyecto', os: 'OS', concepto: 'concepto' };
@@ -6366,7 +6379,10 @@ document.addEventListener('click', async e => {
     case 'adm-filtro': ADM.filtro = t.dataset.f; render(); break;
     case 'adm-vista': ADM.vista = t.dataset.v; if (ADM.vista !== 'leg') cursoIniciar(); render(); window.scrollTo(0, 0); break;
     case 'cu-abrir': CURSO.abierto = t.dataset.id; render(); window.scrollTo(0, 0); break;
-    case 'cu-volver': CURSO.abierto = ''; render(); window.scrollTo(0, 0); break;
+    case 'cu-quitar': if (!administra()) break; if (!CURSO.borrar) { CURSO.borrar = t.dataset.id; render(); break; } cursoArchivar(t.dataset.id, true); break;
+    case 'cu-mostrar': if (administra()) cursoArchivar(t.dataset.id, false); break;
+    case 'cu-ocultos': CURSO.verOcultos = !CURSO.verOcultos; CURSO.abierto = ''; render(); window.scrollTo(0, 0); break;
+    case 'cu-volver': CURSO.borrar = ''; CURSO.abierto = ''; render(); window.scrollTo(0, 0); break;
     case 'rp-excel': repExcel().catch(e => toast(e.message || 'No se pudo crear el Excel')); break;
     case 'adm-recargar': admCargar(); break;
     case 'adm-login': GW.pedir().then(() => { ADM.error = ''; admCargar(); }).catch(e => toast(e.message)); break;
