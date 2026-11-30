@@ -677,7 +677,8 @@ function pintarMenu() {
     </div>` : ''}
     ${haceViaticos() ? `<div class="dg"><div class="gt">Mis viáticos</div>
       ${it('data-act="new-trip"', '➕', 'Nuevo viaje')}
-      ${it('data-act="menu-viajes"', '🧳', 'Mis viajes y servicios')}
+      ${it('data-act="menu-viajes" data-v="curso"', '🧳', 'Viajes en curso')}
+      ${it('data-act="menu-viajes" data-v="aprob"', '✔️', 'Legalizaciones aprobadas', S.viajes.some(legAprobada) ? `<span class="tg">${S.viajes.filter(legAprobada).length}</span>` : '')}
       ${it('data-tab="legal"', '📋', 'Legalización del viaje', '', !modoAdmin && tab === 'legal')}
       ${it('data-tab="resumen"', '📊', 'Resumen y gráficas', '', !modoAdmin && tab === 'resumen')}
       ${puede('fac') ? it('data-tab="facturas"', '🧾', 'Facturas y proveedores', '', !modoAdmin && tab === 'facturas') : ''}
@@ -903,6 +904,12 @@ function vistaAbierta(v) {
 const corteDeGasto = g => { if (!g.corte) return null; for (const v of S.viajes) { const c = (v.cortes || []).find(x => x.id === g.corte); if (c) return c; } return null; };
 // Legalización enviada (pendiente) o aprobada: el viaje queda bloqueado hasta que el aprobador la devuelva
 const viajeBloqueado = v => !!(v && v.revision && (v.revision.estado === 'enviado' || v.revision.estado === 'aprobado'));
+/* v97: legalización aprobada = el viaje completo aprobado, o todos sus cortes aprobados incluido el final */
+const legAprobada = v => !!v && ((v.revision && v.revision.estado === 'aprobado') || ((v.cortes || []).some(c => c.final) && (v.cortes || []).every(c => c.revision && c.revision.estado === 'aprobado')));
+const fechaAprob = v => { if (v.revision && v.revision.estado === 'aprobado') return v.revision.fecha || ''; return (v.cortes || []).map(c => (c.revision && c.revision.fecha) || '').sort().pop() || ''; };
+/* No se puede eliminar: legalización enviada o aprobada, o algún corte enviado o aprobado */
+const viajeSinBorrar = v => !!v && (viajeBloqueado(v) || legAprobada(v) || (v.cortes || []).some(c => c.revision && c.revision.estado !== 'devuelto'));
+const msgSinBorrar = v => legAprobada(v) ? 'Una legalización aprobada no se puede eliminar.' : viajeBloqueado(v) ? 'Un viaje enviado a aprobación no se puede eliminar.' : 'Este viaje tiene cortes enviados o aprobados: no se puede eliminar.';
 const viajeDeGasto = g => S.viajes.find(v => v.gastos.some(x => x.id === g.id)) || (g._nuevo ? viaje() : null);
 const bloqueado = g => { const c = corteDeGasto(g); return !!(c && (!c.revision || c.revision.estado !== 'devuelto')) || viajeBloqueado(viajeDeGasto(g)) || !!(g.antDe && viajeBloqueado(S.viajes.find(x => x.id === g.antDe))); };
 const txtBloqueo = v => { const r = v.revision; return r.estado === 'aprobado' ? `🔒 Esta legalización fue aprobada el ${fmtFH(r.fecha).slice(0, 10)}. Ya no se puede modificar.` : `🔒 Legalización enviada el ${fmtFH(r.fecha).slice(0, 10)}. No se puede modificar hasta que el aprobador la devuelva.`; };
@@ -1203,8 +1210,9 @@ function vOSResumen(v) {
 function vViaje(v) {
   if (viajeBloqueado(v)) { // datos y anticipos de solo lectura
     const h = vViajeBase(v), i = h.indexOf('<h2>Archivos</h2>');
-    return vAvisoBloqueo(v) + h.slice(0, i).replace(/<input /g, '<input disabled ').replace(/<select /g, '<select disabled ').replace(/<button /g, '<button disabled ') + h.slice(i).replace(/<div class="card form" id="danger">[\s\S]*?<\/div>/, '<div class="card form" id="danger"><p class="hint" style="margin:0">Un viaje enviado a aprobación no se puede eliminar.</p></div>');
+    return vAvisoBloqueo(v) + h.slice(0, i).replace(/<input /g, '<input disabled ').replace(/<select /g, '<select disabled ').replace(/<button /g, '<button disabled ') + h.slice(i).replace(/<div class="card form" id="danger">[\s\S]*?<\/div>/, `<div class="card form" id="danger"><p class="hint" style="margin:0">🔒 ${msgSinBorrar(v)}</p></div>`);
   }
+  if (viajeSinBorrar(v)) return vViajeBase(v).replace(/<div class="card form" id="danger">[\s\S]*?<\/div>/, `<div class="card form" id="danger"><p class="hint" style="margin:0">🔒 ${msgSinBorrar(v)}</p></div>`);
   return vViajeBase(v);
 }
 function vViajeBase(v) {
@@ -2204,12 +2212,21 @@ function vFaltanDatos(v) {
   const l = faltanDatos(v); if (!l.length) return '';
   return `<div class="note falta-datos no-print">📝 <b>Faltan datos del viaje:</b> ${esc(l.join(', '))}.<div class="row" style="margin-top:8px"><button class="btn" data-act="nv-completar">Completar datos</button></div></div>`;
 }
-function abrirViajes() {
+/* v97: Viajes en curso y Legalizaciones aprobadas en listas separadas */
+let viajesVista = 'curso';
+function filaViaje(x) { const I = indicadores(x), ap = legAprobada(x); return `<button class="item ${x.id === S.activo ? 'on' : ''}" data-trip="${x.id}"><span class="t">${esServ(x) ? '🧰 ' + SERV + (x.trabajador ? ' · ' + esc(x.trabajador.split(' ')[0]) : '') + ' · ' + fmtFecha(x.inicio) + '</span><span hidden>' : ''}${esc(x.cliente || 'Sin nombre')}${x.cot ? ' · COT ' + esc(x.cot) : ''}</span><span class="a num">${fmtCOP(I.gastado)}</span><span class="s">${esc(x.servicio)} · ${fmtFecha(x.inicio)}–${fmtFecha(x.fin)}</span><span class="s" style="text-align:right">${x.gastos.length} gastos</span><span class="s" style="grid-column:1/-1;margin-top:3px">${ap ? `<span class="chip ${REV.aprobado[1]}">✔ APROBADA</span> <span style="margin-left:4px">el ${fmtFH(fechaAprob(x)).slice(0, 10)}</span>${x.revision && x.revision.nc && x.revision.nc.num ? ' · 🧾 Nota contable ' + esc(x.revision.nc.num) : ''}${(x.cortes || []).length ? ` · ${x.cortes.length} cortes` : ''}` : chipRev(x) + (x.revision ? ' <span style="margin-left:4px">' + fmtFH(x.revision.fecha) + '</span>' : '')}</span></button>`; }
+function abrirViajes(vista) {
   if (modoAdmin) { ponerModoAdmin(false); render(); return; }
+  if (vista) viajesVista = vista;
+  const ord = (a, b) => (b.inicio || '').localeCompare(a.inicio || '');
+  const curso = S.viajes.filter(x => !legAprobada(x)).sort(ord), aprob = S.viajes.filter(legAprobada).sort((a, b) => fechaAprob(b).localeCompare(fechaAprob(a)));
+  const ap = viajesVista === 'aprob', l = ap ? aprob : curso;
   $('#sheet').innerHTML = `<div class="sheet-back" data-close="1"><div class="sheet anim">
-    <div class="sheet-head"><h3>Viajes</h3><button class="x" data-close="1" aria-label="Cerrar">×</button></div>
-    <div class="list trip-list">${[...S.viajes].sort((a, b) => (b.inicio || '').localeCompare(a.inicio || '')).map(x => { const I = indicadores(x); return `<button class="item ${x.id === S.activo ? 'on' : ''}" data-trip="${x.id}"><span class="t">${esServ(x) ? '🧰 ' + SERV + (x.trabajador ? ' · ' + esc(x.trabajador.split(' ')[0]) : '') + ' · ' + fmtFecha(x.inicio) + '</span><span hidden>' : ''}${esc(x.cliente || 'Sin nombre')}${x.cot ? ' · COT ' + esc(x.cot) : ''}</span><span class="a num">${fmtCOP(I.gastado)}</span><span class="s">${esc(x.servicio)} · ${fmtFecha(x.inicio)}–${fmtFecha(x.fin)}</span><span class="s" style="text-align:right">${x.gastos.length} gastos</span><span class="s" style="grid-column:1/-1;margin-top:3px">${chipRev(x)}${x.revision ? ' <span style="margin-left:4px">' + fmtFH(x.revision.fecha) + '</span>' : ''}</span></button>`; }).join('')}</div>
-    <div class="row" style="margin-top:14px"><button class="btn primary" data-act="new-trip">Nuevo viaje</button></div>
+    <div class="sheet-head"><h3>${ap ? 'Legalizaciones aprobadas' : 'Viajes en curso'}</h3><button class="x" data-close="1" aria-label="Cerrar">×</button></div>
+    <div class="seg vj-seg" role="group"><button type="button" data-act="vj-vista" data-v="curso" aria-pressed="${!ap}">🧳 En curso (${curso.length})</button><button type="button" data-act="vj-vista" data-v="aprob" aria-pressed="${ap}">✔ Aprobadas (${aprob.length})</button></div>
+    ${ap ? '<p class="hint" style="margin:8px 0 0">Ya aprobadas: se pueden abrir para consultar, descargar el Excel o el PDF, pero no se pueden modificar ni eliminar.</p>' : ''}
+    <div class="list trip-list">${l.map(filaViaje).join('') || `<p class="hint" style="padding:14px 4px">${ap ? 'Todavía no tiene legalizaciones aprobadas.' : 'No tiene viajes en curso. Toque <b>Nuevo viaje</b> para empezar.'}</p>`}</div>
+    ${ap ? '' : '<div class="row" style="margin-top:14px"><button class="btn primary" data-act="new-trip">Nuevo viaje</button></div>'}
   </div></div>`;
 }
 
@@ -3188,6 +3205,39 @@ const vivoRuta = v => { const c = driveCfg(); return (c.carpetaId ? c.carpetaNom
 async function vivoGet(id, campos) { if (!id) return null; try { const f = await GW.api('GET', `${DRIVE}/${id}?supportsAllDrives=true&fields=${campos}`); return f.trashed ? null : f; } catch (e) { if (e.status === 404) return null; throw e; } }
 async function hijosDe(id, extra = '') { return (await GW.api('GET', `${DRIVE}?${GW.TODAS}&pageSize=100&fields=files(id,name)&q=${encodeURIComponent(`'${id}' in parents and trashed = false${extra}`)}`)).files || []; }
 const aPapelera = id => GW.api('PATCH', `${DRIVE}/${id}?supportsAllDrives=true&fields=id`, JSON.stringify({ trashed: true }), JSON_CT).catch(() => {});
+/* v97: al eliminar un viaje, su carpeta del proyecto en Drive va a la papelera (se recupera 30 días).
+   Si la carpeta la usa otro viaje suyo, solo se borran el Excel y el PDF de este viaje; si tiene archivos de otra persona, solo se borran los suyos.
+   Queda en cola en el celular hasta que haya internet y sesión de Google. */
+const papeleraKey = () => 'drive:papelera:' + correoActual();
+const papeleraLeer = () => { try { return JSON.parse(localStorage.getItem(papeleraKey()) || '[]'); } catch { return []; } };
+const papeleraGuardar = l => { try { localStorage.setItem(papeleraKey(), JSON.stringify(l)); } catch {} };
+function papeleraAgregar(v) {
+  const dv = v.driveVivo || {}, otros = S.viajes.filter(x => x.id !== v.id);
+  papeleraGuardar([...papeleraLeer(), { id: v.id, nombre: carpetaProyecto(v), carpetaId: dv.carpetaId || '', archivos: [dv.xlsxId, dv.pdfId].filter(Boolean),
+    compartida: otros.some(x => carpetaProyecto(x) === carpetaProyecto(v) || (dv.carpetaId && x.driveVivo && x.driveVivo.carpetaId === dv.carpetaId)), fecha: Date.now() }]);
+}
+let papeleraCorriendo = false;
+async function papeleraProcesar(conToque) {
+  const l = papeleraLeer(); if (!l.length || papeleraCorriendo || !navigator.onLine || (!conToque && !GW.valido())) return;
+  papeleraCorriendo = true; const quedan = [];
+  try {
+    const raiz = await vivoRaiz();
+    for (const x of l) {
+      try {
+        const carpetas = new Set(x.carpetaId ? [x.carpetaId] : []);
+        for (const f of await hijosDe(raiz, ` and name = '${GW.q(x.nombre)}' and mimeType = 'application/vnd.google-apps.folder'`)) carpetas.add(f.id);
+        if (x.compartida) { for (const id of x.archivos) await aPapelera(id); continue; }
+        for (const id of carpetas) {
+          const hijos = (await GW.api('GET', `${DRIVE}?${GW.TODAS}&pageSize=200&fields=files(id,ownedByMe,lastModifyingUser(me))&q=${encodeURIComponent(`'${id}' in parents and trashed = false`)}`)).files || [];
+          const mios = hijos.filter(f => f.ownedByMe || (f.lastModifyingUser && f.lastModifyingUser.me));
+          if (mios.length === hijos.length) { await aPapelera(id); GW.ls('folder:' + raiz + ':' + x.nombre, null); }
+          else for (const f of mios) await aPapelera(f.id);
+        }
+      } catch (e) { console.error(e); if (Date.now() - x.fecha < 30 * 864e5) quedan.push(x); }
+    }
+  } catch (e) { console.error(e); quedan.push(...l.filter(x => !quedan.includes(x))); }
+  finally { papeleraGuardar(quedan); papeleraCorriendo = false; }
+}
 // Carpeta del viaje: la misma de siempre; si cambió el nombre del proyecto, se renombra
 async function vivoCarpeta(v, dv, raiz) {
   const nom = carpetaProyecto(v), car = await vivoGet(dv.carpetaId, 'id,name,trashed');
@@ -3270,6 +3320,7 @@ async function vivoViaje(v, forzar) {
 async function correrVivo(soloId, forzar) {
   if (!S || !vivoActivo()) return;
   if (vivoCorriendo) { if (soloId) { await vivoCorriendo.catch(() => {}); return correrVivo(soloId, forzar); } vivoOtra = true; return; }
+  if (navigator.onLine && GW.valido()) papeleraProcesar().catch(() => {});
   if (!navigator.onLine || !GW.valido()) { pintarVivo(); if (!soloId) programarVivo(60000); if (soloId) throw new Error(!navigator.onLine ? 'No hay internet.' : 'La sesión de Google venció. Toque el botón otra vez.'); return; }
   let error = null;
   vivoCorriendo = (async () => {
@@ -3798,7 +3849,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '96 (30/11/2026)';
+const APP_VERSION = '97 (30/11/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -4315,7 +4366,7 @@ function fsEscribir(F) {
     const prev = FBX.recs[k], dd = v.d || (prev && prev.d) || {};
     const meta = { k, t: k.split(':')[0], mod: v.mod, viaje: dd._viaje || (k.startsWith('v:') ? k.slice(2) : ''), corte: (k.startsWith('g:') && dd.corte) || '', j: JSON.stringify(v) };
     FBX.recs[k] = v; n++;
-    M.setDoc(M.doc(col, fbId(k)), meta).catch(e => { if (e && e.code === 'permission-denied' && k.startsWith('g:')) { FBX.rech[k] = cv; console.warn('Gasto protegido por una legalización enviada:', k); } else fbFallo(e); });
+    M.setDoc(M.doc(col, fbId(k)), meta).catch(e => { if (e && e.code === 'permission-denied' && (k.startsWith('g:') || (k.startsWith('v:') && v.x))) { FBX.rech[k] = cv; console.warn('Protegido por una legalización enviada o aprobada:', k); } else fbFallo(e); });
   }
   return n;
 }
@@ -5679,7 +5730,8 @@ document.addEventListener('click', async e => {
     case 'volver-os': cerrarMenu(); volverAOS(); break;
     case 'menu': abrirMenu(); break;
     case 'menu-cerrar': cerrarMenu(); break;
-    case 'menu-viajes': cerrarMenu(); if (modoAdmin) ponerModoAdmin(false); abrirViajes(); break;
+    case 'menu-viajes': cerrarMenu(); if (modoAdmin) ponerModoAdmin(false); abrirViajes(t.dataset.v || 'curso'); break;
+    case 'vj-vista': abrirViajes(t.dataset.v); break;
     case 'avisos': abrirAvisos(); break;
     case 'noti-ir': notiAbrir(t.dataset.id); break;
     case 'noti-leidas': notiLeerTodas(); abrirAvisos(); break;
@@ -5796,7 +5848,7 @@ document.addEventListener('click', async e => {
       pintarCarpetas(); if (id) Android.listFolders(id); break;
     }
     case 'restore': restaurar(); break;
-    case 'trips': abrirViajes(); break;
+    case 'trips': abrirViajes(legAprobada(viaje()) ? 'aprob' : 'curso'); break;
     case 'new-trip': $('#sheet').innerHTML = `<div class="sheet-back" data-close="1"><div class="sheet anim"><div class="sheet-head"><h3>¿Qué va a legalizar?</h3><button class="x" data-close="1" aria-label="Cerrar">×</button></div>
         <div class="tipo-opc"><button class="item" data-act="new-trip-tipo" data-v="proyecto"><span class="t">📁 Un proyecto</span><span class="s">Un cliente, una COT y una OS. Como siempre.</span></button>
         <button class="item" data-act="new-trip-tipo" data-v="servicios"><span class="t">🧰 Servicios diarios</span><span class="s">Varias órdenes de servicio en la misma legalización. Cada gasto lleva su OS y su cliente.</span></button></div></div></div>`; break;
@@ -5845,15 +5897,17 @@ document.addEventListener('click', async e => {
     case 'cp-activar-ed': guardarConcepto(true); break;
     case 'cp-eliminar': { const c = cpEdit.orig; if (usoConcepto(c)) break; if (Object.keys(S.listas).length <= 1 && c in S.listas) { toast('Debe quedar al menos un concepto activo'); break; } delete S.listas[c]; if (S.conceptosOff) delete S.conceptosOff[c]; if (S.conceptosCfg) delete S.conceptosCfg[c]; await guardar(); cpEdit = null; cerrarSheet(); render(); toast('Concepto eliminado'); break; }
     case 'reset-listas': S.listas = JSON.parse(JSON.stringify(LISTAS_DEF)); S.conceptosOff = {}; S.conceptosCfg = {}; await guardar(); render(); toast('Lista original restaurada'); break;
-    case 'del-trip': if (viajeBloqueado(viaje())) { toast('Un viaje enviado a aprobación no se puede eliminar'); break; } $('#danger').innerHTML = `<div class="note">Se borrará el viaje y sus ${viaje().gastos.length} gastos. No se puede deshacer.</div><div class="row"><button class="btn danger" data-act="del-trip-ok">Sí, eliminar viaje</button><button class="btn" data-act="del-trip-no">Cancelar</button></div>`; break;
+    case 'del-trip': if (viajeSinBorrar(viaje())) { toast(msgSinBorrar(viaje())); break; } $('#danger').innerHTML = `<div class="note">Se borrará el viaje y sus ${viaje().gastos.length} gastos en todos sus celulares. Su carpeta <b>${esc(carpetaProyecto(viaje()))}</b> en Drive se manda a la papelera (se puede recuperar durante 30 días). No se puede deshacer desde la app.</div><div class="row"><button class="btn danger" data-act="del-trip-ok">Sí, eliminar viaje</button><button class="btn" data-act="del-trip-no">Cancelar</button></div>`; break;
     case 'del-trip-no': render(); break;
-    case 'del-trip-ok': if (viajeBloqueado(viaje())) break; {
-      const v = viaje(); for (const g of v.gastos) if (g.foto) await DB.del('foto:' + g.id);
-      if (S.viajes.some(x => x.gastos.some(g => g.antDe === v.id && viajeBloqueado(x)))) { toast('Su anticipo cubrió gastos de una legalización ya enviada: no se puede eliminar'); break; }
+    case 'del-trip-ok': if (viajeSinBorrar(viaje())) { toast(msgSinBorrar(viaje())); break; } {
+      const v = viaje();
+      if (S.viajes.some(x => x.gastos.some(g => g.antDe === v.id && viajeSinBorrar(x)))) { toast('Su anticipo cubrió gastos de una legalización ya enviada: no se puede eliminar'); break; }
+      for (const g of v.gastos) if (g.foto) await DB.del('foto:' + g.id);
+      papeleraAgregar(v);
       S.viajes = S.viajes.filter(x => x.id !== v.id);
       for (const x of S.viajes) for (const g of x.gastos) if (g.antDe === v.id) { delete g.antDe; delete g.antMonto; }
       if (!S.viajes.length) S.viajes.push(nuevoViaje());
-      S.activo = S.viajes[0].id; await guardar(); tab = 'gastos'; render(); toast('Viaje eliminado'); break;
+      S.activo = (S.viajes.find(x => !legAprobada(x)) || S.viajes[0]).id; await guardar(); tab = 'gastos'; render(); toast('Viaje eliminado'); papeleraProcesar(true); break;
     }
   }
 });
@@ -6280,7 +6334,7 @@ function tqAviso() {
   try { pintarLogin(); } catch {}
   try { const p = perfil(); if (p && !p.name && Android.refreshProfile) Android.refreshProfile(); } catch {}
   setTimeout(() => { const sp = $('#splash'); if (sp) { sp.classList.add('out'); setTimeout(() => sp.remove(), 400); } }, Math.max(0, 700 - (Date.now() - t0)));
-  $('#trip-btn').addEventListener('click', () => { if (document.body.classList.contains('modo-admin')) abrirMenu(); else abrirViajes(); }); // en el panel, el título abre el menú con las secciones
+  $('#trip-btn').addEventListener('click', () => { if (document.body.classList.contains('modo-admin')) abrirMenu(); else abrirViajes(legAprobada(viaje()) ? 'aprob' : 'curso'); }); // en el panel, el título abre el menú con las secciones
   { const ti = $('#trip-ic'); if (ti) ti.innerHTML = ICON.viaje; }
   $('#fab').addEventListener('click', () => abrirGasto());
   $('#fab').innerHTML = ICON.plus + '<span>Registrar gasto</span>';

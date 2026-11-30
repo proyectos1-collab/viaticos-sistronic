@@ -733,3 +733,4 @@ main:focus { outline: none; }
   @media (max-width: 1150px) { body.pc #main .list > .item[data-edit] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 110px 110px; gap: 0 10px; } body.pc .di { padding: 9px 14px; gap: 10px; } }
   body.pc .drw-reg { background: var(--brand-red); border-color: var(--brand-red); color: #fff; }
 }
+.vj-seg{margin:2px 0 4px}.vj-seg button{flex:1}
