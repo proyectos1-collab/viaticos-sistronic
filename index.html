@@ -3445,12 +3445,23 @@ const GW = {
     if (f.capabilities && f.capabilities.canAddChildren === false) throw new Error(`La carpeta "${f.name}" está compartida solo para ver. Pida permiso de Editor a quien se la compartió.`);
     return f;
   },
-  async carpeta(nombre, padre) {
-    const key = 'folder:' + padre + ':' + nombre; let id = this.ls(key);
+  carpeta(nombre, padre) {
+    const key = 'folder:' + padre + ':' + nombre, enCurso = this._carp || (this._carp = {});
+    if (!enCurso[key]) enCurso[key] = this._carpeta(nombre, padre, key).finally(() => { delete enCurso[key]; });
+    return enCurso[key];
+  },
+  async _carpeta(nombre, padre, key) {
+    let id = this.ls(key);
     if (id) { try { const f = await this.api('GET', `https://www.googleapis.com/drive/v3/files/${id}?supportsAllDrives=true&fields=id,trashed`); if (!f.trashed) return id; } catch {} }
     const q = `name = '${this.q(nombre)}' and mimeType = 'application/vnd.google-apps.folder' and '${padre}' in parents and trashed = false`;
-    const fs = (await this.api('GET', `https://www.googleapis.com/drive/v3/files?${this.TODAS}&fields=files(id)&q=${encodeURIComponent(q)}`)).files || [];
-    id = fs.length ? fs[0].id : (await this.api('POST', 'https://www.googleapis.com/drive/v3/files?supportsAllDrives=true&fields=id', JSON.stringify({ name: nombre, mimeType: 'application/vnd.google-apps.folder', parents: [padre] }), 'application/json; charset=UTF-8')).id;
+    const buscar = async () => (await this.api('GET', `https://www.googleapis.com/drive/v3/files?${this.TODAS}&orderBy=createdTime&fields=files(id)&q=${encodeURIComponent(q)}`)).files || [];
+    const fs = await buscar();
+    if (fs.length) id = fs[0].id;
+    else {
+      id = (await this.api('POST', 'https://www.googleapis.com/drive/v3/files?supportsAllDrives=true&fields=id', JSON.stringify({ name: nombre, mimeType: 'application/vnd.google-apps.folder', parents: [padre] }), 'application/json; charset=UTF-8')).id;
+      // Otro celular o computador pudo crearla al mismo tiempo: se usa la más antigua y la nuestra (vacía) va a la papelera
+      try { const ya = await buscar(); if (ya.length > 1 && ya[0].id !== id) { await this.api('PATCH', `https://www.googleapis.com/drive/v3/files/${id}?supportsAllDrives=true&fields=id`, JSON.stringify({ trashed: true }), 'application/json; charset=UTF-8').catch(() => {}); id = ya[0].id; } } catch {}
+    }
     this.ls(key, id); return id;
   },
   async subir(bytes, nombre, mime, carpeta, carpetaId, sub) {
@@ -3619,7 +3630,7 @@ async function sellar() {
 const syncActivo = () => !!(window.Android && Android.web && GW.ls('email'));
 function programarSync(ms = 2500) {
   if (!syncActivo()) return;
-  clearTimeout(syncTimer); syncTimer = setTimeout(() => sincronizar(false), ms);
+  clearTimeout(syncTimer); syncTimer = setTimeout(() => sincronizar(false).then(() => { try { solQuitarRepetidos(SOL.mias); } catch (e) { console.warn(e); } }), ms);
 }
 /* Archivos en la carpeta privada de la app */
 async function syncListar() {
@@ -4035,12 +4046,12 @@ async function nombreLibre(carpeta, nombre, propio) {
   return nombre;
 }
 // Sube o reemplaza un archivo por id (mismo archivo y mismo enlace). Si no existe, lo crea.
-async function subirPorId(bytes, nombre, mime, carpeta, id) {
+async function subirPorId(bytes, nombre, mime, carpeta, id, props) {
   const restr = (fid, ro) => GW.api('PATCH', `${DRIVE}/${fid}?supportsAllDrives=true&fields=id`, JSON.stringify({ contentRestrictions: [ro ? { readOnly: true, reason: 'Archivo actualizado por la app Viáticos Sistronic. No modificar.' } : { readOnly: false }] }), JSON_CT).catch(() => {});
   const b = 'viaticos' + Date.now(), cuerpo = meta => new Blob([`--${b}\r\nContent-Type: ${JSON_CT}\r\n\r\n${JSON.stringify(meta)}\r\n--${b}\r\nContent-Type: ${mime}\r\n\r\n`, bytes, `\r\n--${b}--`]);
   let res;
   if (id) { await restr(id, false); res = await GW.api('PATCH', `https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=multipart&supportsAllDrives=true&fields=id,webViewLink`, cuerpo({ name: nombre }), 'multipart/related; boundary=' + b); }
-  else res = await GW.api('POST', 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,webViewLink', cuerpo({ name: nombre, parents: [carpeta] }), 'multipart/related; boundary=' + b);
+  else res = await GW.api('POST', 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,webViewLink', cuerpo(props ? { name: nombre, parents: [carpeta], appProperties: props } : { name: nombre, parents: [carpeta] }), 'multipart/related; boundary=' + b);
   await restr(res.id, true);
   return { id: res.id, link: res.webViewLink || '' };
 }
@@ -4062,8 +4073,12 @@ async function vivoViaje(v, forzar) {
       const f = (await hijosDe(dv.carpetaId, ` and name = '${GW.q(nombre)}'`)).find(f => !S.viajes.some(x => x.driveVivo && x.driveVivo.xlsxId === f.id));
       if (f) fx0 = f;
     }
+    if (!fx0 && !dv.xlsxId) { // el mismo viaje abierto en otro equipo ya pudo subir su Excel: se usa ese y no se crea un "(2)"
+      const f = (await hijosDe(dv.carpetaId, ` and appProperties has { key='viajeVivo' and value='${GW.q(v.id)}' } and name contains '.xlsx'`))[0];
+      if (f) fx0 = f;
+    }
     const n = fx0 && dv.xlsxBase === nombre ? fx0.name : await nombreLibre(dv.carpetaId, nombre, fx0 && fx0.id);
-    const r = await subirPorId(await zipCrcFix(new Uint8Array(await blob.arrayBuffer())), n, XLSX_MIME, dv.carpetaId, fx0 && fx0.id);
+    const r = await subirPorId(await zipCrcFix(new Uint8Array(await blob.arrayBuffer())), n, XLSX_MIME, dv.carpetaId, fx0 && fx0.id, { viajeVivo: v.id });
     Object.assign(dv, { xlsxId: r.id, xlsxNombre: n, xlsxBase: nombre, xlsxLink: r.link || dv.xlsxLink || '' });
   }
   // PDF de facturas: solo si cambiaron las fotos (o el nombre del viaje)
@@ -4619,7 +4634,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '98 (30/11/2026)';
+const APP_VERSION = '99 (30/11/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -6106,6 +6121,7 @@ function fbEscucharMisSols() {
       if (x.estado === 'aprobado' && !x.viajeCreado) solAplicarAprobada(x).catch(e => console.warn('solicitud aprobada', e));
       else if (x.estado === 'aprobado' && !x.arch && GW.valido()) solSubirDrive(x).catch(e => console.warn('FO-AD-02 a Drive', e));
     }
+    try { solQuitarRepetidos(o); } catch (e) { console.warn('repetidos', e); }
     if (tab === 'solicitudes' && !SOL.form && !modoAdmin) render(); else pintarAvisosBtn();
   }, e => { console.warn('mis solicitudes', e); SOL.error = e && e.code === 'permission-denied' ? 'permisos' : 'error'; if (tab === 'solicitudes' && !SOL.form) render(); }));
 }
@@ -6118,6 +6134,20 @@ function fbEscucharSols() {
 }
 
 /* Al aprobarse: viaje (nuevo o el elegido) con el anticipo aprobado y lo solicitado para comparar */
+const solViajeId = x => 'sol' + hashStr(String(x._id)).replace('.', '');
+// Viajes repetidos por una misma solicitud (antes de v99, con la app abierta en dos equipos): se deja el que quedó en la solicitud
+function solQuitarRepetidos(o) {
+  if (!S || !fsDatosListos()) return;
+  let quitados = 0;
+  for (const x of Object.values(o)) {
+    if (x.estado !== 'aprobado' || !x.viajeCreado || !S.viajes.some(v => v.id === x.viajeCreado)) continue;
+    for (const v of S.viajes.filter(v => v.id !== x.viajeCreado && v.solicitud && v.solicitud.id === x._id)) {
+      if (v.gastos.length || (v.cortes && v.cortes.length) || v.revision || viajeSinBorrar(v) || S.viajes.some(y => y.gastos.some(g => g.antDe === v.id))) continue;
+      papeleraAgregar(v); S.viajes = S.viajes.filter(y => y !== v); if (S.activo === v.id) S.activo = x.viajeCreado; quitados++;
+    }
+  }
+  if (quitados) guardar().then(() => { render(); papeleraProcesar(); }).catch(e => console.warn('repetidos', e));
+}
 async function solAplicarAprobada(x) {
   if (SOL.aplicando[x._id] || !S) return; SOL.aplicando[x._id] = 1;
   try {
@@ -6126,9 +6156,9 @@ async function solAplicarAprobada(x) {
     if (!v) {
       const dest = d.viajeId && S.viajes.find(y => y.id === d.viajeId);
       v = dest && !viajeBloqueado(dest) ? dest : null;
-      if (!v) { v = nuevoViaje({ trabajador: d.responsable || '', cedula: d.cedula || '', cliente: d.cliente || '', servicio: d.servicio || '', cot: d.cot || '', os: d.os || '', ciudad: d.ciudad || '', inicio: d.inicio || todayISO(), fin: d.fin || d.inicio || todayISO(), centroCosto: d.centroCosto || '', anticipos: [] }); S.viajes.push(v); nuevo = true; }
+      if (!v) { v = nuevoViaje({ id: solViajeId(x), trabajador: d.responsable || '', cedula: d.cedula || '', cliente: d.cliente || '', servicio: d.servicio || '', cot: d.cot || '', os: d.os || '', ciudad: d.ciudad || '', inicio: d.inicio || todayISO(), fin: d.fin || d.inicio || todayISO(), centroCosto: d.centroCosto || '', anticipos: [] }); S.viajes.push(v); nuevo = true; }
       const ants = anticiposDe(v);
-      if (!ants.some(a => a.sol === x._id)) ants.push({ id: uid(), fecha: String(x.decididoEn || '').slice(0, 10) || todayISO(), valor: total, destino: d.destino === 'tarjeta' ? 'tarjeta' : 'empleado', nota: 'Solicitud de viáticos ' + (x.consecutivo || ''), sol: x._id });
+      if (!ants.some(a => a.sol === x._id)) ants.push({ id: 'a' + solViajeId(x), fecha: String(x.decididoEn || '').slice(0, 10) || todayISO(), valor: total, destino: d.destino === 'tarjeta' ? 'tarjeta' : 'empleado', nota: 'Solicitud de viáticos ' + (x.consecutivo || ''), sol: x._id });
       v.solicitud = { id: x._id, consecutivo: x.consecutivo || '', lineas: lin.map(a => ({ c: a.c, det: a.det || '', v: Number(a.v) || 0, n: Number(a.n) || 0 })), total, aprobada: x.decididoEn || '', por: x.decididoPor || '' };
       if (!v.consecutivo && x.consecutivo) v.consecutivo = x.consecutivo;
       if (nuevo && !viajeBloqueado(viaje())) S.activo = S.activo || v.id;
