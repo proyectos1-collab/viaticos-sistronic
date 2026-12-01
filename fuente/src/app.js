@@ -2972,7 +2972,7 @@ async function sincronizar(manual) {
       await DB.set('respaldo:' + M.cuenta, JSON.parse(JSON.stringify(S)));
       // v89: la clave de IA es de cada cuenta. Se guarda la de la cuenta anterior y se toma la de la nueva (o ninguna), nunca se hereda
       await DB.set('ia:' + M.cuenta, { ...IA }); IA = Object.assign({ key: '', modelo: IA.modelo || 'gemini-flash-latest', auto: true, propia: false, borrada: 0 }, (await DB.get('ia:' + email)) || {}); await DB.set('ia', IA);
-      const v = nuevoViaje(); S = { viajes: [v], activo: v.id, listas: JSON.parse(JSON.stringify(LISTAS_DEF)), perfil: {} };
+      const v = nuevoViaje({ trabajador: '', cedula: '', lugar: 'Yumbo' }); S = { viajes: [v], activo: v.id, listas: JSON.parse(JSON.stringify(LISTAS_DEF)), perfil: {} }; // v101: sin el nombre de la cuenta anterior
       await DB.set('state', S);
       SM = { recs: {}, del: {}, fv: {}, primera: true, cuenta: email, ultima: 0, nuevo: true }; M = SM;
     }
@@ -3864,7 +3864,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '101 (30/11/2026)';
+const APP_VERSION = '102 (01/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -4349,6 +4349,8 @@ async function fbPublicarUsuario(forzar) {
   if (!fbListo() || !S) return;
   const email = correoActual(); if (!email || email !== FBX.email) return;
   try {
+    // v101: si en este equipo estaban abiertos los datos de otra cuenta, se espera a que la sincronización los cambie (no se publica el nombre de la otra persona)
+    const M = await metaSync(); if (M.cuenta && M.cuenta !== email) return;
     const d = datosResumen();
     if (!iaDeEsta()) return; // recién cambió de cuenta: espera a que la sincronización traiga la clave de esta cuenta
     d.ia = iaLista() ? { h: (await sha256Hex('viaticos-ia|' + IA.key.trim())).slice(0, 16), propia: !!IA.propia, f: IA.cambio || '' } : null;
@@ -4711,7 +4713,7 @@ function datosResumen() {
       anticipos: anticiposDe(v).map(a => ({ fecha: a.fecha || '', valor: Number(a.valor) || 0, destino: a.destino === 'tarjeta' ? 'tarjeta' : 'empleado' })),
       empleado: ea.empleado, tarjeta: ea.tarjeta, total: ea.total, gastado: empleadoTotal(v.gastos), legalizado: ea.legalizado, pendiente: ea.pendiente, desde: ea.desde, dias: ea.dias, enRevision: ea.enRevision, estado: ea.estado });
   }
-  return { app: 'viaticos-sistronic', tipo: 'resumen', nombre: (S.perfil && S.perfil.trabajador) || ((S.viajes.find(v => v.trabajador) || {}).trabajador) || p.name || '', version: APP_VERSION, leg, viajes };
+  return { app: 'viaticos-sistronic', tipo: 'resumen', nombre: (S.perfil && S.perfil.trabajador) || ((S.viajes.find(v => v.trabajador && !viajeDeRelleno(v)) || {}).trabajador) || p.name || '', version: APP_VERSION, leg, viajes };
 }
 let resPublicando = false;
 async function publicarResumen(forzar) {
