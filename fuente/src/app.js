@@ -610,6 +610,7 @@ function listaAvisos() {
   for (const n of notiNoLeidas().slice(0, 10)) out.push({ h: `<button class="note noti-it" data-act="noti-ir" data-id="${esc(n.id)}"><b>${esc(n.titulo)}</b>${n.cuerpo ? `<small>${esc(n.cuerpo)}</small>` : ''}<small class="noti-f">${esc(haceCuanto(n.f))}</small></button>` });
   const na = vNotiActivar(false); if (na) out.push({ h: na });
   const enc = vEncuestaCard(); if (enc && !NOTI.lista.some(x => !x.leido && x.ir && x.ir.encuesta)) out.push({ h: enc });
+  try { const fs = vFotosSinCopia(); if (fs) out.push({ h: fs }); } catch (e) { console.error(e); }
   if (!v || modoAdmin) return out;
   const nDup = gruposDuplicados().filter(gr => gr.some(x => x.v.id === v.id)).length;
   if (nDup) out.push({ c: 'red', h: `<div class="note dup">⛔ <b>${nDup === 1 ? 'Hay una factura registrada más de una vez' : `Hay ${nDup} facturas registradas más de una vez`}</b> en este viaje.<div class="row" style="margin-top:8px"><button class="btn dup-btn" data-act="dup-abrir">Revisar y eliminar repetidas</button></div></div>` });
@@ -3047,16 +3048,18 @@ async function sincronizar(manual) {
     // Fotos de las facturas (siguen en Drive)
     if (conDrive) {
     const fotosR = {}; for (const f of files) { const m = /^foto-(.+)\.txt$/.exec(f.name); if (m) fotosR[m[1]] = { id: f.id, v: Number(f.appProperties && f.appProperties.v) || 0 }; }
-    const vivos = new Set();
+    const vivos = new Set(), fotosOk = {};
     for (const v of S.viajes) for (const g of v.gastos) {
       vivos.add(g.id);
       if (!g.foto) { if (M.fv[g.id] != null) { await DB.del('foto:' + g.id); delete M.fv[g.id]; } continue; }
       const fv = Number(g.fotoV) || 1;
       if (M.fv[g.id] == null && fv === 1 && await DB.get('foto:' + g.id)) M.fv[g.id] = 1;
       const r = fotosR[g.id];
-      if (M.fv[g.id] === fv && (!r || r.v !== fv)) { const src = await DB.get('foto:' + g.id); if (src) await syncEscribir(r && r.id, 'foto-' + g.id + '.txt', src, 'text/plain', { v: String(fv) }); }
-      else if (M.fv[g.id] !== fv && r && r.v === fv) { await DB.set('foto:' + g.id, await syncDescargar(r.id)); M.fv[g.id] = fv; }
+      if (M.fv[g.id] === fv && (!r || r.v !== fv)) { const src = await DB.get('foto:' + g.id); if (src) { await syncEscribir(r && r.id, 'foto-' + g.id + '.txt', src, 'text/plain', { v: String(fv) }); fotosOk[g.id] = fv; } }
+      else if (M.fv[g.id] !== fv && r && r.v === fv) { await DB.set('foto:' + g.id, await syncDescargar(r.id)); M.fv[g.id] = fv; fotosOk[g.id] = fv; }
+      else if (r && r.v === fv) fotosOk[g.id] = fv;
     }
+    fotosOkGuardar(fotosOk);
     for (const [gid, r] of Object.entries(fotosR)) if (!vivos.has(gid) && F.del['g:' + gid]) { try { await GW.api('DELETE', `https://www.googleapis.com/drive/v3/files/${r.id}`); } catch {} }
     }
     // Respaldo en Drive: se reescribe si quedó distinto de lo fusionado
@@ -3774,7 +3777,7 @@ function vFichaDetalle(f) {
   if (duenoFicha(f) === correoActual()) return h + (p.estado === 'pendiente' ? `<div class="note">${NADIE_PROPIO}</div>` : '');
   if (ADM.pideFirma && !S.firma && p.estado !== 'aprobado') h += `<div class="card form" id="adm-firma"><b>Para aprobar necesita su firma</b><p class="hint" style="margin:0">Se pondrá en el recuadro <b>APROBADO</b> del formato. Se guarda una sola vez.</p>${vFirmaCfg().replace(/<p class="hint"[^>]*>Se pone en[\s\S]*?<\/p>/, '')}</div>`;
   if (ADM.devolviendo) h += `<div class="card form adm-dec"><label class="field"><span>Motivo de la devolución</span><textarea id="adm-nota" rows="3" placeholder="Ej.: falta la factura del hotel del 12/11"></textarea></label><div class="row"><button class="btn danger" data-act="adm-devolver-ok" ${ADM.decidiendo ? 'disabled' : ''}>↩ Devolver al trabajador</button><button class="btn" data-act="adm-cancelar">Cancelar</button></div></div>`;
-  else h += `<div class="row adm-dec">${p.estado !== 'aprobado' ? `<button class="btn primary" data-act="adm-aprobar" ${ADM.decidiendo ? 'disabled' : ''}>✔ Aprobar</button>` : p.firmaFicha !== '1' ? `<button class="btn primary" data-act="adm-aprobar" ${ADM.decidiendo ? 'disabled' : ''}>✍️ Firmar la aprobación</button>` : ''}${p.estado !== 'devuelto' ? `<button class="btn" data-act="adm-devolver" ${ADM.decidiendo ? 'disabled' : ''}>↩ Devolver</button>` : ''}</div>`;
+  else h += `<div class="row adm-dec">${p.estado !== 'aprobado' ? `<button class="btn primary" data-act="adm-aprobar" ${ADM.decidiendo ? 'disabled' : ''}>✔ Aprobar</button>` : p.firmaFicha !== '1' ? `<button class="btn primary" data-act="adm-aprobar" ${ADM.decidiendo ? 'disabled' : ''}>✍️ Firmar la aprobación</button>` : ''}${p.estado !== 'devuelto' && (p.estado !== 'aprobado' || esAdminPrincipal()) ? `<button class="btn" data-act="adm-devolver" ${ADM.decidiendo ? 'disabled' : ''}>↩ Devolver</button>` : ''}</div>${p.estado === 'aprobado' && !esAdminPrincipal() ? '<p class="hint">Solo el administrador puede devolver una legalización que ya está aprobada.</p>' : ''}`;
   if (ADM.decidiendo) h += `<div class="note ia-busy"><span class="spin"></span> <span class="txt">Guardando la decisión…</span></div>`;
   return h;
 }
@@ -3867,7 +3870,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '104 (01/12/2026)';
+const APP_VERSION = '105 (01/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -3938,6 +3941,7 @@ function vConfig() {
     </div>
     `;
   }
+  if (esAdminPrincipal() && enAndroidGoogle()) h += `<h2>Base central</h2><div class="card form" id="uso">${vUsoCupo()}</div><div class="card form" id="copia">${vCopiaCfg()}</div>`;
   if (esAdminPrincipal() && enAndroidGoogle()) h += vLimpCfg();
   if (puede('emp')) h += vAvisoCentralCfg() + vEncuestaCfg();
   if (puede('emp') || haceViaticos()) h += `<h2>Empresa</h2>
@@ -3969,7 +3973,7 @@ async function limpBuscar() {
   try {
     if (!fbListo()) throw new Error('Esta opción necesita la base central. Revise su conexión.');
     await limpEsperarDatos();
-    const vs = [...S.viajes, ...cursoTodos().map(x => x.v)];
+    const vs = [...S.viajes, ...cursoTodos(true).map(x => x.v)];
     const nombres = new Set(vs.map(carpetaProyecto)), ids = new Set(vs.map(v => v.driveVivo && v.driveVivo.carpetaId).filter(Boolean));
     // Resúmenes de cada persona (por si alguien aún no ha pasado sus datos a la base central): se protege todo lo que empiece igual
     const pref = [];
@@ -3994,6 +3998,137 @@ async function limpBorrar() {
   LIMP.estado = 'borrando'; render(); let n = 0;
   for (const f of l) { try { await GW.api('PATCH', `${DRIVE}/${f.id}?supportsAllDrives=true&fields=id`, JSON.stringify({ trashed: true }), JSON_CT); n++; } catch (e) { console.error(e); } }
   LIMP.estado = 'hecho'; LIMP.msg = `${n} de ${l.length} carpetas quedaron en la papelera de Drive (se pueden recuperar durante 30 días).`; LIMP.lista = []; LIMP.ok = false; render();
+}
+/* v105 (revisión, punto 2): copia de seguridad de toda la base central en el Drive del administrador.
+   Se hace sola una vez por semana cuando el administrador abre la app (y cuando él quiera con el botón). Cada copia es un ZIP con
+   todos los datos (para recuperar) y un Excel para mirarlos. Desde una copia se pueden recuperar los viajes y gastos de una persona. */
+const COPIA_CARPETA = 'Copias de seguridad - Viáticos Sistronic', COPIA_DIAS = 7;
+const COPIA = { estado: '', msg: '', lista: null, sel: '', datos: null, per: '', comp: null, marcar: {} };
+const copiaUltLS = v => { try { if (v === undefined) return Number(localStorage.getItem('copia:ult') || 0); localStorage.setItem('copia:ult', String(v)); } catch { return 0; } };
+// Fechas del servidor (Timestamp) a texto, para que la copia sea JSON simple
+const copiaLimpia = x => x && typeof x === 'object' ? (typeof x.toDate === 'function' ? x.toDate().toISOString() : Array.isArray(x) ? x.map(copiaLimpia) : Object.fromEntries(Object.entries(x).map(([k, v]) => [k, copiaLimpia(v)]))) : x;
+async function copiaLeerBase(aviso) {
+  const M = FBX.M, db = FBX.db, col = async (...p) => { const o = {}; (await M.getDocsFromServer(M.collection(db, ...p))).forEach(d => { o[d.id] = copiaLimpia(d.data()); }); return o; };
+  const out = { app: 'viaticos', tipo: 'copia-base', version: 1, fecha: new Date().toISOString(), por: correoActual(), colecciones: {}, datos: {} };
+  for (const c of ['usuarios', 'legalizaciones', 'solicitudes', 'tiquetes']) { aviso('Leyendo ' + c + '…'); out.colecciones[c] = await col(c); }
+  out.colecciones.config = {}; for (const c of ['empresa', 'acceso', 'consecutivos']) { try { const d = await M.getDocFromServer(M.doc(db, 'config', c)); if (d.exists()) out.colecciones.config[c] = copiaLimpia(d.data()); } catch {} }
+  const personas = Object.keys(out.colecciones.usuarios); let i = 0;
+  for (const e of personas) { aviso(`Leyendo viajes y gastos (${++i} de ${personas.length})…`); out.datos[e] = await col('datos', e, 'recs'); }
+  return out;
+}
+function copiaExcel(XLSX, C) {
+  const rec = j => { try { return JSON.parse(j); } catch { return null; } }, nom = e => ((C.colecciones.usuarios[e] || {}).nombre) || e.split('@')[0];
+  const V = [['Persona', 'Correo', 'Viaje / servicio', 'Cliente', 'COT', 'OS', 'Ciudad', 'Inicio', 'Fin', 'Estado']], G = [['Persona', 'Correo', 'Viaje / servicio', 'Fecha', 'Concepto', 'Subconcepto', 'Proveedor', 'NIT', 'Factura', 'Valor', 'Pagado por', 'OS', 'Descripción']];
+  for (const [e, R] of Object.entries(C.datos)) {
+    const recs = {}; for (const x of Object.values(R)) { const r = rec(x.j); if (r && !r.x && r.d) recs[x.k] = r; }
+    for (const v of viajesDeRecs(recs)) {
+      V.push([nom(e), e, nomViaje(v), v.cliente || '', v.cot || '', v.os || '', v.ciudad || '', v.inicio || '', v.fin || '', EST_TXT[(v.revision && v.revision.estado) || 'sin'] || '']);
+      for (const g of v.gastos) G.push([nom(e), e, nomViaje(v), g.fecha || '', g.concepto || '', g.sub || '', g.proveedor || g.razon || '', g.nit || '', g.factura || '', Number(g.valor) || 0, g.pagadoPor || '', g.os || v.os || '', g.desc || g.obs || '']);
+    }
+  }
+  const L = [['Persona', 'Correo', 'Clase', 'Estado', 'Enviada', 'Decidida por', 'Decidida el']]; for (const x of Object.values(C.colecciones.legalizaciones)) L.push([x.nombre || nom(x.email), x.email || '', x.clase || '', x.estado || '', x.enviado || '', x.decididoPor || '', x.decididoEn || '']);
+  const S2 = [['Consecutivo', 'Persona', 'Correo', 'Estado', 'Total pedido', 'Total aprobado', 'Enviada', 'Decidida por']]; for (const x of Object.values(C.colecciones.solicitudes)) S2.push([x.consecutivo || '', x.nombre || '', x.email || '', x.estado || '', Number(x.total) || 0, Number(x.totalAprobado) || 0, x.enviado || '', x.decididoPor || '']);
+  const wb = XLSX.utils.book_new();
+  for (const [n, a] of [['Viajes', V], ['Gastos', G], ['Legalizaciones', L], ['Solicitudes', S2]]) XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(a), n);
+  return XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+}
+async function copiaHacer(manual) {
+  if (!esAdminPrincipal() || !fbListo() || !GW.valido() || COPIA.estado === 'haciendo') { if (manual) toast(!GW.valido() ? 'Primero conecte su cuenta de Google' : 'Necesita la base central: revise la conexión'); return; }
+  COPIA.estado = 'haciendo'; COPIA.msg = 'Preparando la copia…'; if (tab === 'config') render();
+  const aviso = m => { COPIA.msg = m; const el = document.getElementById('copia'); if (el && tab === 'config') el.innerHTML = vCopiaCfg(); };
+  try {
+    const C = await copiaLeerBase(aviso), dia = todayISO(), hora = new Date().toTimeString().slice(0, 5).replace(':', '');
+    aviso('Comprimiendo…');
+    const JSZip = await cargarScript('vendor/jszip.min.js', 'JSZip'), z = new JSZip(); z.file('copia-base.json', JSON.stringify(C));
+    const zip = await z.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
+    aviso('Subiendo a su Drive…');
+    await GW.subir(zip, `copia-base-${dia}-${hora}.zip`, 'application/zip', COPIA_CARPETA, '', '');
+    const XLSX = await cargarXLSX(); await GW.subir(new Uint8Array(copiaExcel(XLSX, C)), `copia-base-${dia}-${hora}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', COPIA_CARPETA, '', '');
+    copiaUltLS(Date.now()); COPIA.estado = 'ok'; COPIA.lista = null;
+    const nG = sum(Object.values(C.datos), R => Object.keys(R).filter(k => k.startsWith('g%3A') || k.startsWith('g:')).length);
+    COPIA.msg = `Copia guardada en su Drive, carpeta "${COPIA_CARPETA}": ${Object.keys(C.datos).length} personas, ${nG} registros de gastos, ${Object.keys(C.colecciones.legalizaciones).length} legalizaciones y ${Object.keys(C.colecciones.solicitudes).length} solicitudes.`;
+    if (manual) toast('Copia de seguridad guardada en su Drive');
+  } catch (e) { COPIA.estado = 'error'; COPIA.msg = 'No se pudo hacer la copia: ' + (e && e.code === 'permission-denied' ? 'la base central no dejó leer todo (revise las reglas de Firebase).' : (e.message || e)); console.warn('copia', e); }
+  if (tab === 'config') render();
+}
+// Copia automática: una vez por semana, cuando el administrador abre la app
+async function copiaAuto() {
+  if (!esAdminPrincipal() || !fbListo() || !GW.valido() || !navigator.onLine) return;
+  if (Date.now() - copiaUltLS() < COPIA_DIAS * 864e5) return;
+  try { const l = await copiaListar(); const u = l[0] ? Date.parse(l[0].createdTime) : 0; if (u) copiaUltLS(u); if (Date.now() - u < COPIA_DIAS * 864e5) return; } catch { return; }
+  await copiaHacer(false);
+}
+async function copiaListar() {
+  const fid = await GW.carpeta(COPIA_CARPETA, 'root');
+  const q = `'${fid}' in parents and trashed = false and name contains 'copia-base-' and mimeType = 'application/zip'`;
+  return (await GW.api('GET', `https://www.googleapis.com/drive/v3/files?pageSize=60&orderBy=createdTime desc&fields=files(id,name,createdTime,size)&q=${encodeURIComponent(q)}`)).files || [];
+}
+async function copiaAbrir(id) {
+  COPIA.estado = 'abriendo'; COPIA.datos = null; COPIA.per = ''; COPIA.comp = null; render();
+  try {
+    const t = await GW.pedir(), r = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?alt=media`, { headers: { Authorization: 'Bearer ' + t } });
+    if (!r.ok) throw new Error('Drive respondió ' + r.status);
+    const JSZip = await cargarScript('vendor/jszip.min.js', 'JSZip'), z = await JSZip.loadAsync(await r.arrayBuffer()), f = z.file('copia-base.json');
+    if (!f) throw new Error('El archivo no es una copia de la app');
+    const C = JSON.parse(await f.async('string')); if (!C || C.tipo !== 'copia-base') throw new Error('El archivo no es una copia de la app');
+    COPIA.datos = C; COPIA.sel = id; COPIA.estado = '';
+  } catch (e) { COPIA.estado = 'error'; COPIA.msg = 'No se pudo abrir la copia: ' + (e.message || e); }
+  render();
+}
+// Compara los viajes de una persona en la copia con los que hay hoy en la base central
+async function copiaComparar(e) {
+  COPIA.per = e; COPIA.comp = null; COPIA.marcar = {}; if (!e) { render(); return; }
+  COPIA.estado = 'comparando'; render();
+  try {
+    const hoy = {}; (await FBX.M.getDocsFromServer(FBX.M.collection(FBX.db, 'datos', e, 'recs'))).forEach(d => { hoy[d.id] = d.data(); });
+    const R = COPIA.datos.datos[e] || {}, rec = j => { try { return JSON.parse(j); } catch { return null; } }, vs = [];
+    for (const [id, x] of Object.entries(R)) {
+      if (x.t !== 'v') continue; const r = rec(x.j); if (!r || r.x || !r.d) continue;
+      const vid = x.viaje || String(x.k || '').slice(2), gs = Object.entries(R).filter(([, y]) => y.t === 'g' && y.viaje === vid).map(([gid, y]) => [gid, y, rec(y.j)]).filter(([, , g]) => g && !g.x && g.d);
+      const h = hoy[id], hr = h && rec(h.j), borrado = !h || !hr || !!hr.x;
+      const faltan = gs.filter(([gid]) => { const a = hoy[gid], ar = a && rec(a.j); return !a || !ar || ar.x; }).length;
+      const cambia = gs.filter(([gid, , g]) => { const a = hoy[gid], ar = a && rec(a.j); return ar && !ar.x && canon(ar.d) !== canon(g.d); }).length;
+      vs.push({ id, vid, titulo: nomViaje({ ...r.d, gastos: [] }), n: gs.length, total: sum(gs, ([, , g]) => Number(g.d.valor) || 0), borrado, faltan, cambia });
+    }
+    COPIA.comp = vs.sort((a, b) => (b.borrado - a.borrado) || (b.faltan - a.faltan) || a.titulo.localeCompare(b.titulo));
+    for (const v of COPIA.comp) if (v.borrado || v.faltan) COPIA.marcar[v.id] = true;
+    COPIA.estado = '';
+  } catch (er) { COPIA.estado = 'error'; COPIA.msg = 'No se pudo comparar: ' + (er.message || er); }
+  render();
+}
+// Recupera los viajes marcados: el viaje y sus gastos vuelven como estaban en la copia (con fecha de hoy, para que ganen en los celulares)
+async function copiaRecuperar() {
+  const e = COPIA.per, ids = Object.keys(COPIA.marcar).filter(k => COPIA.marcar[k]); if (!e || !ids.length) return;
+  COPIA.estado = 'recuperando'; render();
+  const M = FBX.M, R = COPIA.datos.datos[e] || {}, ahora = Date.now(), yo = correoActual(); let n = 0, mal = 0;
+  for (const id of ids) {
+    const x = R[id]; if (!x) continue; const vid = x.viaje || String(x.k || '').slice(2);
+    for (const [did, y] of Object.entries(R).filter(([k, y]) => k === id || (y.t === 'g' && y.viaje === vid))) {
+      let r = null; try { r = JSON.parse(y.j); } catch {} if (!r || r.x || !r.d) continue;
+      const j = { mod: ahora, d: r.d, f: Object.fromEntries(Object.keys(r.d).map(c => [c, ahora])) };
+      try { await M.setDoc(M.doc(FBX.db, 'datos', e, 'recs', did), { k: y.k, t: y.t, mod: ahora, viaje: y.viaje || '', corte: y.corte || '', j: JSON.stringify(j), rest: yo }); n++; }
+      catch (er) { mal++; console.warn('recuperar', did, er); }
+    }
+  }
+  await copiaComparar(e);
+  COPIA.estado = mal ? 'error' : 'ok';
+  COPIA.msg = mal ? `Se recuperaron ${n} registros, pero ${mal} no se pudieron (los de una legalización enviada o aprobada no se tocan; si es otra cosa, revise que estén pegadas las reglas v105).` : `Listo: se recuperaron ${n} registros (viajes y gastos). La persona los verá en su app la próxima vez que la abra. Las fotos de las facturas no van en la copia: si se borraron, están en la papelera de Drive.`;
+  toast(mal ? 'Recuperación con errores' : 'Viajes recuperados'); render();
+}
+function vCopiaCfg() {
+  const C = COPIA, ult = copiaUltLS();
+  let h = `<b>🗄️ Copia de seguridad</b><p class="hint" style="margin:6px 0">Una vez por semana, al abrir la app, se guarda en su Drive (carpeta "${esc(COPIA_CARPETA)}") una copia de toda la base central: viajes, gastos, legalizaciones y solicitudes de todos, con un Excel para mirarla. ${ult ? 'Última copia: <b>' + esc(fmtFH(new Date(ult).toISOString())) + '</b>.' : 'Todavía no se ha hecho ninguna en este equipo.'}</p>`;
+  if (C.estado === 'haciendo' || C.estado === 'abriendo' || C.estado === 'comparando' || C.estado === 'recuperando') h += `<p class="hint"><span class="spin"></span> ${esc(C.estado === 'haciendo' ? C.msg : C.estado === 'abriendo' ? 'Abriendo la copia…' : C.estado === 'comparando' ? 'Comparando con lo que hay hoy…' : 'Recuperando…')}</p>`;
+  else if (C.msg && (C.estado === 'ok' || C.estado === 'error')) h += `<div class="note ${C.estado === 'ok' ? 'ok' : ''}">${esc(C.msg)}</div>`;
+  const ocup = /^(haciendo|abriendo|comparando|recuperando)$/.test(C.estado);
+  h += `<div class="row"><button class="btn" data-act="copia-hacer" ${ocup ? 'disabled' : ''}>Hacer una copia ahora</button><button class="btn" data-act="copia-ver" ${ocup ? 'disabled' : ''}>Recuperar desde una copia</button></div>`;
+  if (C.lista) h += C.lista.length ? `<label class="field"><span>Copia</span><select id="copia-sel"><option value="">Escoja una copia…</option>${C.lista.map(f => `<option value="${esc(f.id)}" ${C.sel === f.id ? 'selected' : ''}>${esc(fmtFH(f.createdTime))}</option>`).join('')}</select></label>` : '<p class="hint">No hay copias guardadas todavía.</p>';
+  if (C.datos) {
+    const per = Object.keys(C.datos.datos).map(e => [e, ((C.datos.colecciones.usuarios[e] || {}).nombre) || e]).sort((a, b) => a[1].localeCompare(b[1]));
+    h += `<label class="field"><span>Persona</span><select id="copia-per"><option value="">Escoja la persona…</option>${per.map(([e, n]) => `<option value="${esc(e)}" ${C.per === e ? 'selected' : ''}>${esc(n)} (${esc(e)})</option>`).join('')}</select></label>`;
+    if (C.comp) h += C.comp.length ? `<p class="hint" style="margin:0">Marque los viajes que quiere devolver como estaban en la copia. Los que no marque no se tocan.</p>${C.comp.map(v => `<label class="row" style="flex-wrap:nowrap;align-items:flex-start;gap:8px;margin:6px 0"><input type="checkbox" data-copia="${esc(v.id)}" ${C.marcar[v.id] ? 'checked' : ''} style="margin-top:3px"><span><b>${esc(v.titulo)}</b><br><small class="hint">${v.n} gasto${v.n === 1 ? '' : 's'} · ${fmtCOP(v.total)} · ${v.borrado ? '<b>El viaje ya no existe hoy</b>' : v.faltan ? `<b>Hoy faltan ${v.faltan} gasto${v.faltan === 1 ? '' : 's'}</b>` : v.cambia ? `${v.cambia} gasto${v.cambia === 1 ? '' : 's'} cambiaron desde la copia` : 'Igual que hoy'}</small></span></label>`).join('')}<div class="row"><button class="btn primary" data-act="copia-recuperar" ${ocup || !Object.values(C.marcar).some(Boolean) ? 'disabled' : ''}>Recuperar los viajes marcados</button></div>` : '<p class="hint">Esta persona no tenía viajes en esa copia.</p>';
+  }
+  return h;
 }
 function vLimpCfg() {
   const L = LIMP, n = L.lista.filter(f => L.sel[f.id]).length;
@@ -4273,6 +4408,51 @@ function fbFallo(e) {
   if (e && e.code === 'permission-denied') { FBX.estado = 'permisos'; FBX.msg = ''; } else if (!fbListo()) { FBX.estado = 'error'; FBX.msg = fbErrTxt(e); }
   pintarFB();
 }
+/* v105 (revisión, punto 1): cuenta aproximada de las lecturas de Firebase que hace este equipo cada día (el cupo gratis es de 50.000 lecturas
+   al día y se reinicia a la medianoche de California, 2 o 3 a. m. en Colombia). Cada equipo deja su cuenta en uso/{correo} cada 30 minutos
+   como máximo; el administrador las suma en Configuración. La cifra exacta está en la consola de Firebase. */
+const LECT_CUPO = 50000;
+const diaFirebase = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
+const LECT = { d: '', n: 0, sub: 0, t: 0 };
+function lectEquipo() { try { let id = localStorage.getItem('fb:equipo'); if (!id) { id = Math.random().toString(36).slice(2, 10); localStorage.setItem('fb:equipo', id); } return id; } catch { return 'x'; } }
+function lectSumar(n) {
+  if (!(n > 0)) return; const d = diaFirebase();
+  if (LECT.d !== d) { let o = null; try { o = JSON.parse(localStorage.getItem('fb:lect') || 'null'); } catch {} LECT.d = d; LECT.n = o && o.d === d ? Number(o.n) || 0 : 0; LECT.sub = 0; }
+  LECT.n += n; try { localStorage.setItem('fb:lect', JSON.stringify({ d: LECT.d, n: LECT.n })); } catch {}
+}
+function lectEnvolver(M) {
+  const on = M.onSnapshot, g1 = M.getDocFromServer, gN = M.getDocsFromServer;
+  M.onSnapshot = (...a) => { const i = a.findIndex(x => typeof x === 'function'); if (i >= 0) { const f = a[i]; a[i] = sn => { try { if (sn && sn.metadata && !sn.metadata.fromCache) lectSumar(typeof sn.docChanges === 'function' ? sn.docChanges().length : 1); } catch {} return f(sn); }; } return on(...a); };
+  M.getDocFromServer = async (...a) => { const r = await g1(...a); lectSumar(1); return r; };
+  M.getDocsFromServer = async (...a) => { const r = await gN(...a); lectSumar(Math.max(1, r.size || 0)); return r; };
+  return M;
+}
+async function lectPublicar() {
+  if (!fbListo() || !LECT.d || LECT.n === LECT.sub || Date.now() - LECT.t < 30 * 60000) return;
+  const email = correoActual(); if (!email || email !== FBX.email) return;
+  LECT.t = Date.now();
+  try { await FBX.M.setDoc(FBX.M.doc(FBX.db, 'uso', email), { [lectEquipo()]: { d: LECT.d, n: LECT.n } }, { merge: true }); LECT.sub = LECT.n; } catch (e) { console.warn('uso', e); }
+}
+const USO = { cargando: false, total: null, por: [], fecha: 0, error: '' };
+async function usoCargar() {
+  if (!fbListo() || USO.cargando) return; USO.cargando = true; USO.error = ''; render();
+  try {
+    await lectPublicar();
+    const sn = await FBX.M.getDocsFromServer(FBX.M.collection(FBX.db, 'uso')), d = diaFirebase(), por = [];
+    sn.forEach(x => { let n = 0; for (const v of Object.values(x.data() || {})) if (v && v.d === d) n += Number(v.n) || 0; if (n) por.push({ e: x.id, n }); });
+    // lo de este equipo, al día aunque no se haya publicado
+    const yo = por.find(x => x.e === correoActual()); if (yo && LECT.d === d) yo.n += Math.max(0, LECT.n - LECT.sub);
+    USO.por = por.sort((a, b) => b.n - a.n); USO.total = sum(por, x => x.n); USO.fecha = Date.now();
+  } catch (e) { USO.error = e && e.code === 'permission-denied' ? 'Falta pegar en Firebase las reglas v105.' : (e.message || 'No se pudo leer'); }
+  USO.cargando = false; render();
+}
+function vUsoCupo() {
+  const pct = USO.total != null ? Math.min(100, Math.round(USO.total * 100 / LECT_CUPO)) : 0;
+  return `<b>📊 Cupo gratis de Firebase</b>
+    <p class="hint" style="margin:6px 0">Firebase gratis permite ${LECT_CUPO.toLocaleString('es-CO')} lecturas al día. Si se pasan, la app deja de sincronizar hasta las 2 o 3 a. m. La cifra de aquí es aproximada (la suman los equipos de cada persona); la exacta está en la <a href="https://console.firebase.google.com/project/viaticos-sistronic-4507d/usage" target="_blank" rel="noopener">consola de Firebase</a>.</p>
+    ${USO.error ? `<div class="note">${esc(USO.error)}</div>` : USO.total == null ? '' : `<div class="note ${pct < 60 ? 'ok' : ''}">Hoy van unas <b>${USO.total.toLocaleString('es-CO')}</b> lecturas (${pct}% del cupo).${USO.por.length ? '<br>' + USO.por.slice(0, 5).map(x => `${esc(x.e.split('@')[0])}: ${x.n.toLocaleString('es-CO')}`).join(' · ') : ''}</div>`}
+    <div class="row"><button class="btn" data-act="uso-ver" ${USO.cargando ? 'disabled' : ''}>${USO.cargando ? '<span class="spin"></span> Consultando…' : USO.total == null ? 'Ver cuánto se ha usado hoy' : 'Actualizar'}</button></div>`;
+}
 async function fbConectar() {
   const email = correoActual();
   if (!enAndroidGoogle() || !email || inIframe) return;
@@ -4280,7 +4460,7 @@ async function fbConectar() {
   if ((fbListo() || FBX.estado === 'permisos') && FBX.email === email) return;
   FBX.pend = (async () => {
     try {
-      if (!FBX.M) FBX.M = await import(new URL('vendor/firebase.mjs', location.href).href);
+      if (!FBX.M) FBX.M = lectEnvolver(Object.assign({}, await import(new URL('vendor/firebase.mjs', location.href).href)));
       const M = FBX.M;
       if (!FBX.app) {
         FBX.app = M.initializeApp(FB_CONFIG); FBX.auth = M.getAuth(FBX.app);
@@ -4507,7 +4687,7 @@ async function fsPublicarLeg(datos, fichaId, driveId) {
   try {
     await conTope(M.waitForPendingWrites(FBX.db), 8000); // lo último del celular queda guardado antes del bloqueo
     await M.setDoc(M.doc(FBX.db, 'legalizaciones', legId(email, fichaId)), { email, fichaId, driveId, viajeId: datos.viajeId, corteId: datos.corteId || '', clase: datos.clase, estado: 'pendiente',
-      enviado: datos.enviado, enviadoMs: Date.parse(datos.enviado) || Date.now(), envios: Number(datos.envios) || 1, nota: '', decididoPor: '', decididoEn: '', firmado: '', aprob: null, nombre: datos.trabajador || '', d: JSON.stringify(datos) });
+      enviado: datos.enviado, enviadoMs: Date.parse(datos.enviado) || Date.now(), enviadoSrv: M.serverTimestamp(), envios: Number(datos.envios) || 1, nota: '', decididoPor: '', decididoEn: '', firmado: '', aprob: null, nombre: datos.trabajador || '', d: JSON.stringify(datos) });
   } catch (e) { console.warn('legalización en la base central', e); }
 }
 // Aprobadores: todas las legalizaciones, en vivo
@@ -4561,24 +4741,67 @@ async function fsDecidirLeg(f, props, aprob) {
 const CURSO = { on: false, usr: {}, recs: {}, subs: {}, fP: '', fC: '', abierto: '' };
 function cursoIniciar() {
   if (CURSO.on || !fbListo() || !tienePanel()) return;
-  CURSO.on = true; const M = FBX.M;
+  CURSO.on = true; CURSO.gsub = {}; const M = FBX.M;
   FBX.subs.push(M.onSnapshot(M.collection(FBX.db, 'usuarios'), sn => {
-    sn.forEach(d => { const x = d.data(), e = d.id; CURSO.usr[e] = { nombre: x.nombre || e.split('@')[0], viajes: Array.isArray(x.viajes) ? x.viajes : [] };
-      if (!CURSO.subs[e]) { CURSO.recs[e] = {}; CURSO.subs[e] = 1;
-        FBX.subs.push(M.onSnapshot(M.query(M.collection(FBX.db, 'datos', e, 'recs'), M.where('t', 'in', ['v', 'g'])), s2 => {
-          const R = CURSO.recs[e] = CURSO.recs[e] || {};
-          for (const ch of s2.docChanges()) { const k = decodeURIComponent(ch.doc.id); if (ch.type === 'removed') { delete R[k]; continue; } try { const r = JSON.parse(ch.doc.data().j); if (r.x) delete R[k]; else R[k] = r; } catch {} }
-          CURSO.cache = null; (CURSO.listo = CURSO.listo || {})[e] = 1; cursoPintar();
-        }, er => { (CURSO.listo = CURSO.listo || {})[e] = -1; console.warn('datos de', e, er); })); } });
+    sn.forEach(d => { const x = d.data(), e = d.id; CURSO.usr[e] = { nombre: x.nombre || e.split('@')[0], viajes: Array.isArray(x.viajes) ? x.viajes : [], lect: x.lect || null };
+      if (!CURSO.subs[e]) { CURSO.recs[e] = {}; CURSO.subs[e] = 1; cursoEscucharViajes(e); } });
     CURSO.usrListo = true; CURSO.cache = null; cursoPintar();
   }, er => console.warn('usuarios', er)));
 }
+/* v105 (revisión, punto 1): para no gastar el cupo gratis de Firebase (50.000 lecturas al día), de cada persona se leen todos sus viajes
+   (son pocos), pero los gastos solo de los viajes abiertos (sin aprobar) y de los que tuvieron movimiento en los últimos 2 meses.
+   El resto (historial) se carga solo si alguien lo pide con el botón "Cargar todo el historial". */
+const CURSO_MESES = 2;
+const cursoCorte = () => { const d = new Date(); d.setMonth(d.getMonth() - CURSO_MESES); return d; };
+function cursoViajeActivo(r, d) {
+  if (CURSO.historial) return true;
+  const c = cursoCorte(), ymd = c.toISOString().slice(0, 10);
+  return !(d.revision && d.revision.estado === 'aprobado') || (Number(r.mod) || 0) >= c.getTime() || String(d.fin || d.inicio || '') >= ymd;
+}
+function cursoEscucharViajes(e) {
+  const M = FBX.M, V = {}; CURSO.gsub[e] = { viajes: V, ch: {}, recs: {} };
+  FBX.subs.push(M.onSnapshot(M.query(M.collection(FBX.db, 'datos', e, 'recs'), M.where('t', '==', 'v')), sn => {
+    for (const ch of sn.docChanges()) { const k = decodeURIComponent(ch.doc.id); if (ch.type === 'removed') { delete V[k]; continue; } try { const r = JSON.parse(ch.doc.data().j); if (r.x) delete V[k]; else V[k] = r; } catch {} }
+    cursoEscucharGastos(e); cursoArmar(e);
+    (CURSO.listo = CURSO.listo || {})[e] = 1; cursoPintar();
+  }, er => { (CURSO.listo = CURSO.listo || {})[e] = -1; console.warn('viajes de', e, er); }));
+}
+// Gastos de los viajes activos: una consulta por viaje (así, al abrirse o cerrarse un viaje no se vuelven a leer los demás)
+function cursoEscucharGastos(e) {
+  const G = CURSO.gsub[e], M = FBX.M; if (!G) return;
+  const ids = Object.entries(G.viajes).filter(([, r]) => r && r.d && cursoViajeActivo(r, r.d)).map(([k]) => k.slice(2)).sort();
+  G.act = new Set(ids);
+  const grupos = {}; for (const id of ids) grupos[id] = id;
+  for (const [key, x] of Object.entries(G.ch)) if (!grupos[key]) { try { x.off(); } catch {} delete G.ch[key]; delete G.recs[key]; }
+  for (const [key, id] of Object.entries(grupos)) {
+    if (G.ch[key]) continue;
+    const R = G.recs[key] = {};
+    const off = M.onSnapshot(M.query(M.collection(FBX.db, 'datos', e, 'recs'), M.where('viaje', '==', id)), sn => {
+      for (const ch of sn.docChanges()) { const k = decodeURIComponent(ch.doc.id); if (!k.startsWith('g:')) continue; if (ch.type === 'removed') { delete R[k]; continue; } try { const r = JSON.parse(ch.doc.data().j); if (r.x) delete R[k]; else R[k] = r; } catch {} }
+      cursoArmar(e); cursoPintar();
+    }, er => console.warn('gastos de', e, er));
+    G.ch[key] = { off }; FBX.subs.push(off);
+  }
+}
+function cursoArmar(e) {
+  const G = CURSO.gsub[e]; if (!G) return;
+  const R = {}; for (const [k, r] of Object.entries(G.viajes)) R[k] = r;
+  for (const x of Object.values(G.recs)) Object.assign(R, x);
+  CURSO.recs[e] = R; CURSO.cache = null;
+}
+function cursoCargarHistorial() {
+  if (CURSO.historial) return; CURSO.historial = true;
+  for (const e of Object.keys(CURSO.gsub || {})) { cursoEscucharGastos(e); cursoArmar(e); }
+  toast('Cargando todo el historial…'); cursoPintar();
+}
+const vCursoAlcance = () => CURSO.historial ? '' : `<div class="note" style="margin:0 0 10px">Se muestran los viajes sin aprobar y los que tuvieron movimiento en los últimos ${CURSO_MESES} meses. Lo más viejo se carga solo si lo pide, para cuidar el cupo gratis de la base central.<div class="row" style="margin-top:8px"><button class="btn" data-act="cu-historial">Cargar todo el historial</button></div></div>`;
 let cursoT = 0; function cursoPintar() { clearTimeout(cursoT); cursoT = setTimeout(() => { if (modoAdmin && (ADM.vista === 'curso' || ADM.vista === 'rep')) render(); else pintarAdmSwitch(); }, 250); }
-function cursoTodos() {
-  if (CURSO.cache) return CURSO.cache;
+function cursoTodos(conCerrados) { // conCerrados: también los viajes viejos ya aprobados cuyos gastos no se cargaron (solo para buscar carpetas)
+  if (CURSO.cache && !conCerrados) return CURSO.cache;
   const out = [];
-  for (const [e, R] of Object.entries(CURSO.recs)) { const u = CURSO.usr[e] || {}; for (const v of viajesDeRecs(R)) { if (viajeDeRelleno(v)) continue; out.push({ e, nombre: u.nombre || v.trabajador || e.split('@')[0], v, u }); } }
-  return CURSO.cache = out;
+  for (const [e, R] of Object.entries(CURSO.recs)) { const u = CURSO.usr[e] || {}, G = (CURSO.gsub || {})[e]; for (const v of viajesDeRecs(R)) { if (viajeDeRelleno(v)) continue; if (!conCerrados && !CURSO.historial && G && G.act && !G.act.has(v.id)) continue; out.push({ e, nombre: u.nombre || v.trabajador || e.split('@')[0], v, u }); } }
+  if (!conCerrados) CURSO.cache = out;
+  return out;
 }
 // v93: el administrador puede quitar (archivar) proyectos de la lista; el viaje y los gastos del trabajador no se tocan
 const cursoOculto = x => (central().cursoOcultos || []).includes(x.e + '|' + x.v.id);
@@ -4605,6 +4828,7 @@ function vCurso() {
   <div class="adm-kpis"><div><small>Costo total</small><b class="num">${fmtCOP(tot.g + tot.s)}</b></div><div><small>Gastado (empleado)</small><b class="num">${fmtCOP(tot.g)}</b></div><div><small>Pagado por Sistronic</small><b class="num">${fmtCOP(tot.s)}</b></div><div><small>Anticipos</small><b class="num">${fmtCOP(tot.a)}</b></div></div>`
     : `<div class="note ok" style="margin:10px 0">🟢 <b>En vivo.</b> Viajes y servicios que todavía no se han enviado a revisión. Solo para consultar: se aprueba únicamente lo que la persona envía.</div>
   <div class="row" style="gap:8px;margin:0 0 10px;flex-wrap:nowrap"><select id="cu-p" style="flex:1;min-width:0"><option value="">Todas las personas</option>${per.map(([e, n]) => `<option value="${esc(e)}" ${CURSO.fP === e ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select><select id="cu-c" style="flex:1;min-width:0"><option value="">Todos los clientes</option>${cli.map(c => `<option ${CURSO.fC === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>`;
+  if (cursoTodo()) h += vCursoAlcance();
   if (nOcultos || CURSO.verOcultos) h += `<div class="row" style="margin:0 0 10px"><button class="btn" data-act="cu-ocultos">${CURSO.verOcultos ? '← Volver a los proyectos en curso' : `🗂️ Ver los quitados de la lista (${nOcultos})`}</button></div>`;
   if (!l.length) return h + `<div class="empty">${CURSO.verOcultos ? 'No hay proyectos quitados de la lista.' : ''}${CURSO.verOcultos ? '' : Object.keys(CURSO.recs).length ? (cursoTodo() ? 'No hay viajes con estos filtros.' : 'No hay viajes sin enviar con estos filtros.') : '<span class="spin"></span> Cargando los viajes de todos…'}<br><small>Aquí salen las personas que ya abrieron la versión 69 o una más nueva.</small></div>`;
   const chipCu = (x, r, ks) => { const e = x.v.revision && x.v.revision.estado; return e === 'aprobado' ? '<span class="chip st-LEGALIZADO">APROBADA</span>' : e === 'enviado' ? '<span class="chip st-SIS">ENVIADA</span>' : `<span class="chip ${r ? 'st-PENDIENTE' : ''}">${r ? 'DEVUELTA' : ks ? 'CON CORTES' : 'SIN ENVIAR'}</span>`; };
@@ -4656,6 +4880,7 @@ function vReportes() {
   let h = `<div class="card form" style="margin:10px 0"><div class="row" style="gap:8px;flex-wrap:nowrap">${sel('rp-mes', [['', 'Todo el tiempo'], ...meses.map(m => [m, mesTxt(m)])], REP.mes)}${sel('rp-por', Object.entries(REP_POR).map(([k, t]) => [k, 'Agrupar por ' + t]), REP.por)}</div>
     <div class="row" style="gap:8px;flex-wrap:nowrap">${sel('rp-per', [['', 'Todas las personas'], ...per], REP.per)}${sel('rp-est', [['', 'Todos los estados'], ['sin', 'Sin enviar'], ['enviado', 'Enviadas'], ['aprobado', 'Aprobadas'], ['devuelto', 'Devueltas']], REP.est)}</div></div>
   <div class="adm-kpis"><div><small>Anticipos entregados</small><b class="num">${fmtCOP(ant)}</b></div><div><small>Gastado (empleado)</small><b class="num">${fmtCOP(emp)}</b></div><div><small>Pagado por Sistronic</small><b class="num">${fmtCOP(sis)}</b></div><div><small>Por legalizar hoy</small><b class="num">${fmtCOP(pend)}</b></div></div>`;
+  h += vCursoAlcance();
   if (!fs.length) return h + `<div class="empty">${Object.keys(CURSO.recs).length ? 'No hay gastos con estos filtros.' : '<span class="spin"></span> Cargando los datos de todos…'}</div>`;
   h += `<h2>Por ${REP_POR[REP.por]}</h2><div class="tbl-wrap"><table><tr><th>${esc(REP_POR[REP.por][0].toUpperCase() + REP_POR[REP.por].slice(1))}</th><th class="r">Gastos</th><th class="r">Empleado</th><th class="r">Sistronic</th></tr>${G.map(o => `<tr><td>${esc(o.k)}</td><td class="r">${o.n}</td><td class="r">${fmtCOP(o.emp)}</td><td class="r">${fmtCOP(o.sis)}</td></tr>`).join('')}<tr><td><b>Total</b></td><td class="r"><b>${fs.length}</b></td><td class="r"><b>${fmtCOP(emp)}</b></td><td class="r"><b>${fmtCOP(sis)}</b></td></tr></table></div>
   <div class="row" style="margin-top:10px"><button class="btn primary block" data-act="rp-excel">⬇ Descargar Excel (${fs.length} gasto${fs.length === 1 ? '' : 's'})</button></div>
@@ -5028,6 +5253,19 @@ async function logoExcelPNG(dataUrl) {
   return b64Bytes(c.toDataURL('image/png').split(',')[1]);
 }
 // Aviso al trabajador: anticipos con más días de los permitidos sin legalizar
+/* v105 (revisión, punto 3): se pide al navegador guardar los datos de la app de forma permanente (así no los borra si falta espacio),
+   y se avisa cuando hay fotos de facturas que solo están en este celular porque no se han podido subir a Drive */
+function pedirPersistencia() { try { if (navigator.storage && navigator.storage.persist) navigator.storage.persisted().then(p => p || navigator.storage.persist()).catch(() => {}); } catch {} }
+const fotosOkK = () => 'fotos:ok:' + correoActual();
+function fotosOkLeer() { try { return JSON.parse(localStorage.getItem(fotosOkK()) || 'null'); } catch { return null; } }
+function fotosOkGuardar(m) { try { localStorage.setItem(fotosOkK(), JSON.stringify({ t: Date.now(), m })); } catch {} }
+function fotosSinCopia() { if (!S) return 0; const o = fotosOkLeer(), m = (o && o.m) || {}; let n = 0; for (const v of S.viajes) for (const g of v.gastos) if (g.foto && m[g.id] !== (Number(g.fotoV) || 1)) n++; return n; }
+function vFotosSinCopia() {
+  if (!S || !puede('sync')) return '';
+  const n = fotosSinCopia(); if (!n) return '';
+  const o = fotosOkLeer(); if (o && Date.now() - o.t < 15 * 60000 && navigator.onLine && GW.valido()) return ''; // la copia está al día: las fotos nuevas suben en un momento
+  return `<div class="note">📷 <b>Tiene ${n} foto${n === 1 ? '' : 's'} de facturas sin copia en Drive.</b> Por ahora solo ${n === 1 ? 'está' : 'están'} en este celular. ${navigator.onLine ? 'Toque el botón para subirlas.' : 'Se suben solas cuando vuelva el internet.'}${navigator.onLine ? '<div class="row" style="margin-top:8px"><button class="btn" data-act="sync-ahora">Subir ahora</button></div>' : ''}</div>`;
+}
 function vRecordatorio() {
   const X = diasRecordatorio(); if (!X || !S) return '';
   const l = S.viajes.map(v => ({ v, e: estadoAnticipos(v) })).filter(x => x.e.pendiente > 0 && !x.e.enRevision && x.e.dias > X).sort((a, b) => b.e.dias - a.e.dias);
@@ -5500,7 +5738,7 @@ async function solEnviar() {
       for (let i = 0; ; i++) {
         const cr = M.doc(db, 'config', 'consecutivos'), s = await M.getDocFromServer(cr), n = (s.exists() ? Number(s.data().sv) || 0 : 0) + 1;
         Object.assign(doc, { num: n, consecutivo: 'SV-' + String(n).padStart(4, '0') });
-        const b = M.writeBatch(db); b.set(cr, { sv: n }); b.set(ref, doc);
+        const b = M.writeBatch(db); b.set(cr, { sv: n, ult: docId }); b.set(ref, doc); // v105: el contador dice qué solicitud lo subió (el servidor lo revisa)
         try { await b.commit(); break; } catch (e) { if (i >= 4 || !e || e.code !== 'permission-denied') throw e; await espera(300 + Math.random() * 700); }
       }
     }
@@ -5897,6 +6135,11 @@ document.addEventListener('click', async e => {
     case 'cu-abrir': CURSO.abierto = t.dataset.id; render(); window.scrollTo(0, 0); break;
     case 'cu-quitar': if (!administra()) break; if (!CURSO.borrar) { CURSO.borrar = t.dataset.id; render(); break; } cursoArchivar(t.dataset.id, true); break;
     case 'cu-mostrar': if (administra()) cursoArchivar(t.dataset.id, false); break;
+    case 'uso-ver': usoCargar(); break;
+    case 'copia-hacer': copiaHacer(true); break;
+    case 'copia-ver': COPIA.msg = ''; COPIA.estado = 'abriendo'; render(); try { COPIA.lista = await copiaListar(); COPIA.estado = ''; } catch (er) { COPIA.estado = 'error'; COPIA.msg = 'No se pudo ver la carpeta de copias: ' + (er.message || er); } render(); break;
+    case 'copia-recuperar': copiaRecuperar(); break;
+    case 'cu-historial': cursoCargarHistorial(); render(); break;
     case 'cu-ocultos': CURSO.verOcultos = !CURSO.verOcultos; CURSO.abierto = ''; render(); window.scrollTo(0, 0); break;
     case 'cu-volver': CURSO.borrar = ''; CURSO.abierto = ''; render(); window.scrollTo(0, 0); break;
     case 'rp-excel': repExcel().catch(e => toast(e.message || 'No se pudo crear el Excel')); break;
@@ -6062,6 +6305,9 @@ document.addEventListener('input', e => {
 document.addEventListener('change', async e => {
   const el = e.target;
   if (el.dataset.limp) { LIMP.sel[el.dataset.limp] = el.checked; LIMP.ok = false; render(); return; }
+  if (el.dataset.copia) { COPIA.marcar[el.dataset.copia] = el.checked; render(); return; }
+  if (el.id === 'copia-sel') { if (el.value) copiaAbrir(el.value); else { COPIA.sel = ''; COPIA.datos = null; COPIA.comp = null; render(); } return; }
+  if (el.id === 'copia-per') { copiaComparar(el.value); return; }
   if (el.dataset.perfil) { guardarPerfil(el.dataset.perfil, el.value); return; }
   if (el.dataset.perm && PERFED) { perfLeerForm(); if (el.dataset.perm === 'via') render(); return; }
   if (el.dataset.sf === 'viajeId' && SOL.form) { const v = S.viajes.find(x => x.id === el.value); if (v) Object.assign(SOL.form, { cliente: v.cliente || '', cot: v.cot || '', servicio: v.servicio || '', os: v.os || '', ciudad: v.ciudad || SOL.form.ciudad, inicio: v.inicio || SOL.form.inicio, fin: v.fin || SOL.form.fin, centroCosto: v.centroCosto || SOL.form.centroCosto }); const y = window.scrollY; render(); window.scrollTo(0, y); }
@@ -6529,10 +6775,12 @@ function tqAviso() {
   } catch (e) { console.error(e); }
   activarAtrasOS();
   setTimeout(() => revisarFichas(true), 5000);
+  setTimeout(pedirPersistencia, 4000);
+  setTimeout(() => copiaAuto().catch(e => console.warn('copia automática', e)), 60000);
   setTimeout(() => { if (enAndroidGoogle() && GW.valido()) carpetaSistema().catch(() => {}); }, 7000);
   setTimeout(() => programarVivo(1000), 12000);
   { let n = 0; const go = () => { tqRegistrarMios().then(ok => { if (!ok && ++n < 12) setTimeout(go, 10000); }).catch(() => {}); }; setTimeout(go, 8000); }
-  setTimeout(() => publicarResumen(), 9000); setInterval(() => { if (document.visibilityState === 'visible') { publicarResumen(); fbReintentar(); } }, 120000); setTimeout(fbConectar, 2500);
+  setTimeout(() => publicarResumen(), 9000); setInterval(() => { if (document.visibilityState === 'visible') { publicarResumen(); fbReintentar(); lectPublicar(); copiaAuto().catch(() => {}); } }, 120000); setTimeout(fbConectar, 2500);
   setInterval(() => { if (document.visibilityState !== 'visible') return; revisarFichas(); if (modoAdmin && !ADM.cargando && Date.now() - ADM.fecha > 110000) admCargar(); }, 30000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { setTimeout(() => revisarFichas(true), 3000); if (modoAdmin) setTimeout(admCargar, 1000); } });
   const revisarIA = () => { if ((!iaLista() || !IA.propia) && !syncCorriendo) ofrecerClaveIA(); };
