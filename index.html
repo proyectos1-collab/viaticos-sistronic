@@ -2316,7 +2316,10 @@ async function abrirLectorQR() {
   const v = cont.querySelector('#qr-video'); v.srcObject = stream; await v.play().catch(() => {});
   const paso = async () => {
     if (fin) return;
-    try { if (v.videoWidth) { const t = await qrDecodificar(v, true); if (t && !fin && editando) { if (!leerQRDian(t)) { toast('Ese código QR no es de una factura electrónica'); } else { cerrar(); if (navigator.vibrate) navigator.vibrate(60); aplicarQR(t, true); pintarGasto(); avisoDupVivo(); return; } } } } catch {}
+    try { if (v.videoWidth) { const t = await qrDecodificar(v, true); if (t && !fin && editando) { if (!leerQRDian(t)) { toast('Ese código QR no es de una factura electrónica'); } else { let foto = ''; if (!editando.foto && !fotoTmp) { try { const c = lienzo(v.videoWidth, v.videoHeight); c.getContext('2d').drawImage(v, 0, 0); foto = c.toDataURL('image/jpeg', 0.82); } catch {} } // la imagen de la cámara queda como soporte
+            cerrar(); if (navigator.vibrate) navigator.vibrate(60); aplicarQR(t, true);
+            if (foto) { fotoTmp = foto; editando.foto = true; editando._qrFoto = true; }
+            pintarGasto(); avisoDupVivo(); if (foto && iaLista() && IA.auto) aplicarIA(fotoTmp); return; } } } } catch {}
     setTimeout(paso, 300);
   };
   paso();
@@ -2514,7 +2517,7 @@ function pintarGasto(anim) {
         <div class="row"><button type="button" class="btn" data-act="qr-leer" ${iaLeyendo ? 'disabled' : ''}>🔳 Leer el código QR de la factura</button></div>
         <div class="row">${g.foto && iaLista() ? `<button type="button" class="btn" data-act="ia-leer" ${iaLeyendo ? 'disabled' : ''}>✨ Leer con IA</button>` : ''}${g.foto ? '<button type="button" class="btn" data-act="foto-del">Quitar foto</button>' : ''}</div>
         ${iaLeyendo ? '<div class="note ia-busy"><span class="spin"></span> <span class="txt">Leyendo la factura con IA…</span></div>' : ''}
-        ${g._qr && g._qr.length ? `<div class="note ok">✔ Leído del código QR de la factura electrónica: ${esc(g._qr.join(', '))}. Son los datos registrados en la DIAN.</div>` : ''}
+        ${g._qr && g._qr.length ? `<div class="note ok">✔ Leído del código QR de la factura electrónica: ${esc(g._qr.join(', '))}. Son los datos registrados en la DIAN.${g._qrFoto && fotoTmp ? ' La imagen de la cámara quedó como foto del recibo; si no se ve completo, toque <b>Tomar otra</b>.' : ''}</div>` : ''}
         ${g._iaErr && !iaLeyendo ? `<div class="note">⚠ ${esc(g._iaErr)}</div>` : ''}
         ${g._ia && g._ia.length && !iaLeyendo ? `<div class="note ok">✨ Llenado con IA: ${esc(g._ia.join(', '))}. Revise antes de guardar.</div>` : ''}
         ${!iaLista() || !IA.propia ? `<button type="button" class="ia-activar" data-act="ia-guia">✨ ${iaLista() ? 'Usar mi propia clave de IA (gratis)' : 'Activar lectura automática con IA (gratis)'}</button>` : ''}
@@ -2783,7 +2786,7 @@ async function guardarGasto(otro, forzar) {
   else if (fotoTmp) { await DB.set('foto:' + g.id, fotoTmp); g.foto = true; g.fotoV = Date.now(); (await metaSync()).fv[g.id] = g.fotoV; }
   registrarProveedor(g, g._tercero);
   if (g.nit) { const nitG = g.nit; setTimeout(() => enriquecerProveedores(nitG).catch(() => {}), 500); }
-  const limpio = { ...g }; delete limpio._nuevo; delete limpio._ia; delete limpio._iaErr; delete limpio._tercero; delete limpio._fOk; delete limpio._fOtra; delete limpio._qr; if (limpio.moneda === 'COP') delete limpio.moneda;
+  const limpio = { ...g }; delete limpio._nuevo; delete limpio._ia; delete limpio._iaErr; delete limpio._tercero; delete limpio._fOk; delete limpio._fOtra; delete limpio._qr; delete limpio._qrFoto; if (limpio.moneda === 'COP') delete limpio.moneda;
   asignarAnticipo(limpio, v);
   const i = v.gastos.findIndex(x => x.id === g.id);
   if (i >= 0 && facLlave(v.gastos[i]) && facLlave(v.gastos[i]) !== facLlave(limpio)) facLiberar(v.gastos[i]); // le cambiaron el número: se suelta el anterior
@@ -4879,7 +4882,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '107 (01/12/2026)';
+const APP_VERSION = '108 (01/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -7070,7 +7073,7 @@ document.addEventListener('click', async e => {
   }
   if (window.Android && Android.web && /^(drive-(xlsx|backup|elegir|enlace|sel)|mail-enviar)$/.test(t.dataset.act || '')) Android.calentar();
   switch (t.dataset.act) {
-    case 'foto': $('#g-file').click(); break;
+    case 'foto': if (editando) delete editando._qrFoto; $('#g-file').click(); break;
     case 'galeria': $('#g-galeria').click(); break;
     case 'qr-leer': abrirLectorQR(); break;
     case 'trm-buscar': buscarTRM(true); break;
