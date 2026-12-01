@@ -1435,8 +1435,8 @@ async function aplicarIA(dataUrl) {
     const g = editando, llenos = [];
     const set = (k, val, label) => { if (val !== '' && val != null && (g[k] === '' || g[k] == null)) { g[k] = val; llenos.push(label); } };
     if (esServ(viaje()) && d.os && !g.os) { g.os = d.os; if (!g.osCliente && osClientes()[d.os]) g.osCliente = osClientes()[d.os]; llenos.push('OS'); }
-    set('valor', d.valor, 'valor'); set('proveedor', d.proveedor, 'proveedor'); set('factura', d.factura, 'N° factura'); set('desc', d.descripcion, 'descripción');
-    if (d.fecha && (g._nuevo || !g.fecha)) { g.fecha = d.fecha; llenos.push('fecha'); }
+    if (!esExtranjera(g) && !esKm(g)) set('valor', d.valor, 'valor'); set('proveedor', d.proveedor, 'proveedor'); set('factura', d.factura, 'N° factura'); set('desc', d.descripcion, 'descripción');
+    if (d.fecha && !(g._qr && g._qr.includes('fecha')) && (g._nuevo || !g.fecha)) { g.fecha = d.fecha; llenos.push('fecha'); }
     if (d.concepto && (g._nuevo || !g.sub)) { if (g.concepto !== d.concepto || !g.sub) { g.concepto = d.concepto; g.sub = d.sub; llenos.push('concepto'); } }
     if (d.tercero && d.tercero.nit) {
       g._tercero = d.tercero;
@@ -1460,6 +1460,166 @@ async function aplicarIA(dataUrl) {
     iaLeyendo = false;
     if (editando && editando.id === id) { pintarGasto(); avisoDupVivo(); }
   }
+}
+/* ---------- v107 (revisión, punto 17): código QR de la factura electrónica DIAN ----------
+   El QR trae los datos oficiales (N° de factura, fecha, NIT del vendedor, valores y CUFE): se leen en el celular, sin IA ni internet. */
+function qrNum(s) {
+  s = String(s == null ? '' : s).replace(/[^\d.,-]/g, ''); if (!s) return '';
+  const lp = s.lastIndexOf('.'), lc = s.lastIndexOf(',');
+  if (lp >= 0 && lc >= 0) s = lp > lc ? s.replace(/,/g, '') : s.replace(/\./g, '').replace(',', '.');
+  else if (lc >= 0) s = /^-?\d+,\d{1,2}$/.test(s) ? s.replace(',', '.') : s.replace(/,/g, '');
+  else if (lp >= 0 && !/^-?\d+\.\d{1,2}$/.test(s)) s = s.replace(/\./g, '');
+  const n = Number(s); return isFinite(n) && s !== '' ? Math.round(n) : '';
+}
+// Número con decimales escrito a mano (valor en dólares, TRM): "1.234,56", "1234.56", "4.020" (miles)
+function numDec(s) {
+  s = String(s == null ? '' : s).trim().replace(/[^\d.,]/g, ''); if (!s) return '';
+  const lp = s.lastIndexOf('.'), lc = s.lastIndexOf(',');
+  if (lp >= 0 && lc >= 0) s = lp > lc ? s.replace(/,/g, '') : s.replace(/\./g, '').replace(',', '.');
+  else if (lc >= 0) s = (s.match(/,/g) || []).length === 1 ? s.replace(',', '.') : s.replace(/,/g, '');
+  else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
+  const n = Number(s); return isFinite(n) ? Math.round(n * 100) / 100 : '';
+}
+const fmtDec = n => Number(n || 0).toLocaleString('es-CO', { maximumFractionDigits: 2 });
+function leerQRDian(t) {
+  t = String(t || '').trim(); if (!t) return null;
+  const kv = {};
+  for (const m of t.matchAll(/([A-Za-z]{3,14})\s*[:=]\s*(.*?)(?=\s+[A-Za-z]{3,14}\s*[:=]|[\r\n]|$)/g)) { const k = m[1].toLowerCase(); if (kv[k] == null) kv[k] = m[2].trim(); }
+  const g = ks => { for (const k of ks) if (kv[k]) return kv[k]; return ''; };
+  const cufe = ((t.match(/documentkey=([0-9a-f]{40,})/i) || [])[1] || (g(['cufe', 'cude']).match(/[0-9a-f]{40,}/i) || [])[0] || '').toLowerCase();
+  const f = g(['fecfac', 'fecha', 'fecdoc']); let fecha = '';
+  let m = f.match(/(\d{4})-(\d{2})-(\d{2})/); if (m) fecha = `${m[1]}-${m[2]}-${m[3]}`;
+  else if ((m = f.match(/(\d{2})[/-](\d{2})[/-](\d{4})/))) fecha = `${m[3]}-${m[2]}-${m[1]}`;
+  const r = { factura: g(['numfac', 'numdoc', 'nrofactura', 'numerofactura']).replace(/\s/g, '').slice(0, 40), fecha, hora: (g(['horfac', 'hora']).match(/^(\d{2}:\d{2})/) || [])[1] || '',
+    nit: soloDig(g(['nitfac', 'nitemisor', 'nitofe', 'nitvendedor'])).slice(0, 15), comprador: soloDig(g(['docadq', 'nitadq', 'nitadquiriente'])).slice(0, 15),
+    subtotal: qrNum(g(['valfac', 'valorfac', 'valsubtotal'])), iva: qrNum(g(['valiva'])), valor: qrNum(g(['valtolfac', 'valtotfac', 'valtotal', 'valtot', 'valorTotal'.toLowerCase()])), cufe };
+  if (!r.factura && !r.cufe && !r.valor) return null;
+  return r;
+}
+async function qrDecodificar(fuente, rapido) {
+  let im = fuente;
+  if (typeof fuente === 'string') im = await cargarImagen(fuente);
+  else if (fuente instanceof Blob) im = await cargarImagen(await leerArchivo(fuente));
+  const W = im.videoWidth || im.naturalWidth || im.width, H = im.videoHeight || im.naturalHeight || im.height; if (!W || !H) return '';
+  if ('BarcodeDetector' in window) { try { const r = await new BarcodeDetector({ formats: ['qr_code'] }).detect(im); if (r && r[0] && r[0].rawValue) return r[0].rawValue; } catch {} }
+  const J = await cargarScript('vendor/jsqr.min.js', 'jsQR'), jsQR = typeof J === 'function' ? J : J && J.default; if (!jsQR) return '';
+  for (const max of rapido ? [800] : [1600, 1000, 2400]) {
+    const k = Math.min(1, max / Math.max(W, H)), c = lienzo(Math.round(W * k), Math.round(H * k)), x = c.getContext('2d', { willReadFrequently: true });
+    x.drawImage(im, 0, 0, c.width, c.height);
+    const r = jsQR(x.getImageData(0, 0, c.width, c.height).data, c.width, c.height, { inversionAttempts: rapido ? 'dontInvert' : 'attemptBoth' });
+    if (r && r.data) return r.data;
+    if (k === 1) break;
+  }
+  return '';
+}
+// Pone en el gasto los datos del QR (mandan sobre lo que haya escrito la IA, porque son los de la DIAN)
+function aplicarQR(texto, avisar) {
+  const d = leerQRDian(texto);
+  if (!d || !editando) { if (avisar) toast(texto ? 'Ese código QR no es de una factura electrónica' : 'No se encontró el código QR'); return false; }
+  leerFormGasto(); const g = editando, llenos = [];
+  const put = (k, v, l) => { if (v === '' || v == null) return; g[k] = v; if (l) llenos.push(l); };
+  if (d.valor !== '' && !esKm(g)) { delete g.moneda; delete g.valorMon; delete g.trm; delete g.trmAuto; put('valor', d.valor, 'valor'); }
+  put('factura', d.factura, 'N° factura'); put('fecha', d.fecha, 'fecha'); put('nit', d.nit, 'NIT del vendedor'); put('cufe', d.cufe, 'CUFE');
+  put('hora', d.hora); put('compradorNit', d.comprador); put('subtotal', d.subtotal); put('iva', d.iva); g.tipoDoc = 'Factura electrónica de venta';
+  if (d.nit && g.dvImpreso && String(g.dvImpreso) !== dvNIT(d.nit)) g.dvImpreso = '';
+  if (!g.proveedor && g.nit) { const p = Object.values(S.proveedores || {}).find(p => soloDig(p.nit) === soloDig(g.nit) && (p.comercial || p.razon)); if (p) { g.proveedor = p.comercial || p.razon; if (!g.razon && p.razon) g.razon = p.razon; llenos.push('proveedor (por el NIT)'); } }
+  g._qr = llenos; if (avisar) toast('✔ Datos leídos del código QR');
+  return true;
+}
+// Lector en vivo: la cámara busca el QR sin tomar foto (sirve cuando la foto de toda la factura deja el QR muy pequeño)
+async function abrirLectorQR() {
+  if (!editando) return;
+  if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) { toast('Aquí no se puede abrir la cámara: tome la foto de la factura y el QR se lee solo'); return; }
+  const cont = document.createElement('div'); cont.className = 'scan-back'; document.body.appendChild(cont);
+  cont.innerHTML = `<div class="scan"><div class="scan-head"><b>Apunte al código QR</b><button class="x" data-q="x" aria-label="Cerrar">×</button></div>
+    <div class="scan-stage qr-stage"><video id="qr-video" playsinline muted></video><div class="qr-marco"></div></div>
+    <p class="qr-ayuda">Acerque el celular al código QR de la factura electrónica. Se lee solo.</p></div>`;
+  let stream = null, fin = false;
+  const cerrar = () => { fin = true; if (stream) stream.getTracks().forEach(t => t.stop()); cont.remove(); };
+  cont.addEventListener('click', e => { if (e.target.closest('[data-q="x"]')) cerrar(); });
+  try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 } }, audio: false }); }
+  catch { cerrar(); toast('No se pudo abrir la cámara. Revise el permiso de la cámara.'); return; }
+  if (fin) { stream.getTracks().forEach(t => t.stop()); return; }
+  const v = cont.querySelector('#qr-video'); v.srcObject = stream; await v.play().catch(() => {});
+  const paso = async () => {
+    if (fin) return;
+    try { if (v.videoWidth) { const t = await qrDecodificar(v, true); if (t && !fin && editando) { if (!leerQRDian(t)) { toast('Ese código QR no es de una factura electrónica'); } else { cerrar(); if (navigator.vibrate) navigator.vibrate(60); aplicarQR(t, true); pintarGasto(); avisoDupVivo(); return; } } } } catch {}
+    setTimeout(paso, 300);
+  };
+  paso();
+}
+
+/* ---------- v107 (revisión, punto 19): gastos en moneda extranjera con la TRM ---------- */
+const MONEDAS = ['COP', 'USD', 'EUR', 'Otra'];
+const esExtranjera = g => !!(g && g.moneda && g.moneda !== 'COP');
+// TRM oficial (Superintendencia Financiera) desde datos.gov.co; se guarda en el equipo por fecha
+async function trmDelDia(fecha) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha || '')) throw new Error('Elija primero la fecha del gasto');
+  const c = 'trm:' + fecha; try { const x = JSON.parse(localStorage.getItem(c) || 'null'); if (x && x.trm > 0) return x; } catch {}
+  const f = fecha + 'T00:00:00.000', u = 'https://www.datos.gov.co/resource/32sa-8pi3.json?$where=' + encodeURIComponent(`vigenciadesde <= '${f}' AND vigenciahasta >= '${f}'`) + '&$limit=1';
+  const r = await fetch(u); if (!r.ok) throw new Error('No se pudo consultar la TRM');
+  const j = await r.json(), x = j && j[0], v = x && Number(x.valor);
+  if (!(v > 0)) throw new Error('Aún no hay TRM publicada para esa fecha');
+  const o = { trm: Math.round(v * 100) / 100, desde: String(x.vigenciadesde || '').slice(0, 10) };
+  try { localStorage.setItem(c, JSON.stringify(o)); } catch {}
+  return o;
+}
+async function buscarTRM(avisar) {
+  if (!editando) return; leerFormGasto(); const g = editando, id = g.id;
+  if (g.moneda !== 'USD') return;
+  if (!navigator.onLine) { if (avisar) toast('Sin internet: escriba la TRM a mano'); return; }
+  try {
+    const o = await trmDelDia(g.fecha); if (!editando || editando.id !== id) return;
+    leerFormGasto(); g.trm = o.trm; g.trmAuto = o.trm; if (g.valorMon) g.valor = Math.round(g.valorMon * g.trm);
+    pintarGasto._y = $('#g-form') ? $('#g-form').scrollTop : 0; pintarGasto(); if (avisar) toast('TRM del ' + fmtFecha(g.fecha) + ': ' + fmtDec(o.trm));
+  } catch (e) { if (avisar) toast((e.message || 'No se pudo consultar la TRM') + '. Escríbala a mano.'); }
+}
+function vNotaMoneda(g) {
+  if (!esExtranjera(g)) return '';
+  const cod = g.moneda === 'Otra' ? 'moneda extranjera' : g.moneda;
+  if (!(g.valorMon > 0) || !(g.trm > 0)) return `<div class="note">Escriba el valor en ${esc(cod)} y la tasa de cambio${g.moneda === 'USD' ? ' (TRM)' : ''} para calcular los pesos.</div>`;
+  return `<div class="note ok">= <b class="num">${fmtCOP(Math.round(g.valorMon * g.trm))}</b> COP (${fmtDec(g.valorMon)} ${esc(cod)} × ${fmtDec(g.trm)})${g.trmAuto && Number(g.trmAuto) === Number(g.trm) ? '. TRM oficial de la Superintendencia Financiera para el ' + esc(fmtFecha(g.fecha)) : ''}. En el Excel sale el valor en pesos y, en observaciones, el valor original y la tasa.</div>`;
+}
+function vCampoMoneda(g) {
+  const cur = !g.moneda || g.moneda === 'COP' ? 'COP' : MONEDAS.includes(g.moneda) ? g.moneda : 'Otra';
+  const seg = `<div class="seg" role="group" data-seg="moneda">${MONEDAS.map(o => `<button type="button" data-val="${o}" aria-pressed="${cur === o}">${o === 'Otra' ? 'Otra' : o}</button>`).join('')}</div>`;
+  if (cur === 'COP') return `<div class="field"><span>Moneda</span>${seg}</div>`;
+  const cod = cur === 'Otra' ? (g.moneda === 'Otra' ? '' : g.moneda) : cur;
+  return `<div class="field"><span>Moneda</span>${seg}</div>
+    <div class="grid2">${cur === 'Otra' ? `<label class="field"><span>Código de la moneda</span><input id="g-mcod" maxlength="3" autocapitalize="characters" placeholder="Ej. MXN" value="${esc(cod)}"></label>` : ''}
+      <label class="field"><span>Valor en ${esc(cod || 'la moneda')}</span><input id="g-vmon" class="num" inputmode="decimal" placeholder="0,00" value="${g.valorMon === '' || g.valorMon == null ? '' : esc(fmtDec(g.valorMon))}"></label>
+      <label class="field"><span>${cur === 'USD' ? 'TRM (pesos por dólar)' : 'Tasa (pesos por 1 ' + esc(cod || 'unidad') + ')'}</span><input id="g-trm" class="num" inputmode="decimal" placeholder="0,00" value="${g.trm === '' || g.trm == null ? '' : esc(fmtDec(g.trm))}"></label></div>
+    ${cur === 'USD' ? '<div class="row"><button type="button" class="btn" data-act="trm-buscar">💱 Traer la TRM oficial de la fecha</button></div>' : '<div class="hint" style="margin:0">Escriba la tasa que le cobraron (aparece en el extracto de la tarjeta) o la del día.</div>'}
+    <div id="g-trmnota">${vNotaMoneda(g)}</div>`;
+}
+
+/* ---------- v107 (revisión, punto 20): kilometraje en vehículo propio con la tarifa del administrador ---------- */
+const KM_SUB = 'Kilometraje (vehículo propio)';
+const tarifaKm = () => Number(central().tarifaKm) || 0;
+const esKm = g => !!(g && g.sub === KM_SUB);
+function vNotaKm(g) {
+  const t = Number(g.tarifaKm) || tarifaKm();
+  if (!t) return '<div class="note">El administrador todavía no ha puesto la tarifa por kilómetro.</div>';
+  return g.km > 0 ? `<div class="note ok">= <b class="num">${fmtCOP(Math.round(g.km * t))}</b> (${fmtDec(g.km)} km × ${fmtCOP(t)} por km). La tarifa la fija el administrador.</div>` : `<div class="hint" style="margin:0">Valor = kilómetros × ${fmtCOP(t)} por km (tarifa del administrador).</div>`;
+}
+function vCampoKm(g) {
+  const t = Number(g.tarifaKm) || tarifaKm();
+  return `<div class="grid2"><label class="field"><span>Kilómetros recorridos</span><input id="g-km" class="num" inputmode="decimal" placeholder="0" value="${g.km ? esc(fmtDec(g.km)) : ''}"></label>
+      <label class="field"><span>Tarifa por km</span><input value="${t ? fmtCOP(t) : '—'}" readonly tabindex="-1"></label></div>
+    <label class="field"><span>Recorrido</span><input id="g-recorrido" placeholder="Ej. Cali – Buga – Cali" value="${esc(g.recorrido || '')}"></label>
+    <div id="g-kmnota">${vNotaKm(g)}</div>`;
+}
+// Texto para observaciones del Excel y para quien aprueba
+function txtExtraGasto(g) {
+  const o = [];
+  if (esExtranjera(g) && g.valorMon) o.push(`${fmtDec(g.valorMon)} ${g.moneda === 'Otra' ? 'en moneda extranjera' : g.moneda} × ${g.moneda === 'USD' ? 'TRM' : 'tasa'} ${fmtDec(g.trm)}`);
+  if (g.km) o.push(`Kilometraje: ${fmtDec(g.km)} km × ${fmtCOP(g.tarifaKm)}${g.recorrido ? ' (' + g.recorrido + ')' : ''}`);
+  return o.join(' · ');
+}
+function vKmCfg() {
+  const t = tarifaKm(), ocup = admEstado && admEstado.estado === 'guardando';
+  return `<h2>Kilometraje</h2><div class="card form"><div class="row" style="flex-wrap:nowrap;align-items:center"><span style="flex:1">🚗 Tarifa por kilómetro</span><input id="km-tarifa" inputmode="numeric" data-money value="${t ? t.toLocaleString('es-CO') : ''}" placeholder="$ 0" style="width:110px;flex:0 0 110px;text-align:right"><button class="btn" data-act="km-guardar" style="flex:0 0 auto" ${ocup ? 'disabled' : ''}>Guardar</button></div>
+    <p class="hint" style="margin:0">Con una tarifa, en Transporte aparece el subconcepto <b>${KM_SUB}</b>: la persona escribe los kilómetros y el recorrido, y la app calcula el valor. Deje vacío para quitarlo. Si cambia la tarifa, los gastos ya registrados conservan la que tenían.</p></div>`;
 }
 function vIA() {
   return `<h2>Lectura de facturas con IA (Gemini)</h2>
@@ -1564,7 +1724,9 @@ function vCampoOS(g, v) {
 }
 function pintarGasto(anim) {
   const g = editando, v = viaje();
-  const subs = S.listas[g.concepto] || (S.conceptosOff || {})[g.concepto] || [];
+  const subs = [...(S.listas[g.concepto] || (S.conceptosOff || {})[g.concepto] || [])];
+  if (tarifaKm() > 0 && /transporte/i.test(g.concepto || '') && !subs.includes(KM_SUB)) subs.push(KM_SUB);
+  const km = esKm(g), ext = !km && esExtranjera(g);
   const provs = [...new Set(S.viajes.flatMap(x => x.gastos.map(y => y.proveedor)).filter(Boolean))].sort();
   const seg = (name, opts, cur) => `<div class="seg" role="group" data-seg="${name}">${opts.map(o => `<button type="button" data-val="${esc(o)}" aria-pressed="${cur === o}">${esc(o)}</button>`).join('')}</div>`;
   const e = estado({ ...g, valor: 1 });
@@ -1576,16 +1738,20 @@ function pintarGasto(anim) {
         <input id="g-file" type="file" accept="image/*" capture="environment" hidden>
         <input id="g-galeria" type="file" accept="image/*,application/pdf,.pdf" hidden>
         <div class="row"><button type="button" class="btn ${g._nuevo && !g.foto ? 'primary' : ''}" data-act="foto" ${iaLeyendo ? 'disabled' : ''}>📷 ${g.foto ? 'Tomar otra' : 'Tomar foto'}</button><button type="button" class="btn" data-act="galeria" ${iaLeyendo ? 'disabled' : ''}>🖼️ ${g.foto ? 'Otra imagen o PDF' : 'Galería o PDF'}</button></div>
+        <div class="row"><button type="button" class="btn" data-act="qr-leer" ${iaLeyendo ? 'disabled' : ''}>🔳 Leer el código QR de la factura</button></div>
         <div class="row">${g.foto && iaLista() ? `<button type="button" class="btn" data-act="ia-leer" ${iaLeyendo ? 'disabled' : ''}>✨ Leer con IA</button>` : ''}${g.foto ? '<button type="button" class="btn" data-act="foto-del">Quitar foto</button>' : ''}</div>
         ${iaLeyendo ? '<div class="note ia-busy"><span class="spin"></span> <span class="txt">Leyendo la factura con IA…</span></div>' : ''}
+        ${g._qr && g._qr.length ? `<div class="note ok">✔ Leído del código QR de la factura electrónica: ${esc(g._qr.join(', '))}. Son los datos registrados en la DIAN.</div>` : ''}
         ${g._iaErr && !iaLeyendo ? `<div class="note">⚠ ${esc(g._iaErr)}</div>` : ''}
         ${g._ia && g._ia.length && !iaLeyendo ? `<div class="note ok">✨ Llenado con IA: ${esc(g._ia.join(', '))}. Revise antes de guardar.</div>` : ''}
         ${!iaLista() || !IA.propia ? `<button type="button" class="ia-activar" data-act="ia-guia">✨ ${iaLista() ? 'Usar mi propia clave de IA (gratis)' : 'Activar lectura automática con IA (gratis)'}</button>` : ''}
         <img id="g-foto-prev" class="photo-prev" alt="Foto de la factura" hidden>
       </div>
-      <label class="field"><span>Valor total COP</span><input id="g-valor" class="val-input num" inputmode="numeric" required data-money placeholder="$ 0" value="${g.valor === '' ? '' : Number(g.valor).toLocaleString('es-CO')}"></label>
+      ${km ? '' : vCampoMoneda(g)}
+      <label class="field"><span>${km ? 'Valor (calculado con los km)' : ext ? 'Equivale en pesos (COP)' : 'Valor total COP'}</span><input id="g-valor" class="val-input num" inputmode="numeric" required data-money placeholder="$ 0" ${km || ext ? 'readonly tabindex="-1"' : ''} value="${g.valor === '' ? '' : Number(g.valor).toLocaleString('es-CO')}"></label>
       <div class="field"><span>Concepto</span><div class="seg" role="group" data-seg="concepto">${[...Object.keys(S.listas), ...(g.concepto && !(g.concepto in S.listas) ? [g.concepto] : [])].map(o => `<button type="button" data-val="${esc(o)}" aria-pressed="${g.concepto === o}">${cpIcono(o)} ${esc(o)}</button>`).join('')}</div></div>
       <label class="field"><span>Subconcepto</span><select id="g-sub"><option value="">— Sin subconcepto —</option>${subs.map(s => `<option ${s === g.sub ? 'selected' : ''}>${esc(s)}</option>`).join('')}${g.sub && !subs.includes(g.sub) ? `<option selected>${esc(g.sub)}</option>` : ''}</select></label>
+      ${km ? vCampoKm(g) : ''}
       ${esServ(v) ? vCampoOS(g, v) : ''}
       <div class="grid2">
         <label class="field"><span>Fecha</span><input id="g-fecha" type="date" required value="${esc(g.fecha)}"></label>
@@ -1623,6 +1789,17 @@ function leerFormGasto() {
   if ($('#g-os')) { g.os = $('#g-os').value.trim().replace(/^os\s*/i, ''); g.osCliente = $('#g-oscli').value.trim(); }
   g.razon = $('#g-razon').value.trim(); g.nit = soloDig($('#g-nit').value); g.dvImpreso = soloDig($('#g-dv').value).slice(0, 1);
   for (const [k, tipo] of FX_CAMPOS) { const el = $('#gx-' + k); if (!el) continue; g[k] = tipo === 'm' ? (el.value.trim() === '' ? '' : parseValor(el.value)) : tipo === 'p' ? (el.value.trim() === '' ? '' : Number(String(el.value).replace(',', '.')) || 0) : el.value.trim(); }
+  leerMonedaKm(g);
+}
+// v107: moneda extranjera y kilometraje calculan el valor en pesos
+function leerMonedaKm(g) {
+  if ($('#g-km')) { g.km = numDec($('#g-km').value); g.recorrido = $('#g-recorrido').value.trim(); g.tarifaKm = Number(g.tarifaKm) || tarifaKm(); g.valor = g.km > 0 && g.tarifaKm ? Math.round(g.km * g.tarifaKm) : ''; }
+  else if (!esKm(g)) { delete g.km; delete g.recorrido; delete g.tarifaKm; }
+  if ($('#g-vmon')) {
+    if ($('#g-mcod')) g.moneda = $('#g-mcod').value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3) || 'Otra';
+    g.valorMon = numDec($('#g-vmon').value); const t = numDec($('#g-trm').value); if (t !== '' && Number(t) !== Number(g.trm)) delete g.trmAuto; g.trm = t;
+    g.valor = g.valorMon > 0 && g.trm > 0 ? Math.round(g.valorMon * g.trm) : '';
+  } else if (!esExtranjera(g) || esKm(g)) { if (g.moneda === 'COP' || esKm(g)) delete g.moneda; delete g.valorMon; delete g.trm; delete g.trmAuto; }
 }
 /* ---------- Datos completos de la factura ---------- */
 const TIPOS_DOC = ['Factura electrónica de venta', 'Factura POS / tiquete', 'Recibo', 'Cuenta de cobro', 'Documento soporte', 'Otro'];
@@ -1797,8 +1974,13 @@ async function guardarGasto(otro, forzar) {
   const g = editando;
   if (bloqueado(g)) { toast(msgBloqueo(g)); return; }
   if (!g.corte) { const k = cortesDe(viaje()).find(c => g.fecha && g.fecha >= c.desde && g.fecha <= c.hasta && (!c.revision || c.revision.estado !== 'devuelto')); if (k && g._nuevo) toast(`Ojo: la fecha cae en el ${nombreCorte(k)}, ya enviado. Este gasto irá al siguiente corte.`); }
+  if (esKm(g) && !(g.km > 0)) { toast('Escriba los kilómetros recorridos'); $('#g-km')?.focus(); return; }
+  if (esKm(g) && !g.tarifaKm) { toast('El administrador todavía no ha puesto la tarifa por kilómetro'); return; }
+  if (esExtranjera(g) && !(g.valorMon > 0)) { toast('Escriba el valor en ' + (g.moneda === 'Otra' ? 'la moneda extranjera' : g.moneda)); $('#g-vmon')?.focus(); return; }
+  if (esExtranjera(g) && !(g.trm > 0)) { toast('Escriba la tasa de cambio' + (g.moneda === 'USD' ? ' (TRM)' : '')); $('#g-trm')?.focus(); return; }
   if (g.valor === '' || g.valor <= 0) { toast('Escriba el valor del gasto'); $('#g-valor').focus(); return; }
   if (!g.fecha) { toast('Elija la fecha'); return; }
+  if (esKm(g)) { if (!g.proveedor) g.proveedor = 'Vehículo propio'; if (!g.desc) g.desc = 'Kilometraje' + (g.recorrido ? ' ' + g.recorrido : ''); if (!g.foto && !fotoTmp && g.soporte === 'Sí') g.soporte = 'Excepción'; }
   if (esServ(viaje()) && !g.os) { toast('Escriba la orden de servicio (OS)'); $('#g-os')?.focus(); return; }
   if (g.os && g.osCliente) osClientes()[g.os] = g.osCliente;
   else if (g.os && !g.osCliente && osClientes()[g.os]) g.osCliente = osClientes()[g.os];
@@ -1828,7 +2010,7 @@ async function guardarGasto(otro, forzar) {
   else if (fotoTmp) { await DB.set('foto:' + g.id, fotoTmp); g.foto = true; g.fotoV = Date.now(); (await metaSync()).fv[g.id] = g.fotoV; }
   registrarProveedor(g, g._tercero);
   if (g.nit) { const nitG = g.nit; setTimeout(() => enriquecerProveedores(nitG).catch(() => {}), 500); }
-  const limpio = { ...g }; delete limpio._nuevo; delete limpio._ia; delete limpio._iaErr; delete limpio._tercero; delete limpio._fOk; delete limpio._fOtra;
+  const limpio = { ...g }; delete limpio._nuevo; delete limpio._ia; delete limpio._iaErr; delete limpio._tercero; delete limpio._fOk; delete limpio._fOtra; delete limpio._qr; if (limpio.moneda === 'COP') delete limpio.moneda;
   asignarAnticipo(limpio, v);
   const i = v.gastos.findIndex(x => x.id === g.id);
   if (i >= 0 && facLlave(v.gastos[i]) && facLlave(v.gastos[i]) !== facLlave(limpio)) facLiberar(v.gastos[i]); // le cambiaron el número: se suelta el anterior
@@ -2441,7 +2623,7 @@ async function exportarExcel(soloGenerar, vx) {
     h1.set('B' + r, g ? serial(g.fecha) : ''); h1.set('C' + r, g ? g.concepto : ''); h1.set('D' + r, g ? g.sub : '');
     h1.set('E' + r, g ? g.proveedor : ''); h1.set('F' + r, g ? g.desc : ''); h1.set('G' + r, g ? num(g.valor) : '');
     h1.set('H' + r, g ? g.pagadoPor : ''); h1.set('I' + r, g ? g.factura : ''); h1.set('J' + r, g ? g.soporte : '');
-    h1.set('K' + r, g ? estado(g) : '', true); h1.set('L' + r, g ? acc : '', true); h1.set('M' + r, g ? [esServ(v) ? osTxt(g) : '', g.antDe ? textoAntDe(g).replace('💳 ', '') : '', g.obs].filter(Boolean).join(' · ') : '');
+    h1.set('K' + r, g ? estado(g) : '', true); h1.set('L' + r, g ? acc : '', true); h1.set('M' + r, g ? [esServ(v) ? osTxt(g) : '', g.antDe ? textoAntDe(g).replace('💳 ', '') : '', txtExtraGasto(g), g.obs].filter(Boolean).join(' · ') : '');
   }
   // Valores ya calculados (por si se abre en un visor que no recalcula)
   const I = indicadores(v);
@@ -3643,6 +3825,7 @@ function datosFicha(d) {
   { const C = solComparar(v0); if (C) base.sol = { cons: C.cons, sol: C.sol, leg: C.leg }; }
   base.nGastos = conValor(v).length; base.nFotos = v.gastos.filter(g => g.foto).length;
   { const fd = conValor(v).filter(g => g.fdup); if (fd.length) base.fdup = fd.map(g => ({ factura: g.factura || '', proveedor: g.proveedor || g.razon || '', valor: Number(g.valor) || 0, quien: quienTq(g.fdup) })); }
+  { const ex = conValor(v).filter(g => txtExtraGasto(g)); if (ex.length) base.extra = ex.slice(0, 60).map(g => ({ fecha: g.fecha || '', desc: g.desc || g.proveedor || g.concepto || '', valor: Number(g.valor) || 0, txt: txtExtraGasto(g) })); }
   base.sistronic = sum(conValor(v).filter(g => g.pagadoPor === 'Sistronic'), g => g.valor);
   if (fin) {
     const R = filasResumenCortes(v0), T = R.total;
@@ -3819,6 +4002,7 @@ function vFichaDetalle(f) {
   const arch = d.archivos || [];
   h += `<div class="row adm-arch">${arch.map((a, i) => a.link ? `<button class="btn" data-act="adm-link" data-i="${i}">${a.pdf ? '📄 PDF de facturas' : arch.filter(x => !x.pdf).length > 1 && /^Resumen/.test(a.nombre) ? '📊 Resumen de cortes' : '📊 Excel de legalización'}</button>` : '').join('')}${d.carpetaLink ? `<button class="btn" data-act="adm-link" data-i="carpeta">📁 Carpeta</button>` : ''}</div>`;
   if (d.sol) h += `<h2>Solicitud ${esc(d.sol.cons || '')}</h2><div class="tbl-wrap"><table><tr><th>Aprobado en la solicitud</th><th class="r">Legalizado</th><th class="r">Diferencia</th></tr><tr><td><b>${fmtCOP(d.sol.sol)}</b></td><td class="r"><b>${fmtCOP(d.sol.leg)}</b></td><td class="r" ${d.sol.leg > d.sol.sol ? 'style="color:var(--amber);font-weight:700"' : ''}>${fmtCOP(d.sol.sol - d.sol.leg)}</td></tr></table></div>`;
+  if (d.extra && d.extra.length) h += `<div class="note">💱🚗 <b>Gastos calculados (moneda extranjera o kilometraje):</b><br>${d.extra.map(x => `${esc(fmtFecha(x.fecha))} · ${esc(x.desc)}: ${fmtCOP(x.valor)} = ${esc(x.txt)}`).join('<br>')}</div>`;
   if (d.fdup && d.fdup.length) h += `<div class="note dup">⚠ <b>${d.fdup.length === 1 ? 'Una factura de esta legalización también la registró otra persona' : d.fdup.length + ' facturas de esta legalización también las registró otra persona'}:</b><br>${d.fdup.map(x => `Factura ${esc(x.factura)} de ${esc(x.proveedor)} por ${fmtCOP(x.valor)}: también la tiene ${esc(x.quien)}`).join('<br>')}</div>`;
   if (d.lineas) h += `<h2>Formato FO-AD-03</h2><div class="tbl-wrap"><table><tr><th>Concepto</th><th class="r">Cant.</th><th>Factura</th><th class="r">Valor</th></tr>${d.lineas.map(l => `<tr><td>${esc(l.d)}</td><td class="r">${l.n}</td><td>${esc(l.f)}</td><td class="r">${fmtCOP(l.t)}</td></tr>`).join('')}<tr class="tot"><td colspan="3"><b>Total</b></td><td class="r"><b>${fmtCOP(d.total)}</b></td></tr></table></div>`;
   if (d.cortes) h += `<h2>Cortes del proyecto</h2><div class="tbl-wrap"><table><tr><th>Corte</th><th class="r">Gastos</th><th class="r">Legalizado</th><th class="r">Saldo</th><th>Estado</th></tr>${d.cortes.map(c => `<tr><td>${esc(c.nombre)}</td><td class="r">${c.n}</td><td class="r">${fmtCOP(c.total)}</td><td class="r">${fmtCOP(c.saldo)}</td><td>${esc(c.estado)}</td></tr>`).join('')}</table></div>`;
@@ -3922,7 +4106,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '106 (01/12/2026)';
+const APP_VERSION = '107 (01/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -3995,7 +4179,7 @@ function vConfig() {
   }
   if (esAdminPrincipal() && enAndroidGoogle()) h += `<h2>Base central</h2><div class="card form" id="uso">${vUsoCupo()}</div><div class="card form" id="copia">${vCopiaCfg()}</div>`;
   if (esAdminPrincipal() && enAndroidGoogle()) h += vLimpCfg();
-  if (puede('emp')) h += vAvisoCentralCfg() + vEncuestaCfg();
+  if (puede('emp')) h += vAvisoCentralCfg() + vEncuestaCfg() + vKmCfg();
   if (puede('emp') || haceViaticos()) h += `<h2>Empresa</h2>
   <div class="card form">
     ${empCentral().nit ? `<div class="field"><span>NIT de Sistronic</span><div class="note ok" style="margin:0">${esc(fmtNit(empCentral().nit))}${empCentral().razon ? ' · ' + esc(empCentral().razon) : ''} <small>(lo fija el administrador)</small></div></div>` : `<label class="field"><span>NIT de Sistronic (sin dígito de verificación)</span><input id="emp-nit" inputmode="numeric" value="${esc((S.empresa || {}).nit || '')}" placeholder="Ej. 900123456"></label>`}
@@ -4345,6 +4529,7 @@ function limpiarCentral(d) {
   if (d.conceptos && typeof d.conceptos === 'object' && d.conceptos.listas && typeof d.conceptos.listas === 'object' && Object.keys(d.conceptos.listas).length)
     o.conceptos = { listas: d.conceptos.listas, cfg: d.conceptos.cfg || {}, off: d.conceptos.off || {}, fecha: d.conceptos.fecha || '' };
   if (Array.isArray(d.proyectos)) o.proyectos = d.proyectos.map(p => ({ cliente: txt(p && p.cliente, 80), proyecto: txt(p && p.proyecto, 120) })).filter(p => p.cliente || p.proyecto).slice(0, 500);
+  if (d.tarifaKm != null && d.tarifaKm !== '') o.tarifaKm = Math.max(0, Math.min(100000, Math.round(Number(d.tarifaKm)) || 0));
   if (d.recordatorioDias != null && d.recordatorioDias !== '') o.recordatorioDias = Math.max(0, Math.min(365, Math.round(Number(d.recordatorioDias)) || 0));
   if (Array.isArray(d.bloqueados)) o.bloqueados = d.bloqueados.filter(x => /^[0-9a-f]{64}$/.test(x)).slice(0, 500);
   if (d.perfiles && typeof d.perfiles === 'object') { o.perfiles = {}; for (const [e, r] of Object.entries(d.perfiles).slice(0, 500)) { const c = String(e).trim().toLowerCase(); if (correoValido(c) && c !== ADMIN_CORREO && /^[a-z0-9_]{2,24}$/.test(String(r))) o.perfiles[c] = String(r); } }
@@ -4942,7 +5127,7 @@ function vReportes() {
 async function repExcel() {
   const XLSX = await cargarXLSX(), fs = repFilas(), G = repGrupos(fs);
   const cab = ['Persona', 'Correo', 'Viaje / servicio', 'Cliente', 'COT', 'OS', 'Ciudad', 'Centro de costo', 'Fecha', 'Concepto', 'Subconcepto', 'Proveedor', 'NIT', 'Factura', 'Descripción', 'Valor', 'Pagado por', 'Soporte', 'Estado'];
-  const filas = fs.sort((a, b) => (a.x.nombre + (a.g.fecha || '')).localeCompare(b.x.nombre + (b.g.fecha || ''))).map(({ x, g, est }) => [x.nombre, x.e, nomViaje(x.v), x.v.cliente || '', x.v.cot || '', g.os || x.v.os || '', x.v.ciudad || '', x.v.centroCosto || '', xDate(g.fecha), g.concepto || '', g.sub || '', g.proveedor || '', g.nit || '', g.factura || '', g.desc || '', Number(g.valor) || 0, g.pagadoPor || '', g.soporte || '', EST_TXT[est]]);
+  const filas = fs.sort((a, b) => (a.x.nombre + (a.g.fecha || '')).localeCompare(b.x.nombre + (b.g.fecha || ''))).map(({ x, g, est }) => [x.nombre, x.e, nomViaje(x.v), x.v.cliente || '', x.v.cot || '', g.os || x.v.os || '', x.v.ciudad || '', x.v.centroCosto || '', xDate(g.fecha), g.concepto || '', g.sub || '', g.proveedor || '', g.nit || '', g.factura || '', [g.desc, txtExtraGasto(g)].filter(Boolean).join(' · '), Number(g.valor) || 0, g.pagadoPor || '', g.soporte || '', EST_TXT[est]]);
   const ws = XLSX.utils.aoa_to_sheet([cab, ...filas], { cellDates: true }); ws['!cols'] = cab.map((c, i) => ({ wch: [22, 26, 28, 18, 8, 8, 12, 14, 11, 16, 18, 24, 12, 10, 26, 12, 11, 10, 11][i] }));
   for (let r = 1; r <= filas.length; r++) { const c = ws[XLSX.utils.encode_cell({ r, c: 15 })]; if (c) c.z = '#,##0'; const d = ws[XLSX.utils.encode_cell({ r, c: 8 })]; if (d) d.z = 'dd/mm/yyyy'; }
   const res = XLSX.utils.aoa_to_sheet([[`Resumen por ${REP_POR[REP.por]} · ${mesTxt(REP.mes)}`], [], [REP_POR[REP.por][0].toUpperCase() + REP_POR[REP.por].slice(1), 'Gastos', 'Empleado', 'Sistronic', 'Total'], ...G.map(o => [o.k, o.n, o.emp, o.sis, o.emp + o.sis]), ['Total', fs.length, sum(G, o => o.emp), sum(G, o => o.sis), sum(G, o => o.emp + o.sis)]]);
@@ -5621,7 +5806,7 @@ async function agregarHojaDetalle(zip, filas, archivo, rid, terceros) {
   filas.forEach(({ g, fila }, k) => {
     const r = k + 2, cq = cuadreFactura(g), num = x => x === '' || x == null ? '' : Number(x);
     const vals = [fila, ...(terceros ? [aNombreDe(g)] : []), serial(g.fecha), g.hora || '', g.tipoDoc || '', g.factura || '', g.cufe || '', g.proveedor || '', g.razon || '', g.nit ? Number(g.nit) : '', g.nit ? Number(dvNIT(g.nit)) : '', g.compradorNombre || '', g.compradorNit || '', g.concepto || '', g.sub || '', g.desc || '',
-      num(g.subtotal), num(g.ivaPct), num(g.iva), num(g.incPct), num(g.inc), num(g.propina), num(g.descuento), num(g.valor), cq ? (cq.ok ? 'Sí' : 'No') : '', g.formaPago || '', g.medioPago || '', g.pagadoPor || '', g.soporte || '', estado(g), g.obs || ''];
+      num(g.subtotal), num(g.ivaPct), num(g.iva), num(g.incPct), num(g.inc), num(g.propina), num(g.descuento), num(g.valor), cq ? (cq.ok ? 'Sí' : 'No') : '', g.formaPago || '', g.medioPago || '', g.pagadoPor || '', g.soporte || '', estado(g), [txtExtraGasto(g), g.obs].filter(Boolean).join(' · ')];
     rows += `<row r="${r}">${vals.map((v, i) => c(colLetra(i) + r, i === 1 + sh ? 170 : MONEY.has(i) ? 172 : 171, v)).join('')}</row>`;
   });
   const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -6107,12 +6292,16 @@ document.addEventListener('click', async e => {
     leerFormGasto(); pintarGasto._y = $('#g-form').scrollTop;
     const k = t.closest('[data-seg]').dataset.seg; editando[k] = t.dataset.val;
     if (k === 'concepto') editando.sub = '';
-    pintarGasto(); return;
+    if (k === 'moneda') { delete editando.trmAuto; editando.trm = ''; if (t.dataset.val === 'COP') delete editando.valorMon; }
+    pintarGasto(); if (k === 'moneda' && t.dataset.val === 'USD') buscarTRM(false); return;
   }
   if (window.Android && Android.web && /^(drive-(xlsx|backup|elegir|enlace|sel)|mail-enviar)$/.test(t.dataset.act || '')) Android.calentar();
   switch (t.dataset.act) {
     case 'foto': $('#g-file').click(); break;
     case 'galeria': $('#g-galeria').click(); break;
+    case 'qr-leer': abrirLectorQR(); break;
+    case 'trm-buscar': buscarTRM(true); break;
+    case 'km-guardar': { const n = parseValor($('#km-tarifa')?.value || '') || 0; if (n < 0 || n > 100000) { toast('Revise la tarifa'); break; } admGuardar({ tarifaKm: n }, n ? `Guardado: ${fmtCOP(n)} por km para todos.` : 'Kilometraje quitado.'); break; }
     case 'ia-leer': { const src = fotoTmp || (editando && await DB.get('foto:' + editando.id)); if (src) aplicarIA(src); break; }
     case 'ia-ver': { const k = $('#ia-key'); k.type = k.type === 'password' ? 'text' : 'password'; break; }
     case 'ia-probar': probarIA(); break;
@@ -6376,6 +6565,7 @@ document.addEventListener('input', e => {
   }
   if (el.id === 'g-os' && editando) { const o = el.value.trim().replace(/^os\s*/i, ''), c = osClientes()[o], cl = $('#g-oscli'); if (c && cl && (!cl.value.trim() || cl.dataset.auto === '1')) { cl.value = c; cl.dataset.auto = '1'; } }
   if (el.id === 'g-oscli') el.dataset.auto = '';
+  if (editando && ['g-vmon', 'g-trm', 'g-mcod', 'g-km'].includes(el.id)) { const g = { ...editando }; const ant = g.valor; leerMonedaKm(g); editando.valor = g.valor; const vv = $('#g-valor'); if (vv && g.valor !== ant) vv.value = g.valor === '' ? '' : Number(g.valor).toLocaleString('es-CO'); const n1 = $('#g-trmnota'); if (n1) n1.innerHTML = vNotaMoneda(g); const n2 = $('#g-kmnota'); if (n2) n2.innerHTML = vNotaKm(g); }
   if (el.id === 'dr-carpeta') { driveCfg().carpeta = el.value.trim(); guardar(); }
   if (editando && (el.dataset.fx !== undefined || ['g-valor', 'g-nit', 'g-dv', 'gx-compradorNit', 'gx-compradorNombre'].includes(el.id)) && $('#g-form')) {
     leerFormGasto();
@@ -6413,14 +6603,20 @@ document.addEventListener('change', async e => {
     try { leerFormGasto(); const f = el.files[0]; el.value = ''; pdfTextoTmp = null;
       if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) {
         toast('Abriendo el PDF…'); const p = await pdfAImagen(f); if (!editando) return;
-        fotoTmp = p.src; pdfTextoTmp = { id: editando.id, t: p.texto }; editando.foto = true; pintarGasto();
+        fotoTmp = p.src; pdfTextoTmp = { id: editando.id, t: p.texto }; editando.foto = true;
+        try { const q = await qrDecodificar(p.src); if (q && editando) aplicarQR(q); } catch {}
+        pintarGasto();
         if (p.paginas > 4) toast(`El PDF tiene ${p.paginas} páginas: se guardaron las primeras 4`);
         if (iaLista() && IA.auto) aplicarIA(fotoTmp); return;
       }
-      const r = await abrirEscaner(f); if (!r || !editando) return; fotoTmp = r; editando.foto = true; pintarGasto(); if (iaLista() && IA.auto) aplicarIA(fotoTmp); }
+      const qrP = qrDecodificar(f).catch(() => ''); // el QR se busca en la foto original mientras la persona revisa el recorte
+      const r = await abrirEscaner(f); if (!r || !editando) return; fotoTmp = r; editando.foto = true;
+      const q = await qrP; if (q && editando) aplicarQR(q);
+      pintarGasto(); if (iaLista() && IA.auto) aplicarIA(fotoTmp); }
     catch { toast('No se pudo leer la imagen'); }
   }
-  if (el.id === 'g-sub' && editando) editando.sub = el.value;
+  if (el.id === 'g-sub' && editando) { const antes = esKm(editando); editando.sub = el.value; if (antes !== esKm(editando)) { leerFormGasto(); pintarGasto._y = $('#g-form').scrollTop; pintarGasto(); } }
+  if (el.id === 'g-fecha' && editando && editando.moneda === 'USD' && editando.trmAuto) { delete editando.trmAuto; editando.trm = ''; buscarTRM(false); }
   if (el.id === 'dr-porviaje') { driveCfg().porViaje = el.checked; guardar(); }
   if (el.id === 'dr-avisar') { driveCfg().avisar = el.checked; guardar(); }
   if (el.id === 'ia-auto') { IA.auto = el.checked; guardarIA(); }
