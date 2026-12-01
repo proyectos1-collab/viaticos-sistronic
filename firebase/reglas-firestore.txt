@@ -1,0 +1,134 @@
+rules_version = '2';
+// Reglas de la base central de Viáticos Sistronic (fases 1, 2 y 3 + solicitudes de viáticos v78 + perfiles y nota contable v80 + perfiles personalizables v85
+// + v97: un viaje con legalización enviada o aprobada no se puede eliminar
+// + v100: registro de tiquetes aéreos asignados, para que un tiquete no se asigne en dos cuentas
+// + v105: el bloqueo de una legalización enviada usa la hora del servidor; "aprobado por" es siempre quien aprueba;
+//   solo el administrador devuelve una legalización ya aprobada; el consecutivo SV solo sube con una solicitud nueva;
+//   el administrador puede recuperar viajes y gastos desde la copia de seguridad).
+// Se pegan en Firebase › Firestore Database › Reglas y se tocan "Publicar".
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function correo() { return request.auth.token.email.lower(); }
+    function conCuenta() { return request.auth != null && request.auth.token.email_verified == true; }
+    function hayAcceso() { return exists(/databases/$(database)/documents/config/acceso); }
+    function acceso() { return get(/databases/$(database)/documents/config/acceso).data; }
+    function esAdmin() { return conCuenta() && correo() == 'proyectos1@sistronic.com.co'; }
+    function bloqueado() { return hayAcceso() && correo() in acceso().bloqueados; }
+    function permitido() {
+      return conCuenta() && !bloqueado() && (correo().matches('.*@sistronic[.]com[.]co')
+        || correo() == 'edancor95@gmail.com'
+        || (hayAcceso() && correo() in acceso().externos));
+    }
+    function aprobador() { return esAdmin() || (permitido() && hayAcceso() && correo() in acceso().aprobadores); }
+    // Contabilidad (v80): ve todo y solo puede poner la nota contable en las legalizaciones aprobadas
+    function contador() { return esAdmin() || (permitido() && hayAcceso() && correo() in acceso().get('contadores', [])); }
+    // v85: perfiles personalizados que solo consultan, y personas con permisos de Administrar (delegados del administrador)
+    function lectorExtra() { return permitido() && hayAcceso() && correo() in acceso().get('lectores', []); }
+    function delegado() { return permitido() && hayAcceso() && correo() in acceso().get('admins', []); }
+    function lector() { return aprobador() || contador() || lectorExtra() || delegado(); }
+
+    // Configuración de la empresa: la leen todos los que tienen cuenta (así una cuenta bloqueada se entera al instante)
+    match /config/empresa {
+      allow read: if conCuenta();
+      allow write: if esAdmin() || (delegado() && request.resource.data.admin == 'proyectos1@sistronic.com.co');
+    }
+    // Quién entra, quién aprueba y quién está bloqueado: el administrador; los delegados no pueden cambiar los correos externos
+    match /config/acceso {
+      allow read: if esAdmin() || delegado();
+      allow write: if esAdmin() || (delegado() && request.resource.data.get('externos', []) == resource.data.get('externos', [])
+        && !('proyectos1@sistronic.com.co' in request.resource.data.get('bloqueados', [])));
+    }
+    // Viajes, gastos, proveedores y configuración de cada persona (fase 2): los escribe solo esa persona;
+    // los leen ella, los aprobadores y el administrador
+    // Una legalización enviada (pendiente) o aprobada protege sus gastos: no se aceptan cambios hechos después de enviarla
+    function legBloquea(e, id, mod) {
+      let p = /databases/$(database)/documents/legalizaciones/$(e + '__' + id);
+      // v105: con la hora del servidor (enviadoSrv); las enviadas antes de v105 siguen con la hora del celular
+      return exists(p) && get(p).data.estado in ['pendiente', 'aprobado']
+        && (get(p).data.get('enviadoSrv', null) != null ? request.time > get(p).data.enviadoSrv : mod > get(p).data.enviadoMs);
+    }
+    function gastoBloqueado(e) {
+      let d = request.resource.data;
+      return d.t == 'g' && d.get('viaje', '') != '' && (legBloquea(e, d.viaje + ':viaje', d.mod) || legBloquea(e, d.viaje + ':final', d.mod)
+        || (d.get('corte', '') != '' && legBloquea(e, d.viaje + ':' + d.corte, d.mod)));
+    }
+    // v97: eliminar un viaje (registro v: marcado como borrado) no se acepta si su legalización está enviada o aprobada
+    function legActiva(e, id) {
+      let p = /databases/$(database)/documents/legalizaciones/$(e + '__' + id);
+      return exists(p) && get(p).data.estado in ['pendiente', 'aprobado'];
+    }
+    function viajeProtegido(e) {
+      let d = request.resource.data;
+      return d.t == 'v' && d.get('viaje', '') != '' && d.get('j', '').matches('[{]"mod":[0-9]+,"x":1[}]')
+        && (legActiva(e, d.viaje + ':viaje') || legActiva(e, d.viaje + ':final'));
+    }
+    match /datos/{e}/recs/{r} {
+      allow read: if lector() || (permitido() && e == correo());
+      allow write: if permitido() && e == correo() && !gastoBloqueado(e) && !viajeProtegido(e);
+      // v105: el administrador recupera viajes y gastos de cualquier persona desde la copia de seguridad (queda marcado con su correo)
+      allow create, update: if esAdmin() && request.resource.data.get('rest', '') == correo() && !gastoBloqueado(e) && !viajeProtegido(e);
+    }
+    // Legalizaciones enviadas (fase 3): la crea quien la envía; solo un aprobador (que no sea el dueño) la aprueba o la devuelve;
+    // contabilidad pone la nota contable cuando ya está aprobada
+    match /legalizaciones/{id} {
+      allow read: if lector() || (permitido() && resource.data.email == correo());
+      allow create: if permitido() && request.resource.data.email == correo() && id.split('__')[0] == correo()
+        && request.resource.data.estado == 'pendiente' && request.resource.data.enviadoMs <= request.time.toMillis() + 120000
+        && request.resource.data.enviadoSrv == request.time;
+      allow update: if (permitido() && resource.data.email == correo() && request.resource.data.email == correo()
+          && resource.data.estado in ['pendiente', 'devuelto'] && request.resource.data.estado == 'pendiente'
+          && request.resource.data.enviadoMs <= request.time.toMillis() + 120000 && request.resource.data.enviadoSrv == request.time)
+        || (aprobador() && resource.data.email != correo() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado', 'nota', 'decididoPor', 'decididoEn', 'firmado', 'aprob'])
+          && request.resource.data.estado in ['aprobado', 'devuelto'] && request.resource.data.decididoPor == correo()
+          && (resource.data.estado != 'aprobado' || request.resource.data.estado == 'aprobado' || esAdmin()))
+        || (contador() && resource.data.estado == 'aprobado' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nc'])
+          && request.resource.data.nc.num is string && request.resource.data.nc.num.size() > 0 && request.resource.data.nc.num.size() <= 40
+          && request.resource.data.nc.por == correo());
+    }
+    // Solicitudes de viáticos FO-AD-02 (v78): la crea quien la pide; solo un aprobador la aprueba o la devuelve.
+    // El trabajador puede corregirla o anularla mientras esté pendiente o devuelta, y marcar el viaje y los archivos cuando ya está aprobada.
+    match /solicitudes/{id} {
+      allow read: if lector() || (permitido() && resource.data.email == correo());
+      allow create: if permitido() && request.resource.data.email == correo() && id.split('__')[0] == correo()
+        && request.resource.data.estado == 'pendiente'
+        && getAfter(/databases/$(database)/documents/config/consecutivos).data.get('ult', '') == id
+        && getAfter(/databases/$(database)/documents/config/consecutivos).data.sv == request.resource.data.num;
+      allow update: if (permitido() && resource.data.email == correo() && request.resource.data.email == correo()
+          && ((resource.data.estado in ['pendiente', 'devuelto'] && request.resource.data.estado in ['pendiente', 'anulado']
+               && request.resource.data.consecutivo == resource.data.consecutivo && request.resource.data.get('num', 0) == resource.data.get('num', 0))
+            || (resource.data.estado == 'aprobado' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['viajeCreado', 'arch']))))
+        || (aprobador() && resource.data.email != correo() && resource.data.estado in ['pendiente', 'aprobado', 'devuelto']
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado', 'nota', 'decididoPor', 'decididoEn', 'aprob', 'aj', 'totalAprobado'])
+          && request.resource.data.estado in ['aprobado', 'devuelto'] && request.resource.data.decididoPor == correo());
+    }
+    // Consecutivo de las solicitudes (SV-0001, SV-0002…): solo sube de a uno, y (v105) solo junto con la solicitud nueva que lleva ese número
+    function svNueva(d) {
+      let s = /databases/$(database)/documents/solicitudes/$(d.ult);
+      return d.keys().hasOnly(['sv', 'ult']) && d.ult is string && !exists(s) && getAfter(s).data.num == d.sv && getAfter(s).data.email == correo();
+    }
+    match /config/consecutivos {
+      allow read: if permitido();
+      allow create: if permitido() && request.resource.data.sv == 1 && svNueva(request.resource.data);
+      allow update: if permitido() && request.resource.data.sv == resource.data.sv + 1 && svNueva(request.resource.data);
+    }
+    // v100: tiquetes aéreos asignados (llave NIT_factura). Todos los que tienen acceso lo consultan; lo crea quien asigna el tiquete;
+    // solo esa persona lo cambia (p. ej. lo libera si borra el gasto), o cualquiera si ya está liberado; el administrador siempre.
+    match /tiquetes/{k} {
+      allow read: if permitido();
+      allow create: if permitido() && request.resource.data.email == correo() && request.resource.data.estado in ['asignado', 'liberado'];
+      allow update: if esAdmin() || (permitido() && request.resource.data.email == correo()
+        && request.resource.data.estado in ['asignado', 'liberado'] && (resource.data.email == correo() || resource.data.estado == 'liberado'));
+    }
+    // v105: lecturas aproximadas de cada equipo por día (para ver el cupo gratis); cada persona escribe la suya y el administrador las lee
+    match /uso/{e} {
+      allow read: if esAdmin() || delegado();
+      allow write: if permitido() && e == correo();
+    }
+    // Perfil y resumen de cada persona: lo escribe solo esa persona; lo leen ella, los aprobadores y el administrador
+    match /usuarios/{e} {
+      allow read: if lector() || (permitido() && e == correo());
+      allow create, update: if permitido() && e == correo() && request.resource.data.email == e;
+      allow delete: if esAdmin();
+    }
+  }
+}
