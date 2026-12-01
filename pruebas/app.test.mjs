@@ -66,6 +66,15 @@ t('el viaje borrado se recupera con sus gastos', await p.evaluate(() => COPIA.es
 console.log('Legalización');
 const leg = await p.evaluate(async () => { await fsPublicarLeg({ viajeId: 'vZ', corteId: '', clase: 'viaje', enviado: new Date().toISOString(), envios: 1, trabajador: 'x' }, 'vZ:viaje', ''); const d = await FBX.M.getDocFromServer(FBX.M.doc(FBX.db, 'legalizaciones', correoActual() + '__vZ:viaje')); return d.exists() && !!d.data().enviadoSrv; });
 t('se envía con la hora del servidor', leg);
+console.log('Facturas repetidas y resumen por OS');
+await env.withSecurityRulesDisabled(async c => { await setDoc(doc(c.firestore(), 'facturas', 'N_900123456_FE77'), { email: ANA, nombre: 'Ana Prueba', estado: 'asignada', gid: 'otro', viaje: 'COT 1-vA', valor: 45000 }); });
+const fd = await p.evaluate(async () => { const g = { id: 'nuevo1', valor: 45000, nit: '900123456', factura: 'FE-77', pagadoPor: 'Empleado' }; const o = await facOtra(g); const g2 = { id: 'nuevo2', valor: 1, nit: '900123456', factura: 'FE-78' }; return { o, libre: await facOtra(g2) }; });
+t('avisa que otra persona ya registró la factura', fd.o && fd.o.email === ANA, JSON.stringify(fd));
+t('una factura nueva no da aviso', fd.libre === null);
+const os = await p.evaluate(async () => { const v = { id: 'vOS', cliente: 'Abbott', cot: '5-1', os: 'OS 3201', inicio: '2026-11-01', fin: '2026-11-02', anticipo: 0, anticipos: [], gastos: [{ id: 'o1', fecha: '2026-11-01', concepto: 'ALIMENTACION', valor: 20000, pagadoPor: 'Empleado', soporte: 'Sí' }, { id: 'o2', fecha: '2026-11-02', concepto: 'HOSPEDAJE', valor: 150000, pagadoPor: 'Sistronic', soporte: 'Sí' }] };
+  S.viajes.push(v); try { localStorage.removeItem('os:pub:' + correoActual()); } catch {} await osPublicar(); S.viajes = S.viajes.filter(x => x.id !== 'vOS');
+  const d = await FBX.M.getDocFromServer(FBX.M.doc(FBX.db, 'os', '3201', 'personas', correoActual())); return d.exists() ? d.data() : null; });
+t('publica el resumen de la OS 3201 (total, empleado, Sistronic)', os && os.total === 170000 && os.emp === 20000 && os.sis === 150000 && os.gastos.length === 2, JSON.stringify(os && { total: os.total, emp: os.emp, sis: os.sis }));
 t('sin errores de la página', !errs.length, errs.slice(0, 3).join(' | '));
 if (OUT) await p.screenshot({ path: path.join(OUT, 'app.png') });
 await b.close(); srv.close(); await env.cleanup();

@@ -63,6 +63,18 @@ await t('cada persona escribe su propio uso', assertSucceeds(setDoc(doc(db(ANA),
 await t('nadie escribe el uso de otro', assertFails(setDoc(doc(db(ANA), 'uso', LUIS), { abc: { d: '2026-12-01', n: 10 } })));
 await t('el administrador lee el uso', assertSucceeds(getDoc(doc(db(ADM), 'uso', ANA))));
 await t('un trabajador no lee el uso de otros', assertFails(getDoc(doc(db(LUIS), 'uso', ANA))));
+console.log('Punto 13: facturas repetidas entre personas');
+const fac = (e, est) => ({ email: e, nombre: 'x', estado: est, gid: 'g1', valor: 1000 });
+await t('registrar una factura propia', assertSucceeds(setDoc(doc(db(ANA), 'facturas', 'N_900_F1'), fac(ANA, 'asignada'))));
+await t('otra persona no puede quitársela', assertFails(setDoc(doc(db(LUIS), 'facturas', 'N_900_F1'), fac(LUIS, 'asignada'))));
+await t('todos la pueden consultar', assertSucceeds(getDoc(doc(db(LUIS), 'facturas', 'N_900_F1'))));
+await t('la dueña la libera', assertSucceeds(setDoc(doc(db(ANA), 'facturas', 'N_900_F1'), fac(ANA, 'liberada'))));
+await t('liberada, otra persona la puede tomar', assertSucceeds(setDoc(doc(db(LUIS), 'facturas', 'N_900_F1'), fac(LUIS, 'asignada'))));
+await t('no se registra a nombre de otro', assertFails(setDoc(doc(db(ANA), 'facturas', 'N_900_F2'), fac(LUIS, 'asignada'))));
+console.log('Punto 11: resumen por OS');
+await t('cada persona publica su resumen de una OS', assertSucceeds(setDoc(doc(db(ANA), 'os', '3201', 'personas', ANA), { email: ANA, os: '3201', total: 5 })));
+await t('nadie publica el resumen de otro', assertFails(setDoc(doc(db(LUIS), 'os', '3201', 'personas', ANA), { email: ANA, os: '3201', total: 9 })));
+await t('los demás lo pueden leer (app de OS)', assertSucceeds(getDoc(doc(db(LUIS), 'os', '3201', 'personas', ANA))));
 await env.cleanup();
 console.log(`\n${ok} pruebas bien, ${mal} mal`);
 process.exit(mal ? 1 : 0);

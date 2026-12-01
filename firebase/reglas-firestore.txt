@@ -4,7 +4,8 @@ rules_version = '2';
 // + v100: registro de tiquetes aéreos asignados, para que un tiquete no se asigne en dos cuentas
 // + v105: el bloqueo de una legalización enviada usa la hora del servidor; "aprobado por" es siempre quien aprueba;
 //   solo el administrador devuelve una legalización ya aprobada; el consecutivo SV solo sube con una solicitud nueva;
-//   el administrador puede recuperar viajes y gastos desde la copia de seguridad).
+//   el administrador puede recuperar viajes y gastos desde la copia de seguridad
+// + v106: registro de facturas para avisar cuando dos personas legalizan la misma; resumen por OS para la app de Órdenes de servicio).
 // Se pegan en Firebase › Firestore Database › Reglas y se tocan "Publicar".
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -123,6 +124,20 @@ service cloud.firestore {
     match /uso/{e} {
       allow read: if esAdmin() || delegado();
       allow write: if permitido() && e == correo();
+    }
+    // v106: registro de facturas (llave: CUFE, o NIT + número), para avisar cuando dos personas legalizan la misma.
+    // Igual que el de tiquetes: lo consultan todos; lo crea quien registra la factura; solo esa persona lo cambia, o cualquiera si ya está liberada.
+    match /facturas/{k} {
+      allow read: if permitido();
+      allow create: if permitido() && request.resource.data.email == correo() && request.resource.data.estado in ['asignada', 'liberada'];
+      allow update: if esAdmin() || (permitido() && request.resource.data.email == correo()
+        && request.resource.data.estado in ['asignada', 'liberada'] && (resource.data.email == correo() || resource.data.estado == 'liberada'));
+    }
+    // v106: resumen por orden de servicio para la app de OS: os/{OS}/personas/{correo}. Cada persona escribe solo el suyo;
+    // lo leen todos los que tienen acceso a la app (también la app de OS cuando la persona entra con su cuenta de Sistronic).
+    match /os/{o}/personas/{e} {
+      allow read: if permitido();
+      allow write: if permitido() && e == correo() && request.resource.data.email == correo();
     }
     // Perfil y resumen de cada persona: lo escribe solo esa persona; lo leen ella, los aprobadores y el administrador
     match /usuarios/{e} {

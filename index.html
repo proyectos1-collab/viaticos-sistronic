@@ -2475,6 +2475,48 @@ function esDuplicado(g, x) {
   if (!normFact(x.factura) && mismoDiaValor && nombresDe(g).length && mismoEmisor(g, x)) return 'valor';
   return null;
 }
+/* v106 (revisión, punto 13): registro central de facturas (como el de tiquetes, v100), para avisar cuando dos personas legalizan la misma.
+   Llave: el CUFE si lo hay; si no, NIT + número de factura. Sin internet no se revisa (no estorba). */
+function facLlave(g) {
+  const cufe = String(g && g.cufe || '').toLowerCase().replace(/[^a-f0-9]/g, ''); if (cufe.length >= 40) return 'C_' + cufe.slice(0, 96);
+  const n = normFact(g && g.factura).toUpperCase(), nit = soloDig(g && g.nit).slice(0, 10);
+  return n.length >= 3 && nit.length >= 6 ? 'N_' + nit + '_' + n.slice(0, 40) : '';
+}
+async function facLeer(k) {
+  if (!k || !fbListo() || !navigator.onLine) return null;
+  try { const sn = await conTope(FBX.M.getDocFromServer(FBX.M.doc(FBX.db, 'facturas', k)), 5000); return sn && sn.exists() ? sn.data() : null; }
+  catch (e) { console.warn('Registro de facturas no disponible', e && e.code); return null; }
+}
+async function facOtra(g) {
+  if (!g || g.valor === '' || g.valor == null) return null;
+  const r = await facLeer(facLlave(g)); if (!r || r.estado !== 'asignada' || !r.email || r.email === correoActual()) return null;
+  g._fOtra = { email: r.email, nombre: r.nombre || '', viaje: r.viaje || '', valor: Number(r.valor) || 0 }; return g._fOtra;
+}
+function facRegistrar(g, v) {
+  const k = facLlave(g); if (!k || !fbListo() || g.fdup) return; // si ya la tenía otra persona, el registro sigue siendo de ella
+  const p = perfil() || {};
+  FBX.M.setDoc(FBX.M.doc(FBX.db, 'facturas', k), { email: correoActual(), nombre: p.nombre || '', estado: 'asignada', gid: g.id, viaje: v ? nomViaje(v) : '', factura: g.factura || '', nit: soloDig(g.nit), proveedor: g.proveedor || g.razon || '', valor: Number(g.valor) || 0, fecha: new Date().toISOString() })
+    .then(() => facMarcar(g.id)).catch(e => console.warn('No se pudo registrar la factura', e && e.code));
+}
+async function facLiberar(g) {
+  const k = facLlave(g); if (!k || !fbListo() || g.fdup) return;
+  const r = await facLeer(k); if (!r || r.email !== correoActual() || (r.gid && r.gid !== g.id)) return;
+  FBX.M.setDoc(FBX.M.doc(FBX.db, 'facturas', k), { ...r, estado: 'liberada', fecha: new Date().toISOString() }).catch(() => {});
+}
+// Las facturas que ya estaban en la app antes de v106 (de los últimos 3 meses) entran al registro una sola vez
+const facMarcados = () => { try { return new Set(JSON.parse(localStorage.getItem('freg:' + correoActual()) || '[]')); } catch { return new Set(); } };
+function facMarcar(id) { const m = facMarcados(); m.add(id); try { localStorage.setItem('freg:' + correoActual(), JSON.stringify([...m].slice(-3000))); } catch {} }
+async function facRegistrarMios() {
+  if (!S || !fbListo() || !navigator.onLine) return false;
+  const m = facMarcados(), desde = new Date(Date.now() - 92 * 864e5).toISOString().slice(0, 10);
+  for (const v of S.viajes) for (const g of v.gastos) {
+    if (m.has(g.id) || g.fdup || !facLlave(g) || String(g.fecha || '') < desde) continue;
+    const r = await facLeer(facLlave(g));
+    if (r && r.estado === 'asignada' && r.email !== correoActual()) { facMarcar(g.id); continue; } // la tiene otra persona: no se pisa
+    facRegistrar(g, v);
+  }
+  return true;
+}
 function facturaRepetida(g) {
   for (const vj of S.viajes) for (const x of vj.gastos) {
     if (x.id === g.id) continue;
@@ -2545,16 +2587,24 @@ async function guardarGasto(otro, forzar) {
       return;
     }
   }
+  // v106 (revisión, punto 13): ¿otra persona ya registró esta misma factura en su cuenta?
+  if (!g._fOk) { const o = await facOtra(g); if (o) { dupOtro = !!otro; const box = $('#g-dup');
+    box.innerHTML = `<div class="note dup">⚠ <b>Esta factura ya la registró ${esc(quienTq(o))}</b>${o.viaje ? ' en ' + esc(o.viaje) : ''}${o.valor ? ' por ' + fmtCOP(o.valor) : ''}. Una factura solo se puede legalizar una vez. Si de verdad es suya (por ejemplo, la pagaron entre los dos), puede guardarla: quien apruebe verá el aviso.</div>
+      <div class="row" style="margin-top:8px"><button type="button" class="btn danger" data-act="g-fdup-ok">Guardarla igual</button><button type="button" class="btn" data-act="g-dup-no">Revisar</button></div>`;
+    box.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; } }
+  if (g._fOk && g._fOtra) g.fdup = g._fOtra; else if (!g._fOk) delete g.fdup;
   const v = viaje();
   if (fotoTmp === null) { await DB.del('foto:' + g.id); g.foto = false; }
   else if (fotoTmp) { await DB.set('foto:' + g.id, fotoTmp); g.foto = true; g.fotoV = Date.now(); (await metaSync()).fv[g.id] = g.fotoV; }
   registrarProveedor(g, g._tercero);
   if (g.nit) { const nitG = g.nit; setTimeout(() => enriquecerProveedores(nitG).catch(() => {}), 500); }
-  const limpio = { ...g }; delete limpio._nuevo; delete limpio._ia; delete limpio._iaErr; delete limpio._tercero;
+  const limpio = { ...g }; delete limpio._nuevo; delete limpio._ia; delete limpio._iaErr; delete limpio._tercero; delete limpio._fOk; delete limpio._fOtra;
   asignarAnticipo(limpio, v);
   const i = v.gastos.findIndex(x => x.id === g.id);
+  if (i >= 0 && facLlave(v.gastos[i]) && facLlave(v.gastos[i]) !== facLlave(limpio)) facLiberar(v.gastos[i]); // le cambiaron el número: se suelta el anterior
   if (i >= 0) v.gastos[i] = limpio; else v.gastos.push(limpio);
   recalcAnticipos(); await guardar();
+  facRegistrar(limpio, v);
   toast((g._nuevo ? 'Gasto registrado' : 'Gasto actualizado') + (limpio.antDe ? '. ' + textoAntDe(limpio).replace('💳 ', '') : ''), limpio.antDe ? 4000 : 0);
   if (otro) { const base = { fecha: g.fecha, concepto: g.concepto, pagadoPor: g.pagadoPor }; abrirGasto(); Object.assign(editando, base); pintarGasto(); }
   else cerrarSheet();
@@ -4362,6 +4412,7 @@ function datosFicha(d) {
   base.centro = v0.centroCosto || '';
   { const C = solComparar(v0); if (C) base.sol = { cons: C.cons, sol: C.sol, leg: C.leg }; }
   base.nGastos = conValor(v).length; base.nFotos = v.gastos.filter(g => g.foto).length;
+  { const fd = conValor(v).filter(g => g.fdup); if (fd.length) base.fdup = fd.map(g => ({ factura: g.factura || '', proveedor: g.proveedor || g.razon || '', valor: Number(g.valor) || 0, quien: quienTq(g.fdup) })); }
   base.sistronic = sum(conValor(v).filter(g => g.pagadoPor === 'Sistronic'), g => g.valor);
   if (fin) {
     const R = filasResumenCortes(v0), T = R.total;
@@ -4538,6 +4589,7 @@ function vFichaDetalle(f) {
   const arch = d.archivos || [];
   h += `<div class="row adm-arch">${arch.map((a, i) => a.link ? `<button class="btn" data-act="adm-link" data-i="${i}">${a.pdf ? '📄 PDF de facturas' : arch.filter(x => !x.pdf).length > 1 && /^Resumen/.test(a.nombre) ? '📊 Resumen de cortes' : '📊 Excel de legalización'}</button>` : '').join('')}${d.carpetaLink ? `<button class="btn" data-act="adm-link" data-i="carpeta">📁 Carpeta</button>` : ''}</div>`;
   if (d.sol) h += `<h2>Solicitud ${esc(d.sol.cons || '')}</h2><div class="tbl-wrap"><table><tr><th>Aprobado en la solicitud</th><th class="r">Legalizado</th><th class="r">Diferencia</th></tr><tr><td><b>${fmtCOP(d.sol.sol)}</b></td><td class="r"><b>${fmtCOP(d.sol.leg)}</b></td><td class="r" ${d.sol.leg > d.sol.sol ? 'style="color:var(--amber);font-weight:700"' : ''}>${fmtCOP(d.sol.sol - d.sol.leg)}</td></tr></table></div>`;
+  if (d.fdup && d.fdup.length) h += `<div class="note dup">⚠ <b>${d.fdup.length === 1 ? 'Una factura de esta legalización también la registró otra persona' : d.fdup.length + ' facturas de esta legalización también las registró otra persona'}:</b><br>${d.fdup.map(x => `Factura ${esc(x.factura)} de ${esc(x.proveedor)} por ${fmtCOP(x.valor)}: también la tiene ${esc(x.quien)}`).join('<br>')}</div>`;
   if (d.lineas) h += `<h2>Formato FO-AD-03</h2><div class="tbl-wrap"><table><tr><th>Concepto</th><th class="r">Cant.</th><th>Factura</th><th class="r">Valor</th></tr>${d.lineas.map(l => `<tr><td>${esc(l.d)}</td><td class="r">${l.n}</td><td>${esc(l.f)}</td><td class="r">${fmtCOP(l.t)}</td></tr>`).join('')}<tr class="tot"><td colspan="3"><b>Total</b></td><td class="r"><b>${fmtCOP(d.total)}</b></td></tr></table></div>`;
   if (d.cortes) h += `<h2>Cortes del proyecto</h2><div class="tbl-wrap"><table><tr><th>Corte</th><th class="r">Gastos</th><th class="r">Legalizado</th><th class="r">Saldo</th><th>Estado</th></tr>${d.cortes.map(c => `<tr><td>${esc(c.nombre)}</td><td class="r">${c.n}</td><td class="r">${fmtCOP(c.total)}</td><td class="r">${fmtCOP(c.saldo)}</td><td>${esc(c.estado)}</td></tr>`).join('')}</table></div>`;
   if (d.porOS && d.porOS.length) h += `<h2>Resumen por orden de servicio</h2><div class="tbl-wrap"><table><tr><th>OS</th><th>Cliente</th><th class="r">Gastos</th><th class="r">Empleado</th><th class="r">Sistronic</th></tr>${d.porOS.map(o => `<tr><td>${esc(o.os || 'Sin OS')}</td><td>${esc(o.cliente)}</td><td class="r">${o.n}</td><td class="r">${fmtCOP(o.emp)}</td><td class="r">${fmtCOP(o.sis)}</td></tr>`).join('')}</table></div>`;
@@ -4640,7 +4692,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '105 (01/12/2026)';
+const APP_VERSION = '106 (01/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -5714,6 +5766,45 @@ function datosResumen() {
   return { app: 'viaticos-sistronic', tipo: 'resumen', nombre: (S.perfil && S.perfil.trabajador) || ((S.viajes.find(v => v.trabajador && !viajeDeRelleno(v)) || {}).trabajador) || p.name || '', version: APP_VERSION, leg, viajes };
 }
 let resPublicando = false;
+/* v106 (revisión, punto 11): resumen por orden de servicio para la app de OS (fase 4).
+   Cada persona publica, por cada OS en la que tiene gastos, un documento os/{OS}/personas/{correo} con sus totales y sus gastos.
+   Así la app de OS pide "todo lo de la OS 3201" sin leer los datos de nadie más. Se publica solo lo que cambió. */
+const osNorm = x => String(x || '').trim().replace(/^os[\s.:#-]*/i, '').replace(/\//g, '-').replace(/\s+/g, '').toUpperCase().slice(0, 30);
+function resumenesOS() {
+  const M = {}, p = perfil() || {};
+  for (const v of S.viajes) {
+    if (viajeDeRelleno(v)) continue;
+    for (const g of conValor(v)) {
+      const os = osNorm(g.os || (!esServ(v) ? v.os : '')); if (!os) continue;
+      const o = M[os] = M[os] || { os, cliente: '', nombre: p.nombre || '', email: correoActual(), n: 0, emp: 0, sis: 0, total: 0, viajes: {}, gastos: [] };
+      const val = Number(g.valor) || 0, est = estGasto(v, g);
+      o.cliente = o.cliente || g.osCliente || osClientes()[g.os] || (!esServ(v) ? v.cliente || '' : '');
+      o.n++; o.total += val; if (g.pagadoPor === 'Sistronic') o.sis += val; else o.emp += val;
+      o.viajes[v.id] = { titulo: nomViaje(v), cot: v.cot || '', ciudad: v.ciudad || '' };
+      o.gastos.push({ id: g.id, viaje: v.id, fecha: g.fecha || '', concepto: g.concepto || '', sub: g.sub || '', proveedor: g.proveedor || g.razon || '', nit: soloDig(g.nit), factura: g.factura || '', valor: val, pagadoPor: g.pagadoPor || '', estado: est });
+    }
+  }
+  return M;
+}
+let osPublicando = false;
+async function osPublicar() {
+  if (osPublicando || !S || !fbListo() || !navigator.onLine || !haceViaticos()) return;
+  const email = correoActual(); if (!email || email !== FBX.email) return;
+  const M0 = await metaSync(); if (M0.cuenta && M0.cuenta !== email) return; // recién cambió de cuenta en este equipo
+  osPublicando = true;
+  try {
+    const k = 'os:pub:' + email, R = resumenesOS(); let prev = {}; try { prev = JSON.parse(localStorage.getItem(k) || '{}'); } catch {}
+    const nuevo = {};
+    for (const os of new Set([...Object.keys(R), ...Object.keys(prev)])) {
+      const d = R[os] || { os, cliente: '', nombre: '', email, n: 0, emp: 0, sis: 0, total: 0, viajes: {}, gastos: [] }, h = hashStr(JSON.stringify(d));
+      if (prev[os] === h) { if (R[os]) nuevo[os] = h; continue; }
+      await FBX.M.setDoc(FBX.M.doc(FBX.db, 'os', os, 'personas', email), { ...d, act: new Date().toISOString(), t: FBX.M.serverTimestamp() });
+      if (R[os]) nuevo[os] = h; // las OS que quedaron en cero se publican una vez y se olvidan
+    }
+    try { localStorage.setItem(k, JSON.stringify(nuevo)); } catch {}
+  } catch (e) { console.warn('resumen por OS', e && (e.code || e.message)); }
+  osPublicando = false;
+}
 async function publicarResumen(forzar) {
   if (!enAndroidGoogle() || !GW.valido() || !S || resPublicando || syncCorriendo) return;
   const email = correoActual(); if (!email) return;
@@ -6809,13 +6900,14 @@ document.addEventListener('click', async e => {
     case 'dup-del': { const id = t.dataset.id, v = S.viajes.find(vv => vv.gastos.some(x => x.id === id)); const g = v && v.gastos.find(x => x.id === id); if (!g) break; if (bloqueado(g)) { toast(msgBloqueo(g)); break; }
       if (t.dataset.ok !== '1') { t.dataset.ok = '1'; t.textContent = '¿Seguro? Eliminar'; break; }
       v.gastos = v.gastos.filter(x => x.id !== id); await DB.del('foto:' + id); await guardar(); render(); abrirDuplicados(); toast('Gasto repetido eliminado'); break; }
+    case 'g-fdup-ok': if (editando) { leerFormGasto(); editando._fOk = true; guardarGasto(dupOtro); } break;
     case 'g-dup-ok': { leerFormGasto(); const d = facturaRepetida(editando); if (d && d.por !== 'valor') { guardarGasto(dupOtro); break; } guardarGasto(dupOtro, true); break; }
     case 'x-desactivado-rev-aprobado': marcarRevision(viaje(), 'aprobado'); await guardar(); render(); toast('Viaje marcado como aprobado'); break;
     case 'rev-devuelto': revDevolviendo = true; render(); setTimeout(() => $('#rev-nota')?.focus(), 50); break;
     case 'rev-cancelar': revDevolviendo = false; render(); break;
     case 'rev-devuelto-ok': { const n = ($('#rev-nota')?.value || '').trim(); revDevolviendo = false; marcarRevision(viaje(), 'devuelto', n); await guardar(); render(); toast('Viaje marcado como devuelto'); break; }
     case 'g-dup-no': $('#g-dup').innerHTML = ''; $('#g-factura')?.focus(); break;
-    case 'g-del-ok': { if (bloqueado(editando)) { toast(msgBloqueo(editando)); break; } const v = viaje(); v.gastos = v.gastos.filter(x => x.id !== editando.id); await DB.del('foto:' + editando.id); await guardar(); cerrarSheet(); render(); toast('Gasto eliminado'); break; }
+    case 'g-del-ok': { if (bloqueado(editando)) { toast(msgBloqueo(editando)); break; } facLiberar(editando); const v = viaje(); v.gastos = v.gastos.filter(x => x.id !== editando.id); await DB.del('foto:' + editando.id); await guardar(); cerrarSheet(); render(); toast('Gasto eliminado'); break; }
     case 'print': if (puede('pdf')) imprimir(); break;
     case 'print-go': if (!puede('pdf')) break; tab = 'legal'; render(); setTimeout(imprimir, 150); break;
     case 'xlsx': if (!puede('xls')) break; try { await exportarExcel(); } catch (err) { console.error(err); toast('No se pudo exportar: ' + err.message); } break;
@@ -7549,8 +7641,10 @@ function tqAviso() {
   setTimeout(() => copiaAuto().catch(e => console.warn('copia automática', e)), 60000);
   setTimeout(() => { if (enAndroidGoogle() && GW.valido()) carpetaSistema().catch(() => {}); }, 7000);
   setTimeout(() => programarVivo(1000), 12000);
+  setTimeout(() => facRegistrarMios().catch(() => {}), 20000);
+  setTimeout(() => osPublicar(), 25000);
   { let n = 0; const go = () => { tqRegistrarMios().then(ok => { if (!ok && ++n < 12) setTimeout(go, 10000); }).catch(() => {}); }; setTimeout(go, 8000); }
-  setTimeout(() => publicarResumen(), 9000); setInterval(() => { if (document.visibilityState === 'visible') { publicarResumen(); fbReintentar(); lectPublicar(); copiaAuto().catch(() => {}); } }, 120000); setTimeout(fbConectar, 2500);
+  setTimeout(() => publicarResumen(), 9000); setInterval(() => { if (document.visibilityState === 'visible') { publicarResumen(); fbReintentar(); lectPublicar(); copiaAuto().catch(() => {}); osPublicar(); } }, 120000); setTimeout(fbConectar, 2500);
   setInterval(() => { if (document.visibilityState !== 'visible') return; revisarFichas(); if (modoAdmin && !ADM.cargando && Date.now() - ADM.fecha > 110000) admCargar(); }, 30000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { setTimeout(() => revisarFichas(true), 3000); if (modoAdmin) setTimeout(admCargar, 1000); } });
   const revisarIA = () => { if ((!iaLista() || !IA.propia) && !syncCorriendo) ofrecerClaveIA(); };
