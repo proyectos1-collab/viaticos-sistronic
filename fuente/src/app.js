@@ -3864,7 +3864,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '100 (30/11/2026)';
+const APP_VERSION = '101 (30/11/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -6280,7 +6280,7 @@ async function tqBuscar(manual) {
     const nuevosL = l.filter(m => !vistos.has(m.id) && (errs[m.id] || 0) < 3);
     TQ.revividos = tqRevivir(); if (TQ.revividos) revisados++;
     TQ.msg = 'Revisando tiquetes asignados en otras cuentas…'; pintarTQ();
-    for (const tq of tqTodos()) if (tq.estado === 'asignado' && tqDondeEsta(tq) && !tq.reg) { tqRegEscribir(tq, 'asignado', tqDondeEsta(tq)); tq.reg = 1; revisados++; } // los asignados antes de v100 entran al registro
+    await tqRegistrarMios(); // los asignados antes de v100 entran al registro
     // v96: los tiquetes del correo que ya estaban registrados también se muestran (marcados como asignados), pedido de Andres
     { const ids = new Set(l.map(m => m.id)); TQ.enCorreo = tqTodos().filter(x => x.estado === 'asignado' && ids.has(x.msg)).map(x => x.id); try { localStorage.setItem('tq:enCorreo:' + correoActual(), JSON.stringify(TQ.enCorreo)); } catch {} }
     TQ.diag = []; TQ.encontrados = l.length; TQ.yaVistos = l.length - l.filter(m => !vistos.has(m.id)).length; TQ.sinIA = 0;
@@ -6338,7 +6338,21 @@ function tqDondeEsta(tq) {
 // Al buscar otra vez: los tiquetes asignados cuyo gasto se borró del viaje vuelven a "Por asignar" (solo facturas electrónicas)
 /* v100: registro de tiquetes en Firebase (colección "tiquetes", llave NIT_factura), para que un tiquete asignado en una cuenta
    no se pueda asignar en otra (pasa cuando la factura se reenvía). Si Firebase no responde o faltan las reglas, la app sigue como antes. */
-const tqLlave = tq => { const f = normFact(tq && tq.g && tq.g.factura).toUpperCase(); return f.length >= 4 ? (soloDig(tq.g.nit) || 'X') + '_' + f : ''; };
+// v101: la llave es solo el número de factura (con prefijo): el NIT que lee Gemini a veces trae el dígito de verificación y daba llaves distintas
+const tqLlave = tq => { const f = normFact(tq && tq.g && tq.g.factura).toUpperCase(); return f.length >= 4 ? 'F_' + f : ''; };
+// Anota en el registro los tiquetes que esta cuenta ya tiene asignados (al abrir la app, sin gastar Gemini). Si otra cuenta ya lo tenía, se marca el conflicto.
+async function tqRegistrarMios() {
+  if (!S || !fbListo()) return false;
+  let cambio = false;
+  for (const tq of tqTodos()) {
+    if (tq.estado !== 'asignado' || !tqDondeEsta(tq) || tq.reg === 2) continue;
+    const r = await tqRegLeer(tq);
+    if (r && r.estado === 'asignado' && r.email && r.email !== correoActual()) { tq.conflicto = { email: r.email, nombre: r.nombre || '', viaje: r.viaje || '' }; tq.reg = 2; cambio = true; continue; }
+    tqRegEscribir(tq, 'asignado', tqDondeEsta(tq)); tq.reg = 2; delete tq.conflicto; cambio = true;
+  }
+  if (cambio) { await guardar(); if (tab === 'tiquetes' && !hojaAbierta()) render(); else pintarAvisosBtn(); }
+  return true;
+}
 async function tqRegLeer(tq) {
   const k = tqLlave(tq); if (!k || !fbListo() || !FBX.M.getDocFromServer) return null;
   try { const sn = await conTope(FBX.M.getDocFromServer(FBX.M.doc(FBX.db, 'tiquetes', k)), 8000); return sn && sn.exists() ? sn.data() : null; }
@@ -6424,7 +6438,7 @@ function vTqItem(x) {
     <div class="tq-m"><span class="chip st-SIS">PAGADO POR SISTRONIC</span>${x.numero ? `<span class="hint" style="margin:0">Tiquete ${esc(x.numero)}</span>` : ''}${x.pdf ? '<span class="hint" style="margin:0">📎 PDF</span>' : ''}</div>
     ${x.estado === 'pendiente' ? `<div class="row"><button class="btn primary" data-act="tq-asignar" data-id="${esc(x.id)}">Asignar a viaje</button><button class="btn" data-act="tq-correo" data-id="${esc(x.id)}">Ver correo</button><button class="btn" data-act="tq-descartar" data-id="${esc(x.id)}">No es de trabajo</button></div>`
       : x.estado === 'otraCuenta' ? `<p class="hint" style="margin:6px 0 0">🔒 <b>Ya asignado en otra cuenta</b> por ${esc(quienTq(x.otro))}${x.otro && x.otro.viaje ? ' · ' + esc(x.otro.viaje) : ''}</p><div class="row"><button class="btn" data-act="tq-asignar" data-id="${esc(x.id)}">Asignar a viaje</button><button class="btn" data-act="tq-correo" data-id="${esc(x.id)}">Ver correo</button></div>`
-      : x.estado === 'asignado' ? (() => { const vv = tqDondeEsta(x) || v; return `<p class="hint" style="margin:6px 0 0">🔒 <b>Ya asignado</b> a ${esc(vv ? nomViaje(vv) : 'un viaje')}${x.asignado ? ' · ' + fechaCorta(x.asignado) : ''}</p><div class="row"><button class="btn" data-act="tq-asignar" data-id="${esc(x.id)}">Asignar a viaje</button><button class="btn" data-act="tq-correo" data-id="${esc(x.id)}">Ver correo</button></div>`; })()
+      : x.estado === 'asignado' ? (() => { const vv = tqDondeEsta(x) || v; return `<p class="hint" style="margin:6px 0 0">🔒 <b>Ya asignado</b> a ${esc(vv ? nomViaje(vv) : 'un viaje')}${x.asignado ? ' · ' + fechaCorta(x.asignado) : ''}</p>${x.conflicto && vv ? `<div class="note" style="margin-top:8px">⚠ <b>Este tiquete también lo asignó ${esc(quienTq(x.conflicto))}</b>${x.conflicto.viaje ? ' en ' + esc(x.conflicto.viaje) : ''}, y lo hizo primero. Borre este gasto de ${esc(nomViaje(vv))} para no legalizarlo dos veces.</div>` : ''}<div class="row"><button class="btn" data-act="tq-asignar" data-id="${esc(x.id)}">Asignar a viaje</button><button class="btn" data-act="tq-correo" data-id="${esc(x.id)}">Ver correo</button></div>`; })()
       : `<div class="row"><span class="hint" style="margin:0;flex:1">Descartado</span><button class="btn" data-act="tq-recuperar" data-id="${esc(x.id)}">Recuperar</button></div>`}
   </div>`;
 }
@@ -6444,7 +6458,7 @@ function vTiquetes() {
   h += `<div class="sec-h"><h2>Por asignar (${pend.length})</h2></div>`;
   h += pend.length ? pend.map(vTqItem).join('') : '<div class="empty">No tiene tiquetes por asignar. Cuando le llegue uno al correo, toque <b>Buscar tiquetes</b>.</div>';
   const enC = new Set(TQ.enCorreo || (() => { try { return JSON.parse(localStorage.getItem('tq:enCorreo:' + correoActual()) || '[]'); } catch { return []; } })());
-  const asig = todos.filter(x => (x.estado === 'otraCuenta' || (x.estado === 'asignado' && enC.has(x.id))) && tqProbable(x.asunto, x.de));
+  const asig = todos.filter(x => (x.estado === 'otraCuenta' || (x.estado === 'asignado' && (enC.has(x.id) || (x.conflicto && tqDondeEsta(x))))) && tqProbable(x.asunto, x.de));
   if (asig.length) h += `<div class="sec-h"><h2>Ya asignados (${asig.length})</h2></div><p class="hint" style="margin-top:0">Están en su correo pero ya se registraron en un viaje; no se pueden asignar otra vez.</p>` + asig.map(vTqItem).join('');
   if (otros.length) {
     const ver = tqVerTodos ? otros : otros.slice(0, 3);
@@ -6459,6 +6473,8 @@ function vTqBanner() {
 function tqAviso() {
   if (!puede('tq')) return null;
   if (!(window.Android && Android.web && GW.ls('email'))) return null;
+  const nc = tqTodos().filter(x => x.estado === 'asignado' && x.conflicto && tqDondeEsta(x)).length;
+  if (nc) return { c: 'red', h: `<div class="note dup">⚠ <b>${nc === 1 ? 'Un tiquete suyo también lo asignó otra persona' : nc + ' tiquetes suyos también los asignó otra persona'}</b>. Revíselo para no legalizarlo dos veces.<div class="row" style="margin-top:8px"><button class="btn" data-act="tq-ir">Ver tiquetes</button></div></div>` };
   const n = tqPendientes().length;
   if (n) return { h: `<div class="note">✈️ <b>${n === 1 ? '1 tiquete aéreo por asignar' : n + ' tiquetes aéreos por asignar'}</b>. Ya quedó registrado como pagado por Sistronic.<div class="row" style="margin-top:8px"><button class="btn" data-act="tq-ir">Asignar al viaje</button></div></div>` };
   let no = false; try { no = localStorage.getItem('tq:no:' + correoActual()) === '1'; } catch {}
@@ -6510,6 +6526,7 @@ function tqAviso() {
   setTimeout(() => revisarFichas(true), 5000);
   setTimeout(() => { if (enAndroidGoogle() && GW.valido()) carpetaSistema().catch(() => {}); }, 7000);
   setTimeout(() => programarVivo(1000), 12000);
+  { let n = 0; const go = () => { tqRegistrarMios().then(ok => { if (!ok && ++n < 12) setTimeout(go, 10000); }).catch(() => {}); }; setTimeout(go, 8000); }
   setTimeout(() => publicarResumen(), 9000); setInterval(() => { if (document.visibilityState === 'visible') { publicarResumen(); fbReintentar(); } }, 120000); setTimeout(fbConectar, 2500);
   setInterval(() => { if (document.visibilityState !== 'visible') return; revisarFichas(); if (modoAdmin && !ADM.cargando && Date.now() - ADM.fecha > 110000) admCargar(); }, 30000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { setTimeout(() => revisarFichas(true), 3000); if (modoAdmin) setTimeout(admCargar, 1000); } });
