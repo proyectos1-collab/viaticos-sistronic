@@ -150,8 +150,8 @@ function asignarAnticipo(g, v) {
 const textoAntDe = g => { const x = S.viajes.find(y => y.id === g.antDe); return `💳 ${Number(g.antMonto) < Number(g.valor) ? fmtCOP(g.antMonto) + ' pagados' : 'Pagado'} con el anticipo de ${nomViaje(x)}`; };
 function vTotalGeneral() {
   if (!S || !S.viajes.length) return '';
-  let ant = 0, con = 0; for (const x of S.viajes) { ant += anticipoReal(x); con += empleadoTotal(x.gastos); }
-  return `<div class="tot-gen no-print"><div class="tg-t">Todos sus viajes y servicios (${S.viajes.length})</div><div class="tg-n"><div><small>Anticipos</small><b class="num">${fmtCOP(ant)}</b></div><div><small>Consumido</small><b class="num">${fmtCOP(con)}</b></div><div class="${ant - con < 0 ? 'neg' : ''}"><small>Saldo</small><b class="num">${fmtCOP(ant - con)}</b></div></div></div>`;
+  let ant = 0, con = 0; const abiertos = viajesAbiertos(); for (const x of abiertos) { ant += anticipoReal(x); con += empleadoTotal(x.gastos); }
+  return `<div class="tot-gen no-print"><div class="tg-t">Sus viajes y servicios en curso (${abiertos.length})</div><div class="tg-n"><div><small>Anticipos</small><b class="num">${fmtCOP(ant)}</b></div><div><small>Consumido</small><b class="num">${fmtCOP(con)}</b></div><div class="${ant - con < 0 ? 'neg' : ''}"><small>Saldo</small><b class="num">${fmtCOP(ant - con)}</b></div></div></div>`;
 }
 let antQuitando = '';
 function vAnticipos(v) {
@@ -432,13 +432,13 @@ function vVistasG() {
 }
 function vInicio(v) {
   const I = indicadores(v), pct = Math.min(100, Math.max(0, I.ejecutado * 100)), p = perfil();
-  let ant = 0, con = 0; for (const x of S.viajes) { ant += anticipoReal(x); con += empleadoTotal(x.gastos); }
+  let ant = 0, con = 0; const abiertos = viajesAbiertos(); for (const x of abiertos) { ant += anticipoReal(x); con += empleadoTotal(x.gastos); }
   const ult = [...v.gastos].sort((a, b) => (b.fecha || '').localeCompare(a.fecha || '')).slice(0, esPC() ? 7 : 3), bloq = viajeBloqueado(v);
   const tarjetas = [
     `<div class="tj hero ${I.saldo < 0 ? 'neg' : ''}"><div class="l">Saldo disponible</div><div class="v num">${fmtCOP(I.saldo)}</div><div class="meter"><i style="width:${pct}%"></i></div><div class="f"><span>Anticipo ${fmtCOP(I.anticipo)}</span><span>${fmtPct(I.ejecutado)} usado</span></div>${I.usado ? `<div class="f usado-l">↪ ${fmtCOP(I.usado)} usado en otros proyectos</div>` : ''}</div>`,
     `<div class="tj"><div class="l">Total gastado en este viaje</div><div class="v num">${fmtCOP(I.total)}</div><div class="f"><span>Empleado <b class="num">${fmtCOP(I.gastado)}</b></span><span>Sistronic <b class="num">${fmtCOP(I.sistronic)}</b></span></div><div class="f"><span>${conValor(v).length} gastos · ${diasServicio(v) || 0} días</span></div></div>`,
     `<div class="tj ${I.pendiente ? 'warn' : ''}"><div class="l">Pendiente de soporte</div><div class="v num">${fmtCOP(I.pendiente)}</div><div class="f"><span>Con soporte <b class="num">${fmtCOP(I.conSoporte)}</b></span></div><div class="f"><span>${I.pendiente ? 'Agregue la factura o el soporte de esos gastos' : '✔ Todo tiene soporte'}</span></div></div>`,
-    `<div class="tj"><div class="l">Todos sus viajes y servicios (${S.viajes.length})</div><div class="v num ${ant - con < 0 ? 'neg' : ''}">${fmtCOP(ant - con)}</div><div class="f"><span>Anticipos <b class="num">${fmtCOP(ant)}</b></span><span>Consumido <b class="num">${fmtCOP(con)}</b></span></div><div class="f"><span>Saldo de todos sus viajes</span></div></div>`];
+    `<div class="tj"><div class="l">Sus viajes y servicios en curso (${abiertos.length})</div><div class="v num ${ant - con < 0 ? 'neg' : ''}">${fmtCOP(ant - con)}</div><div class="f"><span>Anticipos <b class="num">${fmtCOP(ant)}</b></span><span>Consumido <b class="num">${fmtCOP(con)}</b></span></div><div class="f"><span>Sin contar los enviados a revisión ni los aprobados</span></div></div>`];
   const qa = (act, ic, l, cls = '') => `<button class="qa-b ${cls}" data-act="${act}"><i>${ic}</i><span>${l}</span></button>`;
   const qaTab = (tb, ic, l) => `<button class="qa-b" data-tab="${tb}"><i>${ic}</i><span>${l}</span></button>`;
   return `${vMigCard()}<div class="hola">${p ? `Hola, ${esc(p.corto)} 👋` : 'Hola 👋'}<span id="sync-dot">${puede('sync') ? syncDotHTML() : ''}</span></div>
@@ -458,7 +458,7 @@ function vSaldos(v, I, ant, con) {
     <div class="sal-lista">
       ${fila('Gastado en este viaje', `Empleado ${nw(I.gastado)} · Sistronic ${nw(I.sistronic)}`, I.total)}
       ${fila(I.pendiente ? '⚠️ Pendiente de soporte' : '✔ Pendiente de soporte', I.pendiente ? 'Falta la factura o el soporte' : 'Todo tiene soporte', I.pendiente, I.pendiente ? 'warn' : '')}
-      ${fila(`Todos sus viajes (${S.viajes.length})`, `Anticipos ${nw(ant)} · Consumido ${nw(con)}`, ant - con, ant - con < 0 ? 'neg' : '')}
+      ${fila(`Sus viajes en curso (${viajesAbiertos().length})`, `Anticipos ${nw(ant)} · Consumido ${nw(con)} · sin los enviados ni aprobados`, ant - con, ant - con < 0 ? 'neg' : '')}
     </div></div>`;
 }
 function activarCarrusel() {
@@ -908,6 +908,9 @@ const viajeBloqueado = v => !!(v && v.revision && (v.revision.estado === 'enviad
 const legAprobada = v => !!v && ((v.revision && v.revision.estado === 'aprobado') || ((v.cortes || []).some(c => c.final) && (v.cortes || []).every(c => c.revision && c.revision.estado === 'aprobado')));
 const fechaAprob = v => { if (v.revision && v.revision.estado === 'aprobado') return v.revision.fecha || ''; return (v.cortes || []).map(c => (c.revision && c.revision.fecha) || '').sort().pop() || ''; };
 /* No se puede eliminar: legalización enviada o aprobada, o algún corte enviado o aprobado */
+/* v103: viajes en curso = sin enviar a revisión ni aprobados (la legalización final con cortes enviada también cuenta como enviada) */
+const viajeAbierto = v => !!v && !viajeBloqueado(v) && !legAprobada(v) && !(v.cortes || []).some(c => c.final && c.revision && c.revision.estado !== 'devuelto');
+const viajesAbiertos = () => S.viajes.filter(viajeAbierto);
 const viajeSinBorrar = v => !!v && (viajeBloqueado(v) || legAprobada(v) || (v.cortes || []).some(c => c.revision && c.revision.estado !== 'devuelto'));
 const msgSinBorrar = v => legAprobada(v) ? 'Una legalización aprobada no se puede eliminar.' : viajeBloqueado(v) ? 'Un viaje enviado a aprobación no se puede eliminar.' : 'Este viaje tiene cortes enviados o aprobados: no se puede eliminar.';
 const viajeDeGasto = g => S.viajes.find(v => v.gastos.some(x => x.id === g.id)) || (g._nuevo ? viaje() : null);
