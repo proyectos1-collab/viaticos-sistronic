@@ -1,0 +1,16 @@
+{
+  "name": "pruebas-viaticos",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "reglas": "firebase emulators:exec --only firestore --project demo-viaticos \"node reglas.test.mjs\"",
+    "app": "firebase emulators:exec --only firestore,auth --project viaticos-sistronic-4507d \"node app.test.mjs\"",
+    "todo": "firebase emulators:exec --only firestore,auth --project viaticos-sistronic-4507d \"node reglas.test.mjs && node app.test.mjs\""
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^5.0.0",
+    "firebase": "^12.6.0",
+    "firebase-tools": "15.37.0",
+    "playwright": "1.63.0"
+  }
+}
