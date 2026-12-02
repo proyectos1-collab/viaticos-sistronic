@@ -122,6 +122,39 @@ t('kilometraje: 85 km × 1.200 = 102.000, valor no editable', F.kmVivo === '102.
 t('kilometraje: se guarda con su tarifa, sin foto queda como Excepción', F.km && F.km.valor === 102000 && F.km.tarifaKm === 1200 && F.km.soporte === 'Excepción' && F.km.prov === 'Vehículo propio', JSON.stringify(F.km));
 t('si el administrador cambia la tarifa, el gasto conserva la suya', F.kmTarifaFija);
 t('el Excel FO-AD-03 muestra el valor original con la tasa y los km', F.xl && F.xl.eur && F.xl.km, JSON.stringify(F.xl));
+console.log('v109: eliminar del historial');
+const legD = { email: ANA, fichaId: 'vD:viaje', driveId: 'drvD', viajeId: 'vD', corteId: '', clase: 'viaje', estado: 'aprobado', enviado: new Date().toISOString(), enviadoMs: Date.now(), envios: 1, nota: '', decididoPor: 'administracion@sistronic.com.co', decididoEn: new Date().toISOString(), firmado: '', aprob: null, nombre: 'Ana Prueba', d: JSON.stringify({ viajeId: 'vD', tipoLeg: 'Legalización', trabajador: 'Ana Prueba', email: ANA, cliente: 'Borrar', cot: '4-4', total: 30000, saldo: 0 }) };
+await env.withSecurityRulesDisabled(async c => {
+  const d = c.firestore();
+  await setDoc(doc(d, 'datos', ANA, 'recs', 'v%3AvD'), rec('v:vD', ahora, { id: 'vD', cliente: 'Borrar', cot: '4-4', inicio: hoyISO, fin: hoyISO, trabajador: 'Ana Prueba', revision: { estado: 'aprobado' }, anticipos: [] }, 'vD'));
+  for (let i = 0; i < 2; i++) await setDoc(doc(d, 'datos', ANA, 'recs', `g%3AvD${i}`), rec('g:vD' + i, ahora, { id: 'vD' + i, _viaje: 'vD', fecha: hoyISO, concepto: 'ALIMENTACION', valor: 15000, pagadoPor: 'Empleado', nit: '900555111', factura: 'FX-' + i }, 'vD'));
+  await setDoc(doc(d, 'legalizaciones', ANA + '__vD:viaje'), legD);
+  await setDoc(doc(d, 'facturas', 'N_900555111_FX0'), { email: ANA, nombre: 'Ana Prueba', estado: 'asignada', gid: 'vD0', valor: 15000 });
+});
+await p.waitForFunction(() => ADM.fichas.some(f => f.fs === 'ana@sistronic.com.co__vD:viaje'), null, { timeout: 15000 }).catch(() => {});
+const H = await p.evaluate(async () => {
+  const out = {}; GW.valido = () => true; GW.subir = async (bytes, nombre) => { (out.subidos = out.subidos || []).push(nombre); return {}; }; window.guardarCentral = async () => {};
+  const f = ADM.fichas.find(x => x.fs === 'ana@sistronic.com.co__vD:viaje'); if (!f) return { sinFicha: true };
+  ADM.abierta = f.id; ponerModoAdmin(true); ADM.vista = 'leg'; render(); out.boton = !!document.querySelector('[data-act="hist-uno"]');
+  await histPreparar([histLegItem(f)], true, 'leg:' + f.id);
+  out.plan = { legs: HIST.plan.legs.size, borrar: HIST.plan.borrar.length, gastos: HIST.plan.gastos.length, viajes: HIST.plan.nViajes };
+  out.conf = !!document.querySelector('#hist-ok-btn[disabled]') && document.querySelector('#hist-conf').textContent.includes('Se elimina');
+  await histEjecutar(); out.sinTexto = HIST.estado === 'confirmar';
+  HIST.txt = 'ELIMINAR'; await histEjecutar(); out.estado = HIST.estado; out.msg = HIST.hecho || HIST.msg;
+  const M = FBX.M, db = FBX.db, e = 'ana@sistronic.com.co';
+  out.legExiste = (await M.getDocFromServer(M.doc(db, 'legalizaciones', e + '__vD:viaje'))).exists();
+  out.borrados = []; for (const k of ['v%3AvD', 'g%3AvD0', 'g%3AvD1']) { const d = await M.getDocFromServer(M.doc(db, 'datos', e, 'recs', k)); out.borrados.push(!!JSON.parse(d.data().j).x); }
+  out.factura = (await M.getDocFromServer(M.doc(db, 'facturas', 'N_900555111_FX0'))).data().estado;
+  out.enLista = ADM.fichas.some(x => x.fs === e + '__vD:viaje');
+  ponerModoAdmin(false); return out;
+});
+t('el administrador ve el botón Eliminar del historial', H.boton, JSON.stringify(H));
+t('revisa qué se borra: 1 legalización, el viaje y sus 2 gastos', H.plan && H.plan.legs === 1 && H.plan.borrar === 3 && H.plan.gastos === 2 && H.plan.viajes === 1, JSON.stringify(H.plan));
+t('pide escribir ELIMINAR (botón gris hasta escribirla)', H.conf && H.sinTexto);
+t('guarda la copia en Drive antes de borrar', H.subidos && H.subidos.some(n => /antes-de-eliminar\.zip$/.test(n)), JSON.stringify(H.subidos));
+t('elimina la legalización y queda fuera de la lista', H.estado === 'hecho' && !H.legExiste && !H.enLista, H.msg);
+t('el viaje y sus gastos quedan borrados para la persona', H.borrados && H.borrados.every(Boolean), JSON.stringify(H.borrados));
+t('la factura queda libre', H.factura === 'liberada', H.factura);
 t('sin errores de la página', !errs.length, errs.slice(0, 3).join(' | '));
 if (OUT) await p.screenshot({ path: path.join(OUT, 'app.png') });
 await b.close(); srv.close(); await env.cleanup();

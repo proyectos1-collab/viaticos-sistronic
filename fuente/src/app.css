@@ -741,3 +741,13 @@ main:focus { outline: none; }
 .limp-item{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:9px 10px;background:var(--surface)}
 .limp-item input{margin-top:3px;width:18px;height:18px;flex:none}
 .limp-item span{display:flex;flex-direction:column;min-width:0}.limp-item b{font-size:14px;overflow-wrap:anywhere}.limp-item small{color:var(--muted);font-size:12px}
+/* v109: eliminar del historial (solo administrador principal) */
+.hist-zona{border:1.5px solid var(--red);background:var(--red-bg);border-radius:12px;padding:12px;margin-top:14px;display:flex;flex-direction:column;gap:8px}
+.hist-zona > b{color:var(--red)}.hist-zona .hint{color:var(--fg);margin:0}.hist-zona .btn{background:var(--surface)}
+.hist-conf{border:1.5px solid var(--red);margin-top:14px}
+.hist-t{font-size:17px;color:var(--red)}
+.hist-items{font-size:14px;display:flex;flex-direction:column;gap:4px}
+.hist-p{font-size:13.5px;margin:4px 0 0}
+.hist-ul{margin:0;padding-left:18px;font-size:13.5px;line-height:1.45}
+.btn.hist-rojo{background:var(--red);border-color:var(--red);color:#fff}
+.btn.hist-rojo[disabled]{background:var(--surface-2);border-color:var(--line);color:var(--muted);opacity:1}

@@ -1,6 +1,6 @@
 // Pruebas de las reglas de Firebase (firebase/reglas-firestore.txt) en el emulador. Correr: npm run reglas
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { doc, setDoc, writeBatch, serverTimestamp, getDoc } from 'firebase/firestore';
+import { doc, setDoc, writeBatch, serverTimestamp, getDoc, deleteDoc } from 'firebase/firestore';
 import fs from 'fs';
 const env = await initializeTestEnvironment({ projectId: 'viaticos-sistronic-4507d', firestore: { rules: fs.readFileSync(new URL('../firebase/reglas-firestore.txt', import.meta.url), 'utf8'), host: '127.0.0.1', port: 8085 } });
 const ADM = 'proyectos1@sistronic.com.co', ANA = 'ana@sistronic.com.co', APR = 'administracion@sistronic.com.co', LUIS = 'luis@sistronic.com.co';
@@ -75,6 +75,18 @@ console.log('Punto 11: resumen por OS');
 await t('cada persona publica su resumen de una OS', assertSucceeds(setDoc(doc(db(ANA), 'os', '3201', 'personas', ANA), { email: ANA, os: '3201', total: 5 })));
 await t('nadie publica el resumen de otro', assertFails(setDoc(doc(db(LUIS), 'os', '3201', 'personas', ANA), { email: ANA, os: '3201', total: 9 })));
 await t('los demás lo pueden leer (app de OS)', assertSucceeds(getDoc(doc(db(LUIS), 'os', '3201', 'personas', ANA))));
+console.log('v109: eliminar del historial (solo el administrador principal)');
+const borr = (viaje, quien) => ({ k: 'g:a', t: 'g', mod: Date.now() + 9000, viaje, corte: '', j: JSON.stringify({ mod: Date.now() + 9000, x: 1 }), borr: quien });
+await t('un aprobador no puede eliminar una legalización', assertFails(deleteDoc(doc(db(APR), 'legalizaciones', ANA + '__v1:viaje'))));
+await t('la dueña no puede eliminar su legalización', assertFails(deleteDoc(doc(db(ANA), 'legalizaciones', ANA + '__v1:viaje'))));
+await t('un aprobador no puede marcar borrado el viaje de otro', assertFails(setDoc(doc(db(APR), 'datos', ANA, 'recs', 'g:a'), borr('v1', APR))));
+await t('el administrador solo puede marcar borrado, no cambiar gastos ajenos', assertFails(setDoc(doc(db(ADM), 'datos', LUIS, 'recs', 'g:w'), { ...gasto('v9', Date.now()), borr: ADM })));
+await t('el administrador marca borrado un gasto aunque la legalización siga enviada', assertSucceeds(setDoc(doc(db(ADM), 'datos', ANA, 'recs', 'g:a'), borr('v1', ADM))));
+await t('el administrador elimina la legalización', assertSucceeds(deleteDoc(doc(db(ADM), 'legalizaciones', ANA + '__v1:viaje'))));
+await t('un aprobador no puede eliminar una solicitud', assertFails(deleteDoc(doc(db(APR), 'solicitudes', ANA + '__s1'))));
+await t('la dueña no puede eliminar su solicitud', assertFails(deleteDoc(doc(db(ANA), 'solicitudes', ANA + '__s1'))));
+await t('el administrador elimina la solicitud', assertSucceeds(deleteDoc(doc(db(ADM), 'solicitudes', ANA + '__s1'))));
+await t('el administrador libera la factura de otra persona', assertSucceeds(setDoc(doc(db(ADM), 'facturas', 'N_900_F1'), fac(LUIS, 'liberada'))));
 await env.cleanup();
 console.log(`\n${ok} pruebas bien, ${mal} mal`);
 process.exit(mal ? 1 : 0);
