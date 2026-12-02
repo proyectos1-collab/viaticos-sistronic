@@ -447,7 +447,7 @@ function vInicio(v) {
   return `${vMigCard()}<div class="hola">${p ? `Hola, ${esc(p.corto)} 👋` : 'Hola 👋'}<span id="sync-dot">${puede('sync') ? syncDotHTML() : ''}</span></div>
   ${bloq ? vAvisoBloqueo(v) : ''}${vEncuestaCard()}${vTqBanner()}${vColabInicio()}
   <div class="ini-cols"><div class="ini-a">${vSaldos(v, I, ant, con)}
-  <div class="qa">${bloq ? qa('new-trip', ICON.plus, 'Nuevo viaje', 'rojo') : qa('nuevo-gasto', ICON.plus, 'Registrar gasto', 'rojo') + qa('escanear', ICON.cam, 'Escanear factura')}${qaTab('resumen', ICON.resumen, 'Resumen')}${bloq ? qaTab('legal', ICON.legal, 'Ver legalización') : qa('ir-enviar', ICON.send, 'Enviar a revisión')}</div></div>
+  <div class="qa ${esServ(v) ? '' : 'qa5'}">${bloq ? qa('new-trip', ICON.plus, 'Nuevo viaje', 'rojo') : qa('nuevo-gasto', ICON.plus, 'Registrar gasto', 'rojo') + qa('escanear', ICON.cam, 'Escanear factura')}${qaTab('resumen', ICON.resumen, 'Resumen')}${bloq ? qaTab('legal', ICON.legal, 'Ver legalización') : qa('ir-enviar', ICON.send, 'Enviar a revisión')}${esServ(v) ? '' : `<button class="qa-b" data-act="co-gestion"><i>${ICO_COLAB}${(v.colab || []).length ? `<b class="qa-n">${v.colab.length}</b>` : ''}</i><span>Colaboradores</span></button>`}</div></div>
   <div class="ini-b"><div class="sec-h"><h2>Últimos gastos</h2>${v.gastos.length ? `<button class="link" data-tab="gastos">Ver todos (${v.gastos.length}) →</button>` : ''}</div>
   ${ult.length ? `<div class="list">${ult.map(g => { const e = estado(g); return `<button class="item" data-edit="${g.id}"><span class="t">${esc(g.sub || g.concepto)}${g.proveedor ? ' · ' + esc(g.proveedor) : ''}</span><span class="a num">${fmtCOP(g.valor)}</span><span class="s">${fmtDia(g.fecha)}${g.factura ? ' · Fact. ' + esc(g.factura) : ' · sin factura'}${g.foto ? ' · 📷' : ''}${g.por ? ' · 👥 ' + esc(porNombre(g)) : ''}</span><span class="chip ${chipClass(e)}">${e === 'PAGADO POR SISTRONIC' ? 'SISTRONIC' : e}</span></button>`; }).join('')}</div>` : `<div class="empty">Todavía no hay gastos en este viaje.<br>Toque <b>Registrar</b> para agregar el primero.</div>`}</div></div>`;
 }
@@ -5354,6 +5354,16 @@ async function fsDecidirLeg(f, props, aprob) {
    pasa a su viaje marcados con "por" y desde ahí van a su única legalización, su Excel y su reintegro.
    Cuando el responsable envía la legalización, el servidor ya no deja registrar ni cambiar (igual que con sus propios gastos).
    Ni el responsable ni sus colaboradores aprueban esa legalización. */
+const ICO_COLAB = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><circle cx="17" cy="9" r="2.6"/><path d="M16.5 13.6c2.6.2 4.5 2.2 4.5 5"/></svg>';
+// v115: los colaboradores también se manejan desde Inicio (hoja aparte con la misma tarjeta de Viaje)
+function abrirColabGestion() {
+  const v = viaje(); if (!v || esServ(v)) return;
+  const bloq = viajeBloqueado(v); let h = vColabCard(v).replace('<h2>👥 Colaboradores</h2>', '');
+  if (bloq) h = h.replace(/<input /g, '<input disabled ').replace(/<button /g, '<button disabled ') + `<p class="hint">🔒 La legalización ya se envió: no se pueden cambiar los colaboradores.</p>`;
+  $('#sheet').innerHTML = `<div class="sheet-back" data-close="1"><div class="sheet anim co-gestion"><div class="sheet-head"><h3>👥 Colaboradores del viaje</h3><button class="x" data-close="1" aria-label="Cerrar">×</button></div>
+    <div class="g-viaje">📁 <b>${esc(nomViaje(v))}</b> · ${fmtFecha(v.inicio)} a ${fmtFecha(v.fin)}</div>${h}</div></div>`;
+}
+const colabGestionAbierta = () => !!document.querySelector('#sheet .co-gestion');
 const NADIE_COLAB = '🙋 Usted es colaborador de este viaje: la aprueba otra persona (nadie aprueba lo suyo).';
 const sinSistronic = n => String(n || '').split(/\s+/).filter(w => w && !/^sistronic$/i.test(w)).slice(0, 2).join(' ');
 const porNombre = g => sinSistronic(g.porNombre) || String(g.por || '').split('@')[0];
@@ -5514,14 +5524,14 @@ async function colabAgregar() {
   if ((v.colab || []).includes(e)) { toast('Esa persona ya está agregada'); return; }
   if ((v.colab || []).length >= 30) { toast('Máximo 30 colaboradores por viaje'); return; }
   v.colab = [...(v.colab || []), e]; v.colabF = { ...(v.colabF || {}), [e]: Date.now() };
-  await guardar(); render(); colabRevisar();
+  await guardar(); render(); colabRevisar(); if (colabGestionAbierta()) abrirColabGestion();
   const ext = !DOMINIOS_PERMITIDOS.some(d => e.endsWith('@' + d));
   toast(`Listo: ${e.split('@')[0]} ya puede registrar gastos en este viaje${ext ? '. Si ese correo no está autorizado por el administrador, no podrá entrar a la app' : ''}${fbListo() ? '' : '. Se activa cuando haya conexión'}`, 4500);
 }
 async function colabQuitar(e) {
   const v = viaje(); if (!v || !e) return;
   v.colab = (v.colab || []).filter(x => x !== e); if (v.colabF) { v.colabF = { ...v.colabF }; delete v.colabF[e]; }
-  await guardar(); render(); colabRevisar();
+  await guardar(); render(); colabRevisar(); if (colabGestionAbierta()) abrirColabGestion();
   toast(v.gastos.some(g => g.por === e) ? 'Quitado. Los gastos que ya registró siguen en el viaje (puede eliminarlos uno por uno)' : 'Quitado', 4000);
 }
 function vColabCard(v) {
@@ -7111,6 +7121,7 @@ document.addEventListener('click', async e => {
     case 'tq-correo': { const x = (S.tiquetes || {})[t.dataset.id]; if (x) window.open(`https://mail.google.com/mail/?authuser=${encodeURIComponent(correoActual())}#all/${encodeURIComponent(x.hilo || x.msg)}`, '_blank', 'noopener'); break; }
     case 'tq-ver-todos': tqVerTodos = !tqVerTodos; render(); break;
     case 'nuevo-gasto': cerrarMenu(); abrirGasto(); break;
+    case 'co-gestion': cerrarMenu(); abrirColabGestion(); break;
     case 'co-lista': cerrarMenu(); if (modoAdmin) ponerModoAdmin(false); abrirColabLista(); break;
     case 'co-abrir': cerrarMenu(); abrirColab(t.dataset.k); break;
     case 'co-nuevo': if (colabPreparar(t.dataset.k || CO.k)) abrirGasto(); break;

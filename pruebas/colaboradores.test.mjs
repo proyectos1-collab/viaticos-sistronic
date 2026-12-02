@@ -95,6 +95,15 @@ t('…y el aviso de que no puede aprobarla (sin botón Aprobar)', /Usted es cola
 await pr.evaluate(() => admDecidir('aprobado')); await pr.waitForTimeout(800);
 t('…ni a la fuerza', (await leer('legalizaciones/' + ANA + '__' + V7 + ':viaje')).estado === 'pendiente');
 
+// 7. v115: botón de Colaboradores en Inicio (se prueba en otro viaje abierto de Ana)
+await pa.evaluate(async hoy => { const v = nuevoViaje({ cliente: 'Abbott', cot: '12-3', servicio: 'Mantenimiento', ciudad: 'Bogotá', inicio: hoy, fin: hoy, trabajador: 'Ana Prueba', colab: ['luis@sistronic.com.co'] }); S.viajes.push(v); S.activo = v.id; await guardar(); ponerModoAdmin(false); tab = 'inicio'; render(); }, hoy);
+await pa.waitForTimeout(300); if (SHOT) await pa.screenshot({ path: path.join(SHOT, '8-ana-inicio-boton.png') });
+t('Inicio tiene el botón Colaboradores con el número', await pa.evaluate(() => { const b = document.querySelector('[data-act="co-gestion"]'); return !!b && /1/.test(b.querySelector('.qa-n')?.textContent || ''); }));
+await pa.click('[data-act="co-gestion"]'); await pa.waitForTimeout(400);
+await pa.fill('#sheet #co-correo', APR); await pa.click('#sheet [data-act="co-agregar"]'); await pa.waitForTimeout(800);
+if (SHOT) await pa.screenshot({ path: path.join(SHOT, '9-ana-colaboradores-desde-inicio.png') });
+t('desde Inicio se agrega un colaborador y la hoja se actualiza', await pa.evaluate(e => viaje().colab.includes(e) && /administracion@/.test($('#sheet').innerText), APR));
+
 console.log('errores:', errs);
 await b.close(); srv.close(); await env.cleanup();
 console.log(`\n${ok} pruebas bien, ${mal} mal`);
