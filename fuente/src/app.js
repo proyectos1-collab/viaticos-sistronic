@@ -586,7 +586,7 @@ function vDriveComunCfg() {
     return `<div class="row" style="justify-content:space-between;flex-wrap:nowrap;font-size:13px;padding:4px 0;border-bottom:1px solid #eee"><span>${ic} ${esc(u.nombre || u.email)}</span><span class="hint" style="margin:0;text-align:right">${esc(t)}</span></div>`; };
   return `<h2>Carpeta común de Drive</h2>
   <div class="card form" id="comun-cfg">
-    <p class="hint" style="margin:0">Todas las cuentas, las de hoy y las nuevas, suben sus viajes a esta carpeta, cada persona en su propia subcarpeta. Al abrir la app, a cada persona se le pasan ahí todas las carpetas de viajes que tenía en su Drive (en curso y aprobadas), con los mismos enlaces.</p>
+    <p class="hint" style="margin:0">Todas las cuentas, las de hoy y las nuevas, suben sus viajes a esta carpeta, en una carpeta por año (ej. 2026) con los viajes de todas las personas. Al abrir la app, a cada persona se le pasan ahí todas las carpetas de viajes que tenía en su Drive (en curso y aprobadas), con los mismos enlaces. Si dos personas tienen el mismo proyecto, quedan en la misma carpeta.</p>
     <label class="field"><span>Enlace de la carpeta</span><input id="comun-url" inputmode="url" autocapitalize="off" value="${cm ? 'https://drive.google.com/drive/folders/' + esc(cm.id) : ''}" placeholder="https://drive.google.com/drive/folders/..."></label>
     ${cm ? `<div class="note ok" style="margin:0">📁 <b>${esc(cm.nombre)}</b> · activa${cm.desde ? ' desde ' + esc(fechaCorta(cm.desde)) : ''}</div>` : ''}
     <div class="row"><button class="btn primary" data-act="comun-guardar" ${ocup ? 'disabled' : ''}>Guardar para todas las cuentas</button>${cm ? `<button class="btn" data-act="comun-quitar" ${ocup ? 'disabled' : ''}>Quitar</button>` : ''}</div>
@@ -1097,7 +1097,7 @@ async function enviarFinalCortes() {
   driveSubiendo = true; pdfSubidos = []; driveTipo = 'xlsx'; driveViaje = S.activo; driveCtx = { tipo: 'final', viajeId: S.activo, corteId: k ? k.id : '' }; correoEstado = null; driveUltimo = { estado: 'subiendo' }; render();
   try {
     const cfg = driveCfg(), sub = carpetaProyecto(v), mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-    const [dNom, dId] = await destinoDrive();
+    const [dNom, dId] = await destinoDrive(v);
     const subir = async ({ blob, nombre }) => { const bytes = await zipCrcFix(new Uint8Array(await blob.arrayBuffer())); return { ...(await GW.subir(bytes, nombre, mime, dNom, dId, sub)), nombre }; };
     const dest = [dNom, dId, sub], avisoPDF = t => { driveUltimo = { estado: 'subiendo', txt: t }; render(); };
     // PDF de facturas del último corte y de los cortes anteriores que aún no lo tengan
@@ -3401,7 +3401,7 @@ async function subirDrive(tipo, corteId) {
     const base = carpetaProyecto(v); // siempre en la carpeta del proyecto (la misma que se actualiza en vivo)
     const sub = tipo === 'backup' ? 'Copias de seguridad' : cortesDe(v0).length ? carpetaProyecto(v0) : base;
     // v112: la copia de seguridad personal siempre va al Drive de la persona (tiene cédula y datos privados)
-    const [dNom, dId] = tipo === 'backup' ? [carpetaPropia(), ''] : await destinoDrive();
+    const [dNom, dId] = tipo === 'backup' ? [carpetaPropia(), ''] : await destinoDrive(v0);
     if (tipo !== 'backup') await subirFacturasPDF(vx, dNom, dId, sub, t => { driveUltimo = { estado: 'subiendo', txt: t }; render(); });
     driveUltimo = { estado: 'subiendo' }; render();
     const b64 = await blobB64(blob), mime = blob.type || 'application/octet-stream';
@@ -3485,51 +3485,34 @@ function programarVivo(ms = VIVO_MS) {
   clearTimeout(vivoTimer); vivoLimite = t; vivoTimer = setTimeout(() => { vivoTimer = null; correrVivo(); }, Math.max(0, t - ahora));
 }
 /* v112: carpeta común de Drive. El administrador principal pega el enlace en Configuración y queda en config/empresa (driveComun).
-   Todas las cuentas suben ahí sus viajes, cada persona en su propia subcarpeta (se reconoce por appProperties viaticosPersona = correo).
-   Al abrir la app, cada persona pasa a la carpeta común TODO lo que tenía en su carpeta de viáticos (viajes en curso y aprobados),
+   Todas las cuentas suben ahí sus viajes, en una carpeta por año (ej. "2026", por la fecha de inicio del viaje) con los viajes de todas las personas juntos
+   (pedido de Andres). Al abrir la app, cada persona pasa a la carpeta común TODO lo que tenía en su carpeta de viáticos (viajes en curso y aprobados),
    moviendo carpetas completas: mismos archivos, mismos enlaces. "Sistema de la app" y las copias de seguridad se quedan en su Drive. */
 const comunCfg = () => { const d = central().driveComun; return d && d.id ? d : null; };
 const comunNombre = () => (comunCfg() || {}).nombre || 'Carpeta común';
 const FOLDER_MIME = 'application/vnd.google-apps.folder';
-const nombrePersonaDrive = () => { const p = perfil() || {}; return String(p.name || p.nombre || correoActual().split('@')[0] || 'Sin nombre').replace(/^sistronic\s+/i, '').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || correoActual(); };
-let personaProm = null, personaKey = '';
-function carpetaPersona() {
-  const cm = comunCfg(), email = correoActual(); if (!cm || !email) return Promise.reject(new Error('No hay carpeta común'));
-  const key = cm.id + '|' + email;
-  if (!personaProm || personaKey !== key) {
-    personaKey = key;
-    personaProm = (async () => {
-      const lk = 'drive:persona:' + key, ya = GW.ls(lk);
-      if (ya) { const f = await vivoGet(ya, 'id,trashed,parents'); if (f && (f.parents || []).includes(cm.id)) return ya; }
-      await GW.verificar(cm.id); // da un mensaje claro si no la tiene compartida como Editor
-      const q = `'${cm.id}' in parents and mimeType = '${FOLDER_MIME}' and trashed = false and appProperties has { key='viaticosPersona' and value='${GW.q(email)}' }`;
-      const buscar = async () => (await GW.api('GET', `${DRIVE}?${GW.TODAS}&orderBy=createdTime&fields=files(id,ownedByMe)&q=${encodeURIComponent(q)}`)).files || [];
-      let fs = await buscar(), id;
-      if (fs.length) id = fs[0].id;
-      else {
-        id = (await GW.api('POST', `${DRIVE}?supportsAllDrives=true&fields=id`, JSON.stringify({ name: nombrePersonaDrive(), mimeType: FOLDER_MIME, parents: [cm.id], appProperties: { viaticosPersona: email } }), JSON_CT)).id;
-        // Otro equipo de la misma persona pudo crearla al mismo tiempo: se queda la más antigua
-        try { fs = await buscar(); if (fs.length > 1 && fs[0].id !== id) { await aPapelera(id); id = fs[0].id; } } catch {}
-      }
-      GW.ls(lk, id); return id;
-    })().catch(e => { personaProm = null; throw e; });
-  }
-  return personaProm;
+const anioViaje = v => { const a = String((v && (v.anio || v.inicio)) || '').match(/^(\d{4})/); return a ? a[1] : String(new Date().getFullYear()); };
+let comunOk = '';
+// Carpeta del año dentro de la carpeta común (la crea quien la necesite primero; si dos la crean a la vez se queda la más antigua)
+async function carpetaAnio(v) {
+  const cm = comunCfg(); if (!cm || !correoActual()) throw new Error('No hay carpeta común');
+  if (comunOk !== cm.id) { await GW.verificar(cm.id); comunOk = cm.id; } // da un mensaje claro si no la tiene compartida como Editor
+  return GW.carpeta(anioViaje(v), cm.id);
 }
 // Carpeta donde se suben los viajes: [nombre para mostrar, id] ('' = carpeta propia por nombre en Mi unidad)
-async function destinoDrive() {
-  if (comunCfg()) { try { await migrarComun(); return [comunNombre() + ' / ' + nombrePersonaDrive(), await carpetaPersona()]; } catch (e) { if (!esSinPermiso(e)) throw e; drvError(e); } }
+async function destinoDrive(v) {
+  if (comunCfg()) { try { await migrarComun(); return [comunNombre() + ' / ' + anioViaje(v), await carpetaAnio(v)]; } catch (e) { if (!esSinPermiso(e)) throw e; drvError(e); } }
   const c = driveCfg(); return [c.carpetaId ? c.carpetaNombre || 'Carpeta compartida' : c.carpeta || 'Viáticos Sistronic', c.carpetaId || ''];
 }
 const esSinPermiso = e => !!e && (e.status === 403 || e.status === 404 || /Editor|No se encontró|compartid/.test(e.message || ''));
-async function vivoRaiz() {
+async function vivoRaiz(v) {
   if (comunCfg()) {
-    try { await migrarComun(); return await carpetaPersona(); }
+    try { await migrarComun(); return await carpetaAnio(v); }
     catch (e) { if (!esSinPermiso(e)) throw e; drvError(e); } // sin permiso de Editor: sigue en su Drive y se pasa cuando se lo den
   }
   const c = driveCfg(); return c.carpetaId ? (await GW.verificar(c.carpetaId)).id : GW.carpeta(c.carpeta || 'Viáticos Sistronic', 'root');
 }
-const vivoRuta = v => { const c = driveCfg(), st = drvEstado(); return (comunCfg() && !(st && st.estado === 'sinpermiso') ? comunNombre() + ' / ' + nombrePersonaDrive() : c.carpetaId ? c.carpetaNombre || 'Carpeta compartida' : c.carpeta || 'Viáticos Sistronic') + ' / ' + carpetaProyecto(v); };
+const vivoRuta = v => { const c = driveCfg(), st = drvEstado(); return (comunCfg() && !(st && st.estado === 'sinpermiso') ? comunNombre() + ' / ' + anioViaje(v) : c.carpetaId ? c.carpetaNombre || 'Carpeta compartida' : c.carpeta || 'Viáticos Sistronic') + ' / ' + carpetaProyecto(v); };
 /* Migración a la carpeta común (una vez por cuenta y carpeta en cada equipo; si otro equipo ya movió todo, aquí solo se pone al día driveVivo) */
 const MIGC = { estado: '', hechos: 0, total: 0, omitidos: 0, msg: '', visto: false };
 const migcKey = () => 'drive:comun:mig:' + correoActual() + ':' + ((comunCfg() || {}).id || '');
@@ -3559,7 +3542,8 @@ async function listarHijos(id, extra = '') {
 }
 async function migrarComunAhora() {
   const cm = comunCfg(); if (!cm || !navigator.onLine || !GW.valido()) return;
-  const dest = await carpetaPersona(), c = driveCfg(), cambiosId = {};
+  await GW.verificar(cm.id); comunOk = cm.id;
+  const c = driveCfg(), cambiosId = {}, anios = {};
   // Carpetas de origen: la carpeta de viáticos de Mi unidad, la carpeta compartida que había elegido y las de cada viaje
   const origenes = new Set();
   for (const nom of new Set([carpetaPropia(), 'Viáticos Sistronic'])) {
@@ -3567,26 +3551,30 @@ async function migrarComunAhora() {
     fs.forEach(f => origenes.add(f.id));
   }
   if (c.carpetaId && c.carpetaId !== cm.id) origenes.add(c.carpetaId);
-  origenes.delete(dest); origenes.delete(cm.id);
+  origenes.delete(cm.id);
   const items = [];
   for (const o of origenes) {
     let hijos = []; try { hijos = await listarHijos(o); } catch (e) { console.error(e); continue; }
     for (const f of hijos) if (!NO_MOVER().has(f.name)) items.push({ ...f, de: o });
   }
-  // Carpetas de viajes que estén en otra parte (p. ej. una carpeta compartida vieja)
+  // Carpetas de viajes que estén en otra parte (p. ej. una carpeta compartida vieja), si no están ya en la carpeta común
+  const enComun = async id => { const f = await vivoGet(id, 'id,parents'); const p = f && (f.parents || [])[0]; if (!p) return false; if (p === cm.id) return true; const pp = await vivoGet(p, 'id,parents'); return !!pp && (pp.parents || []).includes(cm.id); };
   for (const v of S.viajes) {
     const id = v.driveVivo && v.driveVivo.carpetaId; if (!id || items.some(x => x.id === id)) continue;
-    const f = await vivoGet(id, 'id,name,mimeType,ownedByMe,parents,trashed'); if (!f) continue;
-    const p = (f.parents || [])[0]; if (p && p !== dest) items.push({ ...f, de: p });
+    const f = await vivoGet(id, 'id,name,mimeType,ownedByMe,parents,trashed'); if (!f || await enComun(id)) continue;
+    const p = (f.parents || [])[0]; if (p) items.push({ ...f, de: p });
   }
+  // Año de cada carpeta: el del viaje que la usa (por id o por nombre); si no se sabe, el año en curso
+  const anioDe = f => { const v = S.viajes.find(x => x.driveVivo && x.driveVivo.carpetaId === f.id) || S.viajes.find(x => carpetaProyecto(x) === f.name) || S.viajes.find(x => x.driveVivo && (x.driveVivo.xlsxId === f.id || x.driveVivo.pdfId === f.id)); return anioViaje(v); };
   MIGC.estado = items.length ? 'moviendo' : ''; MIGC.total = items.length; MIGC.hechos = 0; MIGC.omitidos = 0; if (items.length) render();
-  const enDest = async nom => (await listarHijos(dest, ` and name = '${GW.q(nom)}' and mimeType = '${FOLDER_MIME}'`))[0];
+  const enDest = async (dest, nom) => (await listarHijos(dest, ` and name = '${GW.q(nom)}' and mimeType = '${FOLDER_MIME}'`))[0];
   for (const f of items) {
     try {
       if (!f.ownedByMe) { MIGC.omitidos++; continue; } // de otra persona: Google no deja moverlo
-      const ya = f.mimeType === FOLDER_MIME ? await enDest(f.name) : null;
+      const a = anioDe(f), dest = anios[a] || (anios[a] = await GW.carpeta(a, cm.id));
+      const ya = f.mimeType === FOLDER_MIME ? await enDest(dest, f.name) : null;
       if (!ya) await moverA(f.id, f.de, dest);
-      else { // ya existe una carpeta con ese nombre (la creó otro equipo): se pasan los archivos y la vieja vacía va a la papelera
+      else { // ya existe una carpeta con ese nombre (de otro equipo o de otra persona del mismo proyecto): se pasan los archivos y la vieja vacía va a la papelera
         for (const h of await listarHijos(f.id)) if (h.ownedByMe) await moverA(h.id, f.id, ya.id);
         if (!(await listarHijos(f.id)).length) await aPapelera(f.id);
         cambiosId[f.id] = ya.id;
@@ -3594,12 +3582,13 @@ async function migrarComunAhora() {
       MIGC.hechos++; pintarMigc();
     } catch (e) { console.error(e); MIGC.omitidos++; }
   }
-  // driveVivo de cada viaje queda apuntando a la carpeta nueva, para que no se vuelva a crear
+  // driveVivo de cada viaje queda apuntando a la carpeta nueva (raiz = carpeta del año), para que no se vuelva a crear
   let cambio = false;
   for (const v of S.viajes) {
     const dv = v.driveVivo; if (!dv || !dv.carpetaId) continue;
-    const nuevo = cambiosId[dv.carpetaId] || dv.carpetaId, f = await vivoGet(nuevo, 'id,parents,trashed').catch(() => null);
-    if (f && (f.parents || []).includes(dest) && (dv.raiz !== dest || dv.carpetaId !== nuevo)) { v.driveVivo = { ...dv, raiz: dest, carpetaId: nuevo }; cambio = true; }
+    const nuevo = cambiosId[dv.carpetaId] || dv.carpetaId, f = await vivoGet(nuevo, 'id,parents,trashed').catch(() => null), p = f && (f.parents || [])[0];
+    if (!p || !(await vivoGet(p, 'id,parents').catch(() => null) || {}).parents?.includes(cm.id)) continue;
+    if (dv.raiz !== p || dv.carpetaId !== nuevo) { v.driveVivo = { ...dv, raiz: p, carpetaId: nuevo }; cambio = true; }
   }
   if (cambio) await guardar();
   try { localStorage.setItem(migcKey(), new Date().toISOString()); } catch {}
@@ -3619,7 +3608,7 @@ function drvError(e) { const cm = comunCfg(); if (!cm) return; const sin = esSin
 function pintarMigc() { const el = document.getElementById('migc-card'); if (el) el.outerHTML = vMigcCard() || '<span id="migc-card"></span>'; }
 function vMigcCard() {
   if (MIGC.estado === 'moviendo') return `<div class="note" id="migc-card">📦 <b>Pasando sus viajes a la carpeta común</b><div class="vbar" style="height:8px;background:#eee;border-radius:5px;overflow:hidden;margin:6px 0"><i style="display:block;height:100%;width:${MIGC.total ? Math.round(100 * MIGC.hechos / MIGC.total) : 0}%;background:var(--red,#e20214)"></i></div><small>${MIGC.hechos} de ${MIGC.total} · no cierre la app. Se mueven las carpetas completas: los enlaces que ya se enviaron siguen funcionando.</small></div>`;
-  if (MIGC.estado === 'hecho' && !MIGC.visto) return `<div class="note ok" id="migc-card">✔ <b>Listo:</b> ${MIGC.hechos} ${MIGC.hechos === 1 ? 'carpeta pasó' : 'carpetas pasaron'} a "${esc(comunNombre())} / ${esc(nombrePersonaDrive())}".${MIGC.omitidos ? ` ${MIGC.omitidos} no se pudieron mover (son de otra persona o Google no lo permitió) y se quedaron donde estaban.` : ''}<div class="row" style="margin-top:8px"><button class="btn" data-act="migc-ok">Entendido</button></div></div>`;
+  if (MIGC.estado === 'hecho' && !MIGC.visto) return `<div class="note ok" id="migc-card">✔ <b>Listo:</b> ${MIGC.hechos} ${MIGC.hechos === 1 ? 'carpeta pasó' : 'carpetas pasaron'} a "${esc(comunNombre())}" (una carpeta por año).${MIGC.omitidos ? ` ${MIGC.omitidos} no se pudieron mover (son de otra persona o Google no lo permitió) y se quedaron donde estaban.` : ''}<div class="row" style="margin-top:8px"><button class="btn" data-act="migc-ok">Entendido</button></div></div>`;
   return '';
 }
 async function vivoGet(id, campos) { if (!id) return null; try { const f = await GW.api('GET', `${DRIVE}/${id}?supportsAllDrives=true&fields=${campos}`); return f.trashed ? null : f; } catch (e) { if (e.status === 404) return null; throw e; } }
@@ -3633,7 +3622,7 @@ const papeleraLeer = () => { try { return JSON.parse(localStorage.getItem(papele
 const papeleraGuardar = l => { try { localStorage.setItem(papeleraKey(), JSON.stringify(l)); } catch {} };
 function papeleraAgregar(v) {
   const dv = v.driveVivo || {}, otros = S.viajes.filter(x => x.id !== v.id);
-  papeleraGuardar([...papeleraLeer(), { id: v.id, nombre: carpetaProyecto(v), carpetaId: dv.carpetaId || '', archivos: [dv.xlsxId, dv.pdfId].filter(Boolean),
+  papeleraGuardar([...papeleraLeer(), { id: v.id, nombre: carpetaProyecto(v), anio: anioViaje(v), carpetaId: dv.carpetaId || '', archivos: [dv.xlsxId, dv.pdfId].filter(Boolean),
     compartida: otros.some(x => carpetaProyecto(x) === carpetaProyecto(v) || (dv.carpetaId && x.driveVivo && x.driveVivo.carpetaId === dv.carpetaId)), fecha: Date.now() }]);
 }
 let papeleraCorriendo = false;
@@ -3641,9 +3630,10 @@ async function papeleraProcesar(conToque) {
   const l = papeleraLeer(); if (!l.length || papeleraCorriendo || !navigator.onLine || (!conToque && !GW.valido())) return;
   papeleraCorriendo = true; const quedan = [];
   try {
-    const raiz = await vivoRaiz();
+    const raices = {};
     for (const x of l) {
       try {
+        const raiz = raices[x.anio || ''] || (raices[x.anio || ''] = await vivoRaiz(x.anio ? { anio: x.anio } : null));
         const carpetas = new Set(x.carpetaId ? [x.carpetaId] : []);
         for (const f of await hijosDe(raiz, ` and name = '${GW.q(x.nombre)}' and mimeType = 'application/vnd.google-apps.folder'`)) carpetas.add(f.id);
         if (x.compartida) { for (const id of x.archivos) await aPapelera(id); continue; }
@@ -3660,19 +3650,22 @@ async function papeleraProcesar(conToque) {
 }
 // Carpeta del viaje: la misma de siempre; si cambió el nombre del proyecto, se renombra
 async function vivoCarpeta(v, dv, raiz) {
-  const nom = carpetaProyecto(v), car = await vivoGet(dv.carpetaId, 'id,name,trashed');
+  const nom = carpetaProyecto(v), car = await vivoGet(dv.carpetaId, 'id,name,trashed,parents,ownedByMe');
   if (!car) return GW.carpeta(nom, raiz);
-  if (car.name === nom) return car.id;
+  const antes = (car.parents || [])[0] || '', mismoLugar = antes === raiz;
+  if (car.name === nom && mismoLugar) return car.id;
   const otro = S.viajes.some(x => x !== v && x.driveVivo && x.driveVivo.carpetaId === car.id);
+  // v112: en la carpeta común otras personas pueden tener archivos en la misma carpeta del proyecto: esa carpeta no se renombra ni se mueve
+  const ajenos = comunCfg() ? (await listarHijos(car.id)).some(f => !f.ownedByMe) : false;
   const ya = await hijosDe(raiz, ` and name = '${GW.q(nom)}' and mimeType = 'application/vnd.google-apps.folder'`);
-  if (!otro && !ya.length) {
-    await GW.api('PATCH', `${DRIVE}/${car.id}?supportsAllDrives=true&fields=id`, JSON.stringify({ name: nom }), JSON_CT);
-    GW.ls('folder:' + raiz + ':' + car.name, null); GW.ls('folder:' + raiz + ':' + nom, car.id); return car.id;
+  if (!otro && !ajenos && !ya.length && (mismoLugar || car.ownedByMe)) {
+    await GW.api('PATCH', `${DRIVE}/${car.id}?supportsAllDrives=true&fields=id${mismoLugar ? '' : `&addParents=${raiz}&removeParents=${antes}`}`, JSON.stringify({ name: nom }), JSON_CT);
+    GW.ls('folder:' + antes + ':' + car.name, null); GW.ls('folder:' + raiz + ':' + nom, car.id); return car.id;
   }
-  // Ya existe una carpeta con el nombre nuevo (u otro viaje usa esta): se mueven los archivos de este viaje
+  // Ya existe una carpeta con el nombre nuevo (u otro viaje o persona usa esta): se mueven los archivos de este viaje
   const nuevo = ya.length ? ya[0].id : await GW.carpeta(nom, raiz);
-  for (const id of [dv.xlsxId, dv.pdfId].filter(Boolean)) await GW.api('PATCH', `${DRIVE}/${id}?addParents=${nuevo}&removeParents=${car.id}&supportsAllDrives=true&fields=id`, '{}', JSON_CT).catch(() => {});
-  if (!otro && !(await hijosDe(car.id)).length) { await aPapelera(car.id); GW.ls('folder:' + raiz + ':' + car.name, null); }
+  for (const id of [dv.xlsxId, dv.pdfId].filter(Boolean)) await moverA(id, car.id, nuevo).catch(() => {});
+  if (!otro && !ajenos && !(await hijosDe(car.id)).length) { await aPapelera(car.id); GW.ls('folder:' + antes + ':' + car.name, null); }
   return nuevo;
 }
 // Nombre que no choque con un archivo de otro (p. ej. una legalización vieja aprobada con el mismo nombre)
@@ -3699,8 +3692,9 @@ async function vivoViaje(v, forzar) {
   const st = vivoLS(v.id), fx = firmaVivo(v), fp = firmaPDFVivo(v);
   if (!forzar && v.driveVivo && st.firma === fx && st.pdf === fp) return false;
   VIVO[v.id] = { estado: 'subiendo' }; pintarVivo();
-  const raiz = await vivoRaiz(), antes = JSON.stringify(v.driveVivo || null);
-  const dv = v.driveVivo && v.driveVivo.raiz === raiz ? { ...v.driveVivo } : { raiz };
+  const raiz = await vivoRaiz(v), antes = JSON.stringify(v.driveVivo || null);
+  // v112: con carpeta común, si cambia el año del viaje se lleva su carpeta a la del año nuevo (mismos archivos)
+  const dv = v.driveVivo && (v.driveVivo.raiz === raiz || (comunCfg() && v.driveVivo.carpetaId)) ? { ...v.driveVivo, raiz } : { raiz };
   dv.carpetaId = await vivoCarpeta(v, dv, raiz);
   const vx = vistaAbierta(v), vacio = cortesDe(v).length && !vx.gastos.length;
   // Excel: siempre el mismo archivo
@@ -4338,7 +4332,7 @@ function vConfig() {
     <h2>Google Drive</h2>
     <div class="card form">
     ${comunCfg() ? (() => { const st = drvEstado(), sin = st && st.estado === 'sinpermiso'; return `<div class="field"><span>Carpeta de destino en Google Drive</span>
-      <div class="note ${sin ? 'falta' : 'ok'}" style="margin:0">📁 <b>${esc(comunNombre())}</b> › ${esc(nombrePersonaDrive())}<br><small>La fijó el administrador para toda la empresa.</small>${sin ? `<br>⚠️ Su cuenta aún no tiene permiso de Editor en esa carpeta. Mientras tanto sus archivos siguen en "${esc(carpetaPropia())}" de su Drive y se pasan solos cuando se lo den.` : ''}</div></div>
+      <div class="note ${sin ? 'falta' : 'ok'}" style="margin:0">📁 <b>${esc(comunNombre())}</b> › ${esc(anioViaje(viaje()))}<br><small>La fijó el administrador para toda la empresa. Cada año tiene su carpeta con los viajes de todos.</small>${sin ? `<br>⚠️ Su cuenta aún no tiene permiso de Editor en esa carpeta. Mientras tanto sus archivos siguen en "${esc(carpetaPropia())}" de su Drive y se pasan solos cuando se lo den.` : ''}</div></div>
       <div class="row"><button class="btn" data-act="comun-abrir">Abrir carpeta</button></div>`; })()
     : c.carpetaId ? `<div class="field"><span>Carpeta de destino en Google Drive</span>
       <div class="note ok" style="margin:0">📁 <b>${esc(c.carpetaNombre || 'Carpeta compartida')}</b> (compartida)</div></div>
@@ -4393,8 +4387,8 @@ async function limpBuscar() {
     for (const [e, u] of Object.entries(CURSO.usr || {})) for (const y of u.viajes || []) {
       if (y.cot || y.cliente) pref.push(`COT ${y.cot || 'sin COT'} ${y.cliente || ''}`.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim());
     }
-    // v112: con carpeta común se revisan las subcarpetas de todas las personas
-    const cm = comunCfg(), raices = cm ? (await listarHijos(cm.id, ` and mimeType = '${FOLDER_MIME}'`)).map(f => f.id) : [await vivoRaiz()], lim = Date.now() - 2 * 864e5, out = [];
+    // v112: con carpeta común se revisan las carpetas de cada año
+    const cm = comunCfg(), raices = cm ? (await listarHijos(cm.id, ` and mimeType = '${FOLDER_MIME}'`)).filter(f => /^\d{4}$/.test(f.name)).map(f => f.id) : [await vivoRaiz()], lim = Date.now() - 2 * 864e5, out = [];
     for (const raiz of raices) {
       let tok = '';
       do {
@@ -6365,7 +6359,7 @@ async function solSubirDrive(x) {
   if (SOL.subiendo[x._id] || !enAndroidGoogle() || !GW.valido()) return; SOL.subiendo[x._id] = 1;
   try {
     const v = S.viajes.find(y => y.id === x.viajeCreado) || S.viajes.find(y => y.solicitud && y.solicitud.id === x._id); if (!v) return;
-    const [carpeta, carpetaId] = await destinoDrive(), sub = carpetaProyecto(v);
+    const [carpeta, carpetaId] = await destinoDrive(v), sub = carpetaProyecto(v);
     const pdf = await GW.subir(await solPDF(x), solNombreArch(x, 'pdf'), 'application/pdf', carpeta, carpetaId, sub); // en Drive solo el PDF (pedido de Andres)
     await FBX.M.setDoc(FBX.M.doc(FBX.db, 'solicitudes', x._id), { arch: { pdf: pdf.link || '', carpeta: pdf.carpetaLink || '' } }, { merge: true });
   } finally { delete SOL.subiendo[x._id]; }
@@ -6987,7 +6981,7 @@ document.addEventListener('click', async e => {
     case 'comun-guardar': await comunGuardar(); break;
     case 'comun-quitar': admGuardar({ driveComun: null }, 'Carpeta común quitada. Cada persona vuelve a subir a su propio Drive (lo que ya se movió se queda en la carpeta común).'); break;
     case 'migc-ok': MIGC.visto = true; render(); break;
-    case 'comun-abrir': try { const [, id] = await destinoDrive(); Android.openUrl('https://drive.google.com/drive/folders/' + (id || comunCfg().id)); } catch (e) { toast(e.message || 'No se pudo abrir la carpeta'); } break;
+    case 'comun-abrir': try { const [, id] = await destinoDrive(viaje()); Android.openUrl('https://drive.google.com/drive/folders/' + (id || comunCfg().id)); } catch (e) { toast(e.message || 'No se pudo abrir la carpeta'); } break;
     case 'enc-abrir': encAbrir(); break;
     case 'enc-hecha': encMarcar(); break;
     case 'aviso-guardar': { const l = ($('#av-correos')?.value || '').split(/[\s,;]+/).map(x => x.trim().toLowerCase()).filter(Boolean), malos = l.filter(x => !correoValido(x)); if (malos.length) { toast('Revise: ' + malos.join(', ')); break; } admGuardar({ aviso: { correos: l, auto: !!$('#av-auto')?.checked } }, 'Guardado. Todas las apps lo toman al abrirse con internet.'); break; }
