@@ -1,5 +1,5 @@
 rules_version = '2';
-// Reglas de la base central de Viáticos Sistronic (fases 1, 2 y 3 + solicitudes de viáticos v78 + perfiles y nota contable v80 + perfiles personalizables v85
+// Reglas v111 de la base central de Viáticos Sistronic (fases 1, 2 y 3 + solicitudes de viáticos v78 + perfiles y nota contable v80 + perfiles personalizables v85
 // + v97: un viaje con legalización enviada o aprobada no se puede eliminar
 // + v100: registro de tiquetes aéreos asignados, para que un tiquete no se asigne en dos cuentas
 // + v105: el bloqueo de una legalización enviada usa la hora del servidor; "aprobado por" es siempre quien aprueba;
@@ -7,6 +7,8 @@ rules_version = '2';
 //   el administrador puede recuperar viajes y gastos desde la copia de seguridad
 // + v106: registro de facturas para avisar cuando dos personas legalizan la misma; resumen por OS para la app de Órdenes de servicio)
 // + v109: el administrador principal elimina del historial legalizaciones y solicitudes, y marca como borrados el viaje y los gastos de cualquier persona.
+// + v111: solicitudes en dos pasos: 1) el líder del área de quien pide (o el administrador principal) aprueba; 2) Administración revisa y queda aprobada.
+//   Si quien pide es líder, va directo al paso 2. La misma persona no firma los dos pasos.
 // Se pegan en Firebase › Firestore Database › Reglas y se tocan "Publicar".
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -92,19 +94,46 @@ service cloud.firestore {
       // v109: solo el administrador principal la elimina del historial
       allow delete: if esAdmin();
     }
-    // Solicitudes de viáticos FO-AD-02 (v78): la crea quien la pide; solo un aprobador la aprueba o la devuelve.
+    // v111: áreas y líderes (en config/empresa, que arma la app del administrador): liderDe {correo: líder}, lideres [...], revisores [...]
+    function empresa() { return get(/databases/$(database)/documents/config/empresa).data; }
+    function liderDe(e) { return empresa().get('liderDe', {}).get(e, ''); }
+    function esLider(e) { return e in empresa().get('lideres', []); }
+    function revisor() { return esAdmin() || (permitido() && correo() in empresa().get('revisores', ['administracion@sistronic.com.co'])); }
+    // Al enviar o reenviar: paso 1 con el líder de su área, o paso 2 si quien pide es líder; sin firma del paso 1.
+    // Las enviadas por versiones viejas (sin "paso") quedan en el paso 1 con el líder de su área.
+    function pasoOk(d) {
+      return !('paso' in d) || (d.get('aprob1', null) == null
+        && ((d.paso == 1 && d.get('lider', '') == liderDe(correo())) || (d.paso == 2 && esLider(correo()))));
+    }
+    function liderSol(d) { return d.get('lider', liderDe(d.email)); }
+    function noFirmoPaso1(d) { return d.get('aprob1', null) == null || d.aprob1.get('por', '') != correo(); }
+    // Solicitudes de viáticos FO-AD-02 (v78): la crea quien la pide; la aprueban o devuelven el líder (paso 1) y Administración (paso 2).
     // El trabajador puede corregirla o anularla mientras esté pendiente o devuelta, y marcar el viaje y los archivos cuando ya está aprobada.
     match /solicitudes/{id} {
-      allow read: if lector() || (permitido() && resource.data.email == correo());
+      allow read: if lector() || (permitido() && (resource.data.email == correo() || liderSol(resource.data) == correo()));
       allow create: if permitido() && request.resource.data.email == correo() && id.split('__')[0] == correo()
-        && request.resource.data.estado == 'pendiente'
+        && request.resource.data.estado == 'pendiente' && pasoOk(request.resource.data)
         && getAfter(/databases/$(database)/documents/config/consecutivos).data.get('ult', '') == id
         && getAfter(/databases/$(database)/documents/config/consecutivos).data.sv == request.resource.data.num;
       allow update: if (permitido() && resource.data.email == correo() && request.resource.data.email == correo()
-          && ((resource.data.estado in ['pendiente', 'devuelto'] && request.resource.data.estado in ['pendiente', 'anulado']
-               && request.resource.data.consecutivo == resource.data.consecutivo && request.resource.data.get('num', 0) == resource.data.get('num', 0))
+          && ((resource.data.estado in ['pendiente', 'devuelto'] && request.resource.data.consecutivo == resource.data.consecutivo
+               && request.resource.data.get('num', 0) == resource.data.get('num', 0)
+               && (request.resource.data.estado == 'anulado' || (request.resource.data.estado == 'pendiente' && pasoOk(request.resource.data))))
             || (resource.data.estado == 'aprobado' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['viajeCreado', 'arch']))))
-        || (aprobador() && resource.data.email != correo() && resource.data.estado in ['pendiente', 'aprobado', 'devuelto']
+        // Paso 1: el líder del área de quien pide, o el administrador principal. Aprueba (sigue pendiente, pasa al paso 2 con su firma en aprob1) o devuelve.
+        || (resource.data.email != correo() && resource.data.estado == 'pendiente' && resource.data.get('paso', 1) == 1
+          && (esAdmin() || (permitido() && liderSol(resource.data) != '' && liderSol(resource.data) == correo()))
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado', 'paso', 'nota', 'decididoPor', 'decididoEn', 'aprob1', 'aj', 'totalAprobado'])
+          && request.resource.data.decididoPor == correo()
+          && ((request.resource.data.estado == 'pendiente' && request.resource.data.paso == 2 && request.resource.data.aprob1.por == correo())
+            || (request.resource.data.estado == 'devuelto' && request.resource.data.get('paso', 1) == 1)))
+        // Paso 2: Administración (o el administrador principal), que no haya firmado el paso 1. Con su firma queda aprobada, o la devuelve.
+        || (resource.data.email != correo() && resource.data.estado == 'pendiente' && resource.data.get('paso', 1) == 2
+          && revisor() && noFirmoPaso1(resource.data)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado', 'nota', 'decididoPor', 'decididoEn', 'aprob', 'aj', 'totalAprobado'])
+          && request.resource.data.estado in ['aprobado', 'devuelto'] && request.resource.data.decididoPor == correo())
+        // Ya decidida: solo el administrador principal la cambia (por ejemplo, devolver una aprobada)
+        || (esAdmin() && resource.data.email != correo() && resource.data.estado in ['aprobado', 'devuelto']
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado', 'nota', 'decididoPor', 'decididoEn', 'aprob', 'aj', 'totalAprobado'])
           && request.resource.data.estado in ['aprobado', 'devuelto'] && request.resource.data.decididoPor == correo());
       // v109: solo el administrador principal la elimina del historial

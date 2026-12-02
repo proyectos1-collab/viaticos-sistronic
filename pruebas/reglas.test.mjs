@@ -12,6 +12,8 @@ await env.clearFirestore();
 await sembrar(async d => {
   await setDoc(doc(d, 'config/acceso'), { aprobadores: [APR], bloqueados: [], externos: [] });
   await setDoc(doc(d, 'config/consecutivos'), { sv: 5 });
+  // v111: Ana es de un área cuyo líder es Luis; Administración hace la revisión final
+  await setDoc(doc(d, 'config/empresa'), { admin: ADM, liderDe: { [ANA]: LUIS }, lideres: [LUIS], revisores: [APR] });
   // legalización antigua (antes de v105): sin hora del servidor
   await setDoc(doc(d, 'legalizaciones', ANA + '__vOld:viaje'), { email: ANA, estado: 'pendiente', enviadoMs: 1000 });
 });
@@ -48,8 +50,36 @@ await t('subir el contador apuntando a una solicitud que no se crea se rechaza',
 await t('solicitud nueva sin subir el contador se rechaza', assertFails(setDoc(doc(db(ANA), 'solicitudes', ANA + '__s3'), sol(ANA, 's3', 6))));
 await t('el trabajador corrige su solicitud sin cambiar el número', assertSucceeds(setDoc(doc(db(ANA), 'solicitudes', ANA + '__s1'), { ...sol(ANA, 's1', 6), d: '{"x":1}' })));
 await t('…y no puede cambiarle el número', assertFails(setDoc(doc(db(ANA), 'solicitudes', ANA + '__s1'), { ...sol(ANA, 's1', 6), num: 2 })));
-await t('aprobador aprueba la solicitud con su correo', assertSucceeds(setDoc(doc(db(APR), 'solicitudes', ANA + '__s1'), { estado: 'aprobado', decididoPor: APR, decididoEn: 'x' }, { merge: true })));
-await t('aprobador no puede poner otro correo en la solicitud', assertFails(setDoc(doc(db(APR), 'solicitudes', ANA + '__s1'), { estado: 'devuelto', decididoPor: ADM, decididoEn: 'x' }, { merge: true })));
+
+console.log('v111: solicitudes en dos pasos (líder → Administración)');
+const S1 = 'solicitudes/' + ANA + '__s1', p1 = q => ({ estado: 'pendiente', paso: 2, aprob1: { por: q, nombre: q, fecha: 'x' }, nota: '', decididoPor: q, decididoEn: 'x' });
+await t('Administración no puede aprobar en el paso del líder', assertFails(setDoc(doc(db(APR), S1), { estado: 'aprobado', decididoPor: APR, decididoEn: 'x' }, { merge: true })));
+await t('otra persona que no es el líder no aprueba el paso 1', assertFails(setDoc(doc(db('pepe@sistronic.com.co'), S1), p1('pepe@sistronic.com.co'), { merge: true })));
+await t('el líder no puede dejarla aprobada de una vez', assertFails(setDoc(doc(db(LUIS), S1), { estado: 'aprobado', decididoPor: LUIS, decididoEn: 'x' }, { merge: true })));
+await t('el líder no firma con otro correo', assertFails(setDoc(doc(db(LUIS), S1), p1(APR), { merge: true })));
+await t('el líder del área aprueba el paso 1', assertSucceeds(setDoc(doc(db(LUIS), S1), p1(LUIS), { merge: true })));
+await t('el líder lee la solicitud de su área', assertSucceeds(getDoc(doc(db(LUIS), S1))));
+await t('el líder no puede dar también el OK del paso 2', assertFails(setDoc(doc(db(LUIS), S1), { estado: 'aprobado', decididoPor: LUIS, decididoEn: 'y' }, { merge: true })));
+await t('la dueña no puede pasar su solicitud como aprobada por el líder', assertFails(setDoc(doc(db(ANA), S1), { ...sol(ANA, 's1', 6), paso: 2, aprob1: { por: LUIS } })));
+await t('Administración no puede poner otro correo', assertFails(setDoc(doc(db(APR), S1), { estado: 'aprobado', decididoPor: ADM, decididoEn: 'y' }, { merge: true })));
+await t('Administración da el OK final (paso 2)', assertSucceeds(setDoc(doc(db(APR), S1), { estado: 'aprobado', decididoPor: APR, decididoEn: 'y', aprob: { por: APR } }, { merge: true })));
+await t('ya aprobada, Administración no la puede devolver (solo el administrador)', assertFails(setDoc(doc(db(APR), S1), { estado: 'devuelto', decididoPor: APR, decididoEn: 'z' }, { merge: true })));
+{ // nuevas con paso: Ana (de un área) va al paso 1 con su líder; Luis (líder) va directo al paso 2
+  const nueva = async (e, id, n, extra) => { const d = db(e), b = writeBatch(d); b.set(doc(d, 'config/consecutivos'), { sv: n, ult: e + '__' + id }); b.set(doc(d, 'solicitudes', e + '__' + id), { ...sol(e, id, n), ...extra }); return b.commit(); };
+  await t('Ana no puede mandar su solicitud directo al paso 2', assertFails(nueva(ANA, 's4', 7, { paso: 2, lider: '', aprob1: null })));
+  await t('Ana no puede poner otro líder', assertFails(nueva(ANA, 's4', 7, { paso: 1, lider: APR, aprob1: null })));
+  await t('Ana envía al líder de su área (paso 1)', assertSucceeds(nueva(ANA, 's4', 7, { paso: 1, lider: LUIS, aprob1: null })));
+  await t('Luis (líder) envía directo a Administración (paso 2)', assertSucceeds(nueva(LUIS, 's5', 8, { paso: 2, lider: '', aprob1: null })));
+  await t('nadie aprueba lo suyo, ni siendo líder', assertFails(setDoc(doc(db(LUIS), 'solicitudes', LUIS + '__s5'), { estado: 'aprobado', decididoPor: LUIS, decididoEn: 'x' }, { merge: true })));
+  await t('Administración da el OK a la del líder con un solo paso', assertSucceeds(setDoc(doc(db(APR), 'solicitudes', LUIS + '__s5'), { estado: 'aprobado', decididoPor: APR, decididoEn: 'x', aprob: { por: APR } }, { merge: true })));
+  const S4 = 'solicitudes/' + ANA + '__s4';
+  await t('el administrador principal también aprueba el paso 1', assertSucceeds(setDoc(doc(db(ADM), S4), p1(ADM), { merge: true })));
+  await t('…pero no firma también el paso 2', assertFails(setDoc(doc(db(ADM), S4), { estado: 'aprobado', decididoPor: ADM, decididoEn: 'y' }, { merge: true })));
+  await t('Administración la devuelve en el paso 2', assertSucceeds(setDoc(doc(db(APR), S4), { estado: 'devuelto', nota: 'hotel', decididoPor: APR, decididoEn: 'y' }, { merge: true })));
+  await t('al corregirla, Ana no puede conservar la firma del paso 1', assertFails(setDoc(doc(db(ANA), S4), { ...sol(ANA, 's4', 7), paso: 2, lider: '', aprob1: { por: ADM } })));
+  await t('al corregirla vuelve al paso 1', assertSucceeds(setDoc(doc(db(ANA), S4), { ...sol(ANA, 's4', 7), paso: 1, lider: LUIS, aprob1: null })));
+  await t('el líder la devuelve en el paso 1', assertSucceeds(setDoc(doc(db(LUIS), S4), { estado: 'devuelto', nota: 'x', decididoPor: LUIS, decididoEn: 'z' }, { merge: true })));
+}
 
 console.log('Punto 2: recuperar desde la copia');
 await t('el administrador recupera un gasto de otra persona (marcado)', assertSucceeds(setDoc(doc(db(ADM), 'datos', LUIS, 'recs', 'g:z'), gasto('v9', Date.now(), { rest: ADM }))));

@@ -751,3 +751,15 @@ main:focus { outline: none; }
 .hist-ul{margin:0;padding-left:18px;font-size:13.5px;line-height:1.45}
 .btn.hist-rojo{background:var(--red);border-color:var(--red);color:#fff}
 .btn.hist-rojo[disabled]{background:var(--surface-2);border-color:var(--line);color:var(--muted);opacity:1}
+/* v111: recorrido de la solicitud (líder → Administración → OK) */
+.sol-rec .sr-h{font-size:12px;letter-spacing:.06em;font-weight:700;color:var(--muted,#5d6878);margin-bottom:8px}
+.sol-rec .sr-tl{margin-left:7px;padding-left:18px;border-left:2px solid var(--line,#d7dde6)}
+.sol-rec .sr-st{position:relative;margin-bottom:12px;font-size:14px}
+.sol-rec .sr-st:last-child{margin-bottom:0}
+.sol-rec .sr-st small{display:block;color:var(--muted,#5d6878);font-size:12.5px;margin-top:1px}
+.sol-rec .sr-st:before{content:'';position:absolute;left:-26px;top:2px;width:12px;height:12px;border-radius:50%;background:var(--line,#d7dde6);border:2px solid var(--surface,#fff)}
+.sol-rec .sr-st.sr-ok:before{background:#1a7f37}
+.sol-rec .sr-st.sr-now:before{background:#e8a200}
+.sol-rec .sr-st.sr-no:before{background:#b42318}
+.sol-rec .sr-st.sr-no b{color:#b42318}
+.area-card select{width:100%}
