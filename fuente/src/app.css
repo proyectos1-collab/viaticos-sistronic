@@ -780,3 +780,9 @@ main:focus { outline: none; }
 .co-ini-b span { display: grid; min-width: 0; font-weight: 600; }
 .co-ini-b small { color: var(--muted); font-weight: 400; font-size: 12.5px; }
 .co-ini-b i { font-style: normal; font-weight: 700; color: var(--accent); white-space: nowrap; }
+/* v115: botón de colaboradores en Inicio */
+.qa.qa5 { grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.qa.qa5 .qa-b i { width: 50px; height: 50px; }
+.qa-b i { position: relative; }
+.qa-n { position: absolute; top: -6px; right: -6px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; background: var(--navy); color: #fff; font-size: 11px; font-style: normal; display: grid; place-items: center; }
+.co-gestion .co-card { margin-top: 10px; }
