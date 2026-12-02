@@ -1,5 +1,5 @@
 rules_version = '2';
-// Reglas v111 de la base central de Viáticos Sistronic (fases 1, 2 y 3 + solicitudes de viáticos v78 + perfiles y nota contable v80 + perfiles personalizables v85
+// Reglas v114 de la base central de Viáticos Sistronic (fases 1, 2 y 3 + solicitudes de viáticos v78 + perfiles y nota contable v80 + perfiles personalizables v85
 // + v97: un viaje con legalización enviada o aprobada no se puede eliminar
 // + v100: registro de tiquetes aéreos asignados, para que un tiquete no se asigne en dos cuentas
 // + v105: el bloqueo de una legalización enviada usa la hora del servidor; "aprobado por" es siempre quien aprueba;
@@ -9,6 +9,8 @@ rules_version = '2';
 // + v109: el administrador principal elimina del historial legalizaciones y solicitudes, y marca como borrados el viaje y los gastos de cualquier persona.
 // + v111: solicitudes en dos pasos: 1) el líder del área de quien pide (o el administrador principal) aprueba; 2) Administración revisa y queda aprobada.
 //   Si quien pide es líder, va directo al paso 2. La misma persona no firma los dos pasos.
+// + v114: colaboradores: otras personas registran gastos en el viaje de un responsable (colección colab); ni el responsable
+//   ni sus colaboradores aprueban esa legalización.
 // Se pegan en Firebase › Firestore Database › Reglas y se tocan "Publicar".
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -85,7 +87,7 @@ service cloud.firestore {
       allow update: if (permitido() && resource.data.email == correo() && request.resource.data.email == correo()
           && resource.data.estado in ['pendiente', 'devuelto'] && request.resource.data.estado == 'pendiente'
           && request.resource.data.enviadoMs <= request.time.toMillis() + 120000 && request.resource.data.enviadoSrv == request.time)
-        || (aprobador() && resource.data.email != correo() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado', 'nota', 'decididoPor', 'decididoEn', 'firmado', 'aprob'])
+        || (aprobador() && resource.data.email != correo() && !(correo() in resource.data.get('colab', [])) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado', 'nota', 'decididoPor', 'decididoEn', 'firmado', 'aprob'])
           && request.resource.data.estado in ['aprobado', 'devuelto'] && request.resource.data.decididoPor == correo()
           && (resource.data.estado != 'aprobado' || request.resource.data.estado == 'aprobado' || esAdmin()))
         || (contador() && resource.data.estado == 'aprobado' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nc'])
@@ -175,6 +177,32 @@ service cloud.firestore {
     match /os/{o}/personas/{e} {
       allow read: if permitido();
       allow write: if permitido() && e == correo() && request.resource.data.email == correo();
+    }
+    // v114: colaboradores. colab/{correo__viaje} lo escribe solo el responsable (dueño del viaje) y lo leen él y sus colaboradores.
+    // Cada colaborador escribe sus gastos en colab/{k}/gastos/{id} (y la foto en colab/{k}/fotos/{id}) mientras la legalización
+    // del viaje no esté enviada ni aprobada; solo cambia los suyos. El responsable puede marcar uno como eliminado.
+    function colabDe(k) { return get(/databases/$(database)/documents/colab/$(k)).data; }
+    function duenoColab(k) { return k.split('__')[0]; }
+    function esColab(k) { return exists(/databases/$(database)/documents/colab/$(k)) && correo() in colabDe(k).colab; }
+    function colabAbierto(k) { return !legActiva(duenoColab(k), colabDe(k).vid + ':viaje') && !legActiva(duenoColab(k), colabDe(k).vid + ':final'); }
+    match /colab/{k} {
+      allow read: if lector() || (permitido() && (resource.data.email == correo() || correo() in resource.data.colab));
+      allow create, update: if permitido() && duenoColab(k) == correo() && request.resource.data.email == correo()
+        && request.resource.data.vid is string && k == correo() + '__' + request.resource.data.vid
+        && request.resource.data.colab is list && request.resource.data.colab.size() <= 30;
+      allow delete: if esAdmin();
+      match /gastos/{g} {
+        allow read: if lector() || (permitido() && (duenoColab(k) == correo() || esColab(k)));
+        allow create: if permitido() && esColab(k) && request.resource.data.por == correo() && request.resource.data.mod is number && colabAbierto(k);
+        allow update: if permitido() && colabAbierto(k) && request.resource.data.mod is number
+          && ((esColab(k) && resource.data.por == correo() && request.resource.data.por == correo())
+            || (duenoColab(k) == correo() && request.resource.data.por == resource.data.por && request.resource.data.x == true));
+      }
+      match /fotos/{g} {
+        allow read: if lector() || (permitido() && (duenoColab(k) == correo() || esColab(k)));
+        allow create: if permitido() && esColab(k) && request.resource.data.por == correo() && colabAbierto(k);
+        allow update: if permitido() && esColab(k) && resource.data.por == correo() && request.resource.data.por == correo() && colabAbierto(k);
+      }
     }
     // Perfil y resumen de cada persona: lo escribe solo esa persona; lo leen ella, los aprobadores y el administrador
     match /usuarios/{e} {
