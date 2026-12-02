@@ -762,6 +762,18 @@ main:focus { outline: none; }
 .hist-ul{margin:0;padding-left:18px;font-size:13.5px;line-height:1.45}
 .btn.hist-rojo{background:var(--red);border-color:var(--red);color:#fff}
 .btn.hist-rojo[disabled]{background:var(--surface-2);border-color:var(--line);color:var(--muted);opacity:1}
+/* v111: recorrido de la solicitud (líder → Administración → OK) */
+.sol-rec .sr-h{font-size:12px;letter-spacing:.06em;font-weight:700;color:var(--muted,#5d6878);margin-bottom:8px}
+.sol-rec .sr-tl{margin-left:7px;padding-left:18px;border-left:2px solid var(--line,#d7dde6)}
+.sol-rec .sr-st{position:relative;margin-bottom:12px;font-size:14px}
+.sol-rec .sr-st:last-child{margin-bottom:0}
+.sol-rec .sr-st small{display:block;color:var(--muted,#5d6878);font-size:12.5px;margin-top:1px}
+.sol-rec .sr-st:before{content:'';position:absolute;left:-26px;top:2px;width:12px;height:12px;border-radius:50%;background:var(--line,#d7dde6);border:2px solid var(--surface,#fff)}
+.sol-rec .sr-st.sr-ok:before{background:#1a7f37}
+.sol-rec .sr-st.sr-now:before{background:#e8a200}
+.sol-rec .sr-st.sr-no:before{background:#b42318}
+.sol-rec .sr-st.sr-no b{color:#b42318}
+.area-card select{width:100%}
 
 :root{padding-top:env(safe-area-inset-top,0px)}
 [hidden]{display:none!important}
@@ -1322,13 +1334,13 @@ function notiLegs(o) {
 }
 function notiSols(o) {
   if (!puede('apS')) return; const yo = correoActual();
-  notiRevisar('sols', Object.values(o).filter(x => x.estado === 'pendiente' && x.email !== yo).map(x => ({ id: 'S' + x._id, key: 'p' + (x.enviadoMs || x.enviado), t: x.enviado, titulo: `📝 ${notiNombre(x)} envió una solicitud de viáticos${x.consecutivo ? ' ' + x.consecutivo : ''}`, cuerpo: [notiSolTitulo(x), x.total ? fmtCOP(x.total) : ''].filter(Boolean).join(' · '), ir: { panel: 'sol', id: x._id } })));
+  notiRevisar('sols', Object.values(o).filter(x => solMeToca(x, yo)).map(x => ({ id: 'S' + x._id, key: 'p' + (x.enviadoMs || x.enviado) + (solPaso(x) === 2 && x.aprob1 ? 'r' : ''), t: solPaso(x) === 2 && x.aprob1 ? x.aprob1.fecha : x.enviado, titulo: solPaso(x) === 2 && x.aprob1 ? `📝 Solicitud${x.consecutivo ? ' ' + x.consecutivo : ''} de ${notiNombre(x)} lista para su revisión` : `📝 ${notiNombre(x)} envió una solicitud de viáticos${x.consecutivo ? ' ' + x.consecutivo : ''}`, cuerpo: [notiSolTitulo(x), x.total ? fmtCOP(x.total) : ''].filter(Boolean).join(' · '), ir: { panel: 'sol', id: x._id } })));
 }
 function notiMisLegs(l) {
   notiRevisar('misLegs', l.filter(x => /^(aprobado|devuelto)$/.test(x.estado) && x.decididoEn).map(x => ({ id: 'ML' + x._id, key: x.estado + x.decididoEn, t: x.decididoEn, titulo: x.estado === 'aprobado' ? '✔ Le aprobaron la legalización' : '↩ Le devolvieron la legalización', cuerpo: [notiLegTitulo(x), x.estado === 'devuelto' && x.nota ? 'Motivo: ' + x.nota : ''].filter(Boolean).join(' · '), ir: { viaje: x.viajeId } })));
 }
 function notiMisSols(o) {
-  notiRevisar('misSols', Object.values(o).filter(x => /^(aprobado|devuelto)$/.test(x.estado) && x.decididoEn).map(x => ({ id: 'MS' + x._id, key: x.estado + x.decididoEn, t: x.decididoEn, titulo: x.estado === 'aprobado' ? `✔ Le aprobaron la solicitud de viáticos${x.consecutivo ? ' ' + x.consecutivo : ''}` : `↩ Le devolvieron la solicitud${x.consecutivo ? ' ' + x.consecutivo : ''}`, cuerpo: [x.estado === 'aprobado' && x.totalAprobado ? 'Anticipo aprobado ' + fmtCOP(x.totalAprobado) : notiSolTitulo(x), x.estado === 'devuelto' && x.nota ? 'Motivo: ' + x.nota : ''].filter(Boolean).join(' · '), ir: { sol: x._id } })));
+  notiRevisar('misSols', Object.values(o).filter(x => (/^(aprobado|devuelto)$/.test(x.estado) && x.decididoEn) || (solPaso(x) === 2 && x.aprob1)).map(x => solPaso(x) === 2 ? { id: 'MS' + x._id, key: 'p2' + x.aprob1.fecha, t: x.aprob1.fecha, titulo: `👍 ${String(x.aprob1.nombre || '').split(' ')[0] || 'Su líder'} aprobó su solicitud${x.consecutivo ? ' ' + x.consecutivo : ''}`, cuerpo: 'Pasó a revisión de Administración', ir: { sol: x._id } } : ({ id: 'MS' + x._id, key: x.estado + x.decididoEn, t: x.decididoEn, titulo: x.estado === 'aprobado' ? `✔ Le aprobaron la solicitud de viáticos${x.consecutivo ? ' ' + x.consecutivo : ''}` : `↩ Le devolvieron la solicitud${x.consecutivo ? ' ' + x.consecutivo : ''}`, cuerpo: [x.estado === 'aprobado' && x.totalAprobado ? 'Anticipo aprobado ' + fmtCOP(x.totalAprobado) : notiSolTitulo(x), x.estado === 'devuelto' && x.nota ? 'Motivo: ' + x.nota : ''].filter(Boolean).join(' · '), ir: { sol: x._id } })));
 }
 /* ----- v94: encuesta (Google Forms) -----
    El administrador pega el enlace en Configuración y la activa. A cada cuenta le llega una vez el aviso (campana y celular)
@@ -4893,7 +4905,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '110 (02/12/2026)';
+const APP_VERSION = '111 (02/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -5477,6 +5489,9 @@ function vExternosCfg() {
    conceptos, los proyectos/clientes, los días para el recordatorio y las cuentas bloqueadas (como huella SHA-256).
    Seguimiento: la app de cada persona deja en su Drive un resumen pequeño compartido solo con el administrador. */
 let CENTRAL = null;
+// v111: áreas por defecto (el administrador les pone líder y agrega otras) y quién revisa por defecto
+function areasBase() { return { ing: { nombre: 'Ingeniería', lider: '' }, com: { nombre: 'Comercial', lider: '' } }; }
+const REVISOR_BASE = 'administracion@sistronic.com.co';
 function limpiarCentral(d) {
   d = d && typeof d === 'object' ? d : {};
   const o = {}, txt = (x, n) => String(x == null ? '' : x).trim().slice(0, n);
@@ -5498,6 +5513,15 @@ function limpiarCentral(d) {
   if (d.aviso && typeof d.aviso === 'object') o.aviso = { correos: [...new Set((Array.isArray(d.aviso.correos) ? d.aviso.correos : []).map(x => String(x).trim().toLowerCase()).filter(correoValido))].slice(0, 30), auto: !!d.aviso.auto };
   if (d.encuesta && typeof d.encuesta === 'object' && encValida(d.encuesta.url)) o.encuesta = { url: txt(d.encuesta.url, 400), titulo: txt(d.encuesta.titulo, 120), activa: !!d.encuesta.activa, id: txt(d.encuesta.id, 40) };
   if (d.perfilesDef && typeof d.perfilesDef === 'object') { o.perfilesDef = {}; for (const [id, x] of Object.entries(d.perfilesDef).slice(0, 40)) { if (!/^[a-z0-9_]{2,24}$/.test(id) || !x || typeof x !== 'object') continue; const p = {}; for (const k of PERM_KEYS) if (x.p && x.p[k] === true) p[k] = true; o.perfilesDef[id] = { nombre: txt(x.nombre, 40) || 'Perfil', desc: txt(x.desc, 120), p }; } }
+  // v111: áreas con su líder, área de cada persona y quién hace la revisión final de las solicitudes (más liderDe/lideres para las reglas del servidor)
+  if (d.areas && typeof d.areas === 'object') { o.areas = {}; for (const [id, a] of Object.entries(d.areas).slice(0, 40)) { if (!/^[a-z0-9_]{2,24}$/.test(id) || !a || typeof a !== 'object') continue; const l = String(a.lider || '').trim().toLowerCase(); o.areas[id] = { nombre: txt(a.nombre, 40) || 'Área', lider: correoValido(l) ? l : '' }; } }
+  if (d.areaDe && typeof d.areaDe === 'object') { o.areaDe = {}; for (const [e, a] of Object.entries(d.areaDe).slice(0, 1000)) { const c = String(e).trim().toLowerCase(); if (correoValido(c) && /^[a-z0-9_]{2,24}$/.test(String(a))) o.areaDe[c] = String(a); } }
+  if (Array.isArray(d.revisores)) o.revisores = [...new Set(d.revisores.map(x => String(x).trim().toLowerCase()).filter(correoValido))].slice(0, 20);
+  if (o.areas || o.areaDe) {
+    const A = o.areas || areasBase(); o.liderDe = {};
+    for (const [e, a] of Object.entries(o.areaDe || {})) if (A[a] && A[a].lider && A[a].lider !== e) o.liderDe[e] = A[a].lider;
+    o.lideres = [...new Set(Object.values(A).map(a => a.lider).filter(Boolean))];
+  }
   return o;
 }
 function central() { if (!CENTRAL) { try { CENTRAL = limpiarCentral(JSON.parse(localStorage.getItem('central:cfg') || 'null')); } catch { CENTRAL = {}; } } return CENTRAL; }
@@ -6312,8 +6336,51 @@ function iaUsrTxt(u, comp) {
 // v85: pestañas Personas / Perfiles
 function vAdmUsuarios() {
   const t = USR.tab || 'personas';
-  const seg = `<div class="seg adm-seg usr-tabs" role="group"><button aria-pressed="${t === 'personas'}" data-act="usr-tab" data-v="personas">👤 Personas</button><button aria-pressed="${t === 'perfiles'}" data-act="usr-tab" data-v="perfiles">🪪 Perfiles</button></div>`;
-  return seg + (t === 'perfiles' ? vAdmPerfiles() : vAdmPersonas());
+  const seg = `<div class="seg adm-seg usr-tabs" role="group"><button aria-pressed="${t === 'personas'}" data-act="usr-tab" data-v="personas">👤 Personas</button><button aria-pressed="${t === 'perfiles'}" data-act="usr-tab" data-v="perfiles">🪪 Perfiles</button><button aria-pressed="${t === 'areas'}" data-act="usr-tab" data-v="areas">🏷️ Áreas</button></div>`;
+  return seg + (t === 'perfiles' ? vAdmPerfiles() : t === 'areas' ? vAdmAreas() : vAdmPersonas());
+}
+/* v111: áreas, líder de cada área y revisión final de las solicitudes de viáticos */
+let areaEstado = null;
+const correosConocidos = () => [...new Set([ADMIN_CORREO, ...USR.lista.map(u => u.email), ...Object.keys(perfilesMapa()), ...Object.keys(central().areaDe || {}), ...revisoresLista()])].filter(Boolean).sort((a, b) => nombreCorto(a).localeCompare(nombreCorto(b), 'es'));
+const optPersona = (sel, lista) => lista.map(e => `<option value="${esc(e)}" ${e === sel ? 'selected' : ''}>${esc(nombreCorto(e))} · ${esc(e.split('@')[0])}@</option>`).join('');
+function vAdmAreas() {
+  const A = areasCfg(), D = central().areaDe || {}, todos = correosConocidos(), ocup = areaEstado && areaEstado.estado === 'guardando', dis = ocup ? 'disabled' : '';
+  const sinArea = USR.lista.filter(u => u.email !== ADMIN_CORREO && !areaDe(u.email) && !lideresLista().includes(u.email) && !revisoresLista().includes(u.email) && permisosDe(u.email).sol);
+  let h = `<h2>Áreas y quién aprueba</h2><p class="hint" style="margin:0 0 10px">Las solicitudes de viáticos llegan primero al <b>líder del área</b> de quien las pide (y a usted). Después pasan a la <b>revisión final</b>, y con esa firma quedan aprobadas. Si quien pide es líder, va directo a la revisión final. Nadie aprueba lo suyo y la misma persona no firma los dos pasos.</p>`;
+  if (areaEstado) h += `<div class="note ${areaEstado.estado === 'ok' ? 'ok' : ''}">${areaEstado.estado === 'guardando' ? '<span class="spin"></span> Guardando…' : esc(areaEstado.msg)}</div>`;
+  for (const [id, a] of Object.entries(A)) {
+    const n = Object.values(D).filter(x => x === id).length;
+    h += `<div class="card form area-card"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:nowrap"><b>${esc(a.nombre)}</b><span class="chip st-SIS">${n} persona${n === 1 ? '' : 's'}</span></div>
+      <label class="field"><span>Líder</span><select data-area-lider="${esc(id)}" ${dis}><option value="">— Sin líder —</option>${optPersona(a.lider, todos)}</select></label>
+      ${a.lider ? '' : '<p class="hint" style="margin:0">Sin líder, las solicitudes de esta área le llegan solo a usted.</p>'}${a.lider && !permisosDe(a.lider).apS ? `<p class="hint" style="margin:0;color:#b42318">⚠ ${esc(nombreCorto(a.lider))} no tiene un perfil que apruebe solicitudes. Cámbielo en Personas.</p>` : ''}
+      ${!n && Object.keys(A).length > 1 ? `<button class="btn" data-act="area-quitar" data-id="${esc(id)}" ${dis}>Quitar esta área</button>` : ''}</div>`;
+  }
+  h += `<div class="card form"><b>Agregar área</b><div class="row" style="flex-wrap:nowrap;gap:6px"><input id="area-nueva" placeholder="Ej.: Proyectos, Servicio técnico" maxlength="40" style="flex:1;min-width:0"><button class="btn primary" data-act="area-agregar" style="flex:0 0 auto" ${dis}>+ Agregar</button></div></div>`;
+  const R = revisoresLista();
+  h += `<div class="card form"><b>Revisión final (Administración)</b><p class="hint" style="margin:0">Revisa todas las solicitudes después del líder y firma en REVISÓ. Usted también puede hacer cualquiera de los dos pasos.</p>
+    <div class="list">${R.map(e => `<div class="item"><span class="t">${esc(nombreCorto(e))}</span><span class="a">${R.length > 1 ? `<button class="btn" data-act="rev-quitar" data-e="${esc(e)}" ${dis}>Quitar</button>` : ''}</span><span class="s" style="grid-column:1/-1">${esc(e)}${permisosDe(e).apS ? '' : ' · <b style="color:#b42318">⚠ su perfil no aprueba solicitudes</b>'}</span></div>`).join('')}</div>
+    <label class="field"><span>Agregar a la revisión final</span><select data-rev-agregar="1" ${dis}><option value="">Elegir persona…</option>${optPersona('', todos.filter(e => !R.includes(e)))}</select></label></div>`;
+  h += `<h2>Área de cada persona</h2>${sinArea.length ? `<div class="note">⚠ ${sinArea.length} persona${sinArea.length === 1 ? '' : 's'} sin área: sus solicitudes le llegan solo a usted.</div>` : ''}
+  <div class="list">${USR.lista.filter(u => u.email !== ADMIN_CORREO).map(u => `<div class="item usr"><span class="t">${esc(u.nombre)}</span><span class="a"></span><span class="s" style="grid-column:1/-1">${esc(u.email)}</span>${vAreaSel(u.email)}</div>`).join('')}</div>`;
+  return h;
+}
+function vAreaSel(email) {
+  if (email === ADMIN_CORREO) return '';
+  const a = areaDe(email);
+  return `<label class="perfil-sel" style="grid-column:1/-1"><span>Área</span><select data-area-de="${esc(email)}" ${areaEstado && areaEstado.estado === 'guardando' ? 'disabled' : ''} ${a ? '' : 'style="color:#b42318"'}><option value="">Sin área</option>${Object.entries(areasCfg()).map(([k, t]) => `<option value="${esc(k)}" ${a === k ? 'selected' : ''}>${esc(t.nombre)}</option>`).join('')}</select></label>`;
+}
+async function guardarAreas(parcial, msg) {
+  if (!puede('usr')) return;
+  areaEstado = { estado: 'guardando' }; render();
+  try {
+    const base = { areas: areasCfg(), areaDe: central().areaDe || {}, revisores: revisoresLista() };
+    await guardarCentral({ ...base, ...parcial });
+    // Quien queda de líder o en la revisión final necesita un perfil que apruebe solicitudes
+    const nuevos = [...Object.values(areasCfg()).map(a => a.lider), ...revisoresLista()].filter(e => e && e !== ADMIN_CORREO && !permisosDe(e).apS);
+    if (nuevos.length) { const mapa = { ...perfilesMapa() }; for (const e of nuevos) if (rolDeCorreo(e) === 'ing') mapa[e] = 'lider'; await guardarCentral({ perfiles: mapa }); if (esAdminPrincipal()) await guardarAprobadores(aprobadoresDePerfiles()); fbSubirAcceso(); }
+    areaEstado = { estado: 'ok', msg: msg + (nuevos.some(e => rolDeCorreo(e) === 'lider') ? ' Se le puso el perfil Líder a quien no podía aprobar.' : '') }; toast('Guardado');
+  } catch (e) { areaEstado = { estado: 'error', msg: e.message || 'No se pudo guardar' }; }
+  render();
 }
 let PERFED = null, perfBorrar = '', perfMsg = null;
 const cuantosPerfil = id => USR.lista.filter(u => u.email !== ADMIN_CORREO && rolDeCorreo(u.email) === id).length + Object.keys(perfilesMapa()).filter(e => perfilesMapa()[e] === id && !USR.lista.some(u => u.email === e)).length;
@@ -6393,7 +6460,7 @@ function vAdmPersonas() {
     <span class="s" style="grid-column:1/-1">${esc(u.email)}</span>
     <span class="s" style="grid-column:1/-1">Última vez: ${fmtFH(u.ultima)}${u.version ? ' · app v' + esc(String(u.version).split(' ')[0]) : ''}</span>
     <span class="s" style="grid-column:1/-1">${u.fb ? '☁️ En la base central' : '⏳ Aún no abre la versión 68'}</span>
-    ${vPerfilSel(u.email)}
+    ${vPerfilSel(u.email)}${vAreaSel(u.email)}
     ${u.fb ? `<span class="s ${u.mig && !u.mig.ok ? 'ia-comp' : ''}" style="grid-column:1/-1">${!u.mig ? '⏳ Sus datos migran al abrir la versión 69' : u.mig.ok ? (u.mig.viajes ? `✔ Datos migrados: ${u.mig.viajes} viaje${u.mig.viajes === 1 ? '' : 's'}, ${u.mig.gastos} gasto${u.mig.gastos === 1 ? '' : 's'} · totales cuadran` : '✔ Datos en la base central (sin viajes todavía)') : `⚠ Totales no cuadraron (${esc((u.mig.dif || []).join(', '))}). Sigue con la copia de Drive; no se perdió nada.`}</span>` : ''}
     ${iaUsrTxt(u, comp)}
     <span class="s" style="grid-column:1/-1">Legalizaciones: <b>${L.enviadas || 0}</b> enviadas · ${L.aprobadas || 0} aprobadas · ${L.devueltas || 0} devueltas · ${L.pendientes || 0} por aprobar</span>
@@ -6815,7 +6882,38 @@ const solTotalLin = l => sum(l || [], a => (Number(a.v) || 0) * (Number(a.n) || 
 const solTotalAprob = x => Number(x.totalAprobado) || solTotalLin(solLineasAprob(x));
 const solTitulo = d => [d.cliente || 'Sin cliente', d.cot ? 'COT ' + d.cot : ''].filter(Boolean).join(' · ');
 const solDias = (a, b) => { const x = parseISO(a), y = parseISO(b || a); return x && y ? Math.max(1, Math.round((y - x) / 864e5) + 1) : 1; };
-const solPend = () => Object.values(SOL.todas).filter(x => x.estado === 'pendiente' && x.email !== correoActual()).length;
+/* v111: dos pasos. 1) el líder del área de quien pide (o el administrador principal) aprueba y firma APROBÓ;
+   2) Administración (los revisores) revisa, firma REVISÓ y con eso queda aprobada. Si quien pide es líder, va directo al paso 2.
+   La misma persona no firma los dos pasos y nadie decide lo suyo. Las de antes de v111 (sin "paso") quedan en el paso 1. */
+const areasCfg = () => central().areas || areasBase();
+const areaDe = e => { const a = (central().areaDe || {})[String(e || '').toLowerCase()] || ''; return areasCfg()[a] ? a : ''; };
+const liderDe = e => (central().liderDe || {})[String(e || '').toLowerCase()] || '';
+const lideresLista = () => central().lideres || [];
+const revisoresLista = () => central().revisores || [REVISOR_BASE];
+const esRevisor = e => String(e || '').toLowerCase() === ADMIN_CORREO || revisoresLista().includes(String(e || '').toLowerCase());
+const solPaso = x => x.estado === 'pendiente' ? (Number(x.paso) === 2 ? 2 : 1) : 0;
+const solLider = x => typeof x.lider === 'string' ? x.lider : liderDe(x.email);
+const solNuevo = x => x.paso != null; // hecha con el flujo de dos pasos (v111)
+const nombreCorto = e => { const u = (USR.lista || []).find(u => u.email === e); return (u && u.nombre) || String(e || '').split('@')[0]; };
+function solMeToca(x, yo = correoActual()) {
+  if (!yo || x.email === yo || x.estado !== 'pendiente' || !puede('apS')) return false;
+  if (solPaso(x) === 1) return yo === ADMIN_CORREO || solLider(x) === yo;
+  return esRevisor(yo) && !(x.aprob1 && x.aprob1.por === yo);
+}
+// Quién debe decidir ahora (para avisos y para mostrar en qué paso va)
+function solQuienSigue(x) {
+  if (solPaso(x) === 1) return [...new Set([solLider(x), ADMIN_CORREO].filter(e => e && e !== x.email))];
+  if (solPaso(x) === 2) return revisoresLista().filter(e => e !== x.email && !(x.aprob1 && x.aprob1.por === e));
+  return [];
+}
+// Firmas del FO-AD-02: REVISÓ = Administración (paso 2), APROBÓ = líder (paso 1). Las de antes de v111 llevan la misma firma en las dos.
+function solFirmas(x) {
+  const ap = x.estado === 'aprobado' && x.aprob ? x.aprob : null;
+  if (!solNuevo(x)) return { rev: ap, apr: ap };
+  return { rev: ap, apr: x.estado !== 'devuelto' && x.aprob1 ? x.aprob1 : null };
+}
+const solPasoTxt = x => solPaso(x) === 1 ? 'PASO 1 · LÍDER' : solPaso(x) === 2 ? 'PASO 2 · ADMINISTRACIÓN' : '';
+const solPend = () => Object.values(SOL.todas).filter(x => solMeToca(x)).length;
 const pendAprob = () => admPend() + (puede('apS') ? solPend() : 0);
 const solConceptos = () => Object.keys((S && S.listas) || LISTAS_DEF);
 const solTxtLinea = a => a.c + (a.det ? ' - ' + a.det : '');
@@ -6970,6 +7068,9 @@ async function solEnviar() {
       inicio: f.inicio, fin: f.fin || f.inicio, dias: solDias(f.inicio, f.fin), centroCosto: f.centroCosto || '', destino: f.destino === 'tarjeta' ? 'tarjeta' : 'empleado', viajeId: f.viajeId || '', lineas, total: solTotalLin(lineas), firma: S.firma || '' };
     const ahora = new Date().toISOString(), doc = { email, id, nombre: d.responsable, estado: 'pendiente', enviado: ahora, enviadoMs: Date.now(), envios: (Number(prev && prev.envios) || 0) + 1,
       nota: '', decididoPor: '', decididoEn: '', aprob: null, aj: '', totalAprobado: 0, viajeCreado: '', arch: null, total: d.total, d: JSON.stringify(d) };
+    // v111: si quien pide es líder, va directo a Administración; si no, al líder de su área (o solo al administrador principal si no tiene área)
+    const esLid = lideresLista().includes(email);
+    Object.assign(doc, { paso: esLid ? 2 : 1, lider: esLid ? '' : liderDe(email), area: areaDe(email), aprob1: null });
     if (prev && prev.consecutivo) { Object.assign(doc, { consecutivo: prev.consecutivo, num: prev.num }); await M.setDoc(ref, doc); }
     else { // consecutivo nuevo: el contador sube de a uno en la misma escritura (si otro envió al tiempo, se reintenta)
       for (let i = 0; ; i++) {
@@ -6981,9 +7082,9 @@ async function solEnviar() {
     }
     S.perfil = Object.assign(S.perfil || {}, { trabajador: d.responsable, cedula: d.cedula || (S.perfil && S.perfil.cedula) || '' }); guardar();
     SOL.mias[docId] = { ...doc, _id: docId }; SOL.form = null; SOL.abierta = docId; SOL.enviando = false;
-    toast(`Solicitud ${doc.consecutivo} enviada a aprobación`, 3500); render(); window.scrollTo(0, 0);
-    const para = correosAviso().length ? correosAviso() : aprobadores();
-    if (para.length && GW.valido()) GW.mail(para, `Solicitud de viáticos ${doc.consecutivo}: ${d.responsable} · ${solTitulo(d)}`, `<div style="font-family:Arial,sans-serif;font-size:14px;color:#1a1a1a;max-width:560px"><p><b>${esc(d.responsable)}</b> envió la solicitud de viáticos <b>${esc(doc.consecutivo)}</b> por <b>${fmtCOP(d.total)}</b>.</p><p>${esc(solTitulo(d))} · ${esc(d.servicio)}<br>${esc(d.ciudad)} · ${fmtFecha(d.inicio)} a ${fmtFecha(d.fin)}</p><p>Revísela en la app Viáticos Sistronic › Aprobaciones › Solicitudes.</p></div>`).catch(e => console.warn('aviso solicitud', e));
+    toast(`Solicitud ${doc.consecutivo} enviada ${doc.paso === 2 ? 'a revisión de Administración' : doc.lider ? 'a ' + nombreCorto(doc.lider) + ' (líder de su área)' : 'al administrador'}`, 3500); render(); window.scrollTo(0, 0);
+    const para = solQuienSigue(doc);
+    if (para.length && GW.valido()) GW.mail(para, `Solicitud de viáticos ${doc.consecutivo}: ${d.responsable} · ${solTitulo(d)}`, `<div style="font-family:Arial,sans-serif;font-size:14px;color:#1a1a1a;max-width:560px"><p><b>${esc(d.responsable)}</b> envió la solicitud de viáticos <b>${esc(doc.consecutivo)}</b> por <b>${fmtCOP(d.total)}</b>.</p><p>${esc(solTitulo(d))} · ${esc(d.servicio)}<br>${esc(d.ciudad)} · ${fmtFecha(d.inicio)} a ${fmtFecha(d.fin)}</p><p>${doc.paso === 2 ? 'Le toca la <b>revisión de Administración</b>: con su firma en REVISÓ queda aprobada.' : 'Le toca el <b>paso 1</b> (aprobación del líder del área). Después pasa a revisión de Administración.'}</p><p>Revísela en la app Viáticos Sistronic › Aprobar solicitudes.</p></div>`).catch(e => console.warn('aviso solicitud', e));
   } catch (e) { SOL.enviando = false; console.warn('enviar solicitud', e); toast(e && e.code === 'permission-denied' ? 'La base central no aceptó la solicitud. El administrador debe actualizar las reglas de Firebase.' : (e && e.message) || 'No se pudo enviar la solicitud', 5000); render(); }
 }
 
@@ -7003,26 +7104,27 @@ function vSolicitudes() {
 function vSolItem(x, act) {
   const d = solDatos(x), e = SOL_EST[x.estado] || SOL_EST.pendiente;
   return `<button class="item sol-item" data-act="${act}" data-id="${esc(x._id)}">
-    <span class="t">${esc(x.consecutivo || 'SV')} · ${esc(act === 'sol-adm-abrir' ? x.nombre || d.responsable || x.email : solTitulo(d))}</span><span class="a num">${fmtCOP(x.estado === 'aprobado' ? solTotalAprob(x) : x.total)}</span>
+    <span class="t">${esc(x.consecutivo || 'SV')} · ${esc(act === 'sol-adm-abrir' ? x.nombre || d.responsable || x.email : solTitulo(d))}</span><span class="a num">${fmtCOP(x.estado === 'aprobado' || (x.estado === 'pendiente' && x.aj) ? solTotalAprob(x) : x.total)}</span>
     <span class="s">${esc(act === 'sol-adm-abrir' ? solTitulo(d) : d.servicio || '')}</span><span class="s" style="text-align:right">${esc(d.ciudad || '')}</span>
     <span class="s" style="grid-column:1/-1">${fechaCorta(d.inicio)} a ${fechaCorta(d.fin)} · ${(d.lineas || []).length} concepto${(d.lineas || []).length === 1 ? '' : 's'}</span>
-    <span class="s" style="grid-column:1/-1;margin-top:3px"><span class="chip ${e[1]}">${e[0].toUpperCase()}</span> ${x.estado === 'pendiente' ? 'Enviada ' + fmtFH(x.enviado) + (Number(x.envios) > 1 ? ` · <b>reenvío ${x.envios}</b>` : '') : x.decididoEn ? fmtFH(x.decididoEn) + (x.decididoPor ? ' por ' + esc(x.decididoPor.split('@')[0]) : '') : ''}</span></button>`;
+    <span class="s" style="grid-column:1/-1;margin-top:3px"><span class="chip ${e[1]}">${x.estado === 'pendiente' ? solPasoTxt(x) : e[0].toUpperCase()}</span> ${x.estado === 'pendiente' ? 'Enviada ' + fmtFH(x.enviado) + (Number(x.envios) > 1 ? ` · <b>reenvío ${x.envios}</b>` : '') : x.decididoEn ? fmtFH(x.decididoEn) + (x.decididoPor ? ' por ' + esc(x.decididoPor.split('@')[0]) : '') : ''}</span></button>`;
 }
 function vSolTabla(x, editar) {
-  const d = solDatos(x), orig = d.lineas || [], lin = editar ? SOL.ajuste : x.estado === 'aprobado' ? solLineasAprob(x) : orig, aj = !editar && x.estado === 'aprobado' && x.aj;
+  const d = solDatos(x), ajP = x.estado === 'pendiente' && !!x.aj, orig = d.lineas || [], lin = editar ? SOL.ajuste : x.estado === 'aprobado' || ajP ? solLineasAprob(x) : orig, aj = !editar && (x.estado === 'aprobado' || ajP) && x.aj;
   return `<div class="tbl-wrap"><table class="sol-t"><tr><th>Concepto</th><th class="r">Valor unit.</th><th class="r">Días</th><th class="r">Total</th></tr>
     ${lin.map((a, i) => `<tr><td>${esc(solTxtLinea(a))}</td>${editar ? `<td><input class="sol-num" inputmode="numeric" data-money data-aj="${i}" data-k="v" value="${a.v ? Number(a.v).toLocaleString('es-CO') : ''}"></td><td><input class="sol-n" inputmode="numeric" data-aj="${i}" data-k="n" value="${a.n || ''}"></td>` : `<td class="r num">${fmtCOP(a.v)}</td><td class="r">${a.n}</td>`}<td class="r num" id="aj-t-${i}">${fmtCOP((Number(a.v) || 0) * (Number(a.n) || 0))}</td></tr>`).join('')}
-    <tr class="tot"><td colspan="3">${x.estado === 'aprobado' || editar ? 'TOTAL APROBADO' : 'TOTAL SOLICITADO'}</td><td class="r num" id="aj-total">${fmtCOP(solTotalLin(lin))}</td></tr></table></div>
-    ${aj ? `<p class="hint">El aprobador ajustó los valores. Se había solicitado <b>${fmtCOP(solTotalLin(orig))}</b>.</p>` : ''}`;
+    <tr class="tot"><td colspan="3">${x.estado === 'aprobado' || editar ? 'TOTAL APROBADO' : ajP ? 'TOTAL AJUSTADO' : 'TOTAL SOLICITADO'}</td><td class="r num" id="aj-total">${fmtCOP(solTotalLin(lin))}</td></tr></table></div>
+    ${aj ? `<p class="hint">${ajP ? 'El líder ajustó los valores en el paso 1.' : 'El aprobador ajustó los valores.'} Se había solicitado <b>${fmtCOP(solTotalLin(orig))}</b>.</p>` : ''}`;
 }
 function vSolDetalle(x, adm) {
   const d = solDatos(x), e = SOL_EST[x.estado] || SOL_EST.pendiente, fila = (k, t) => t ? `<tr><td>${esc(k)}</td><td><b>${esc(t)}</b></td></tr>` : '';
   const v = !adm && x.viajeCreado && S.viajes.find(y => y.id === x.viajeCreado);
   let h = `<button class="btn adm-volver" data-act="${adm ? 'sol-adm-volver' : 'sol-volver'}">← Volver a la lista</button>
-  <div class="card adm-cab"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:nowrap"><b>Solicitud ${esc(x.consecutivo || '')}</b><span class="chip ${e[1]}">${e[0].toUpperCase()}</span></div>
+  <div class="card adm-cab"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:nowrap"><b>Solicitud ${esc(x.consecutivo || '')}</b><span class="chip ${e[1]}">${x.estado === 'pendiente' ? 'EN APROBACIÓN' : e[0].toUpperCase()}</span></div>
   <div class="adm-quien">${esc(d.responsable || x.nombre || '')}<small>${esc(x.email || '')}</small></div>
-  <div class="adm-kpis"><div><small>${x.estado === 'aprobado' ? 'Total aprobado' : 'Total solicitado'}</small><b class="num">${fmtCOP(x.estado === 'aprobado' ? solTotalAprob(x) : x.total)}</b></div><div><small>Días</small><b class="num">${solDias(d.inicio, d.fin)}</b></div><div><small>Consignar a</small><b>${d.destino === 'tarjeta' ? '🛠️ Tarjeta' : '💳 Empleado'}</b></div></div>
+  <div class="adm-kpis"><div><small>${x.estado === 'aprobado' ? 'Total aprobado' : x.estado === 'pendiente' && x.aj ? 'Total ajustado' : 'Total solicitado'}</small><b class="num">${fmtCOP(x.estado === 'aprobado' || (x.estado === 'pendiente' && x.aj) ? solTotalAprob(x) : x.total)}</b></div><div><small>Días</small><b class="num">${solDias(d.inicio, d.fin)}</b></div><div><small>Consignar a</small><b>${d.destino === 'tarjeta' ? '🛠️ Tarjeta' : '💳 Empleado'}</b></div></div>
   <table class="adm-datos">${fila('Proyecto', solTitulo(d))}${fila('Actividad', d.servicio)}${fila('Ciudad', d.ciudad)}${fila('OS', d.os)}${fila('Centro de costo', d.centroCosto)}${fila('Fechas', `${fechaCorta(d.inicio)} a ${fechaCorta(d.fin)}`)}${fila('Fecha de la solicitud', fechaCorta(d.fecha))}${fila('Cédula', d.cedula)}</table></div>
+  ${vSolRecorrido(x)}
   <h2>Formato FO-AD-02</h2>${vSolTabla(x, adm && !!SOL.ajuste)}`;
   if (x.estado === 'aprobado') h += `<div class="note ok">✔ Aprobada el ${fmtFH(x.decididoEn)}${x.aprob && x.aprob.nombre ? ' por ' + esc(x.aprob.nombre) : x.decididoPor ? ' por ' + esc(x.decididoPor) : ''}.${!adm ? v ? ` El anticipo de <b>${fmtCOP(solTotalAprob(x))}</b> quedó en el viaje <b>${esc(tituloViaje(v))}</b>.` : ' Se está creando el viaje con el anticipo…' : x.viajeCreado ? ' El trabajador ya tiene el anticipo en su viaje.' : ''}</div>`;
   if (x.estado === 'devuelto') h += `<div class="note">↩ Devuelta el ${fmtFH(x.decididoEn)}${x.decididoPor ? ' por ' + esc(x.decididoPor) : ''}${x.nota ? '<br>Motivo: ' + esc(x.nota) : ''}</div>`;
@@ -7035,25 +7137,50 @@ function vSolDetalle(x, adm) {
   }
   if (!puede('apS')) return h;
   if (x.email === correoActual()) return h + (x.estado === 'pendiente' ? `<div class="note">${NADIE_PROPIO}</div>` : '');
-  if (SOL.pideFirma && !S.firma && x.estado !== 'aprobado') h += `<div class="card form" id="sol-firma"><b>Para aprobar necesita su firma</b><p class="hint" style="margin:0">Se pondrá en <b>REVISÓ</b> y <b>APROBÓ</b> del formato. Se guarda una sola vez.</p>${vFirmaCfg().replace(/<p class="hint"[^>]*>Se pone en[\s\S]*?<\/p>/, '')}</div>`;
+  if (x.estado === 'pendiente' && !solMeToca(x)) { const q = solQuienSigue(x); return h + `<div class="note">${x.aprob1 && x.aprob1.por === correoActual() ? '✔ Usted la aprobó en el paso 1. Ahora le toca a Administración (la misma persona no firma los dos pasos).' : `⏳ Está en el <b>paso ${solPaso(x)}</b>: le toca a ${q.length ? esc(q.map(nombreCorto).join(' o ')) : 'otra persona'}.`}</div>`; }
+  const p1 = solPaso(x) === 1;
+  if (SOL.pideFirma && !S.firma && x.estado !== 'aprobado') h += `<div class="card form" id="sol-firma"><b>Para aprobar necesita su firma</b><p class="hint" style="margin:0">Se pondrá en <b>${p1 ? 'APROBÓ' : 'REVISÓ'}</b> del formato. Se guarda una sola vez.</p>${vFirmaCfg().replace(/<p class="hint"[^>]*>Se pone en[\s\S]*?<\/p>/, '')}</div>`;
   if (SOL.devolviendo) h += `<div class="card form adm-dec"><label class="field"><span>Motivo de la devolución</span><textarea id="sol-nota" rows="3" placeholder="Ej.: el hotel en Barranquilla está en $120.000"></textarea></label><div class="row"><button class="btn danger" data-act="sol-devolver-ok" ${SOL.decidiendo ? 'disabled' : ''}>↩ Devolver al trabajador</button><button class="btn" data-act="sol-adm-cancelar">Cancelar</button></div></div>`;
-  else if (SOL.ajuste) h += `<div class="row adm-dec"><button class="btn primary" data-act="sol-aprobar" ${SOL.decidiendo ? 'disabled' : ''}>✔ Aprobar con estos valores</button><button class="btn" data-act="sol-adm-cancelar">Cancelar</button></div>`;
-  else if (x.estado === 'pendiente') h += `<div class="row adm-dec"><button class="btn primary" data-act="sol-aprobar" ${SOL.decidiendo ? 'disabled' : ''}>✔ Aprobar y firmar</button><button class="btn" data-act="sol-ajustar">✎ Ajustar valores</button><button class="btn" data-act="sol-devolver">↩ Devolver</button></div>
-    <p class="hint">Al aprobar, su firma va en REVISÓ y APROBÓ del FO-AD-02 y el trabajador recibe el anticipo en su viaje.</p>`;
+  else if (SOL.ajuste) h += `<div class="row adm-dec"><button class="btn primary" data-act="sol-aprobar" ${SOL.decidiendo ? 'disabled' : ''}>✔ ${p1 ? 'Aprobar' : 'Dar OK'} con estos valores</button><button class="btn" data-act="sol-adm-cancelar">Cancelar</button></div>`;
+  else if (x.estado === 'pendiente') h += `<div class="row adm-dec"><button class="btn primary" data-act="sol-aprobar" ${SOL.decidiendo ? 'disabled' : ''}>✔ ${p1 ? 'Aprobar y pasar a Administración' : 'Revisar y dar OK'}</button><button class="btn" data-act="sol-ajustar">✎ Ajustar valores</button><button class="btn" data-act="sol-devolver">↩ Devolver</button></div>
+    <p class="hint">${p1 ? 'Paso 1: su firma va en APROBÓ del FO-AD-02 y la solicitud pasa a revisión de Administración.' : 'Paso 2: su firma va en REVISÓ del FO-AD-02; con eso queda aprobada y la persona recibe el anticipo en su viaje y el correo de aprobada.'}</p>`;
   if (SOL.decidiendo) h += `<div class="note ia-busy"><span class="spin"></span> <span class="txt">Guardando la decisión…</span></div>`;
   return h;
+}
+
+/* v111: recorrido de la solicitud (enviada → líder → Administración → OK) */
+function vSolRecorrido(x) {
+  if (x.estado === 'anulado' || (!solNuevo(x) && x.estado !== 'pendiente')) return '';
+  const p = solPaso(x), dev = x.estado === 'devuelto', directo = solNuevo(x) && Number(x.paso) === 2 && !x.aprob1;
+  const quien = e => esc(nombreCorto(e)), st = (cls, t, sub) => `<div class="sr-st ${cls ? 'sr-' + cls : ''}"><b>${t}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
+  const devTxt = `${x.decididoPor ? quien(x.decididoPor) + ' · ' : ''}${fmtFH(x.decididoEn)}${x.nota ? '<br>Motivo: ' + esc(x.nota) : ''}`;
+  let h = st('ok', 'Enviada', fmtFH(x.enviado) + (Number(x.envios) > 1 ? ` · reenvío ${x.envios}` : ''));
+  const lid = solLider(x), area = (areasCfg()[x.area || areaDe(x.email)] || {}).nombre;
+  if (directo) h += st('ok', 'Quien pide es líder: va directo a Administración', '');
+  else if (x.aprob1) h += st('ok', `1. Aprobada por ${area ? 'el líder de ' + esc(area) : 'el líder'}`, `${esc(x.aprob1.nombre || x.aprob1.por)} · ${fmtFH(x.aprob1.fecha)}`);
+  else if (dev) h += st('no', '1. Devuelta en el paso del líder', devTxt);
+  else h += st('now', `1. Aprobación del líder${area ? ' de ' + esc(area) : ''}`, `Pendiente · ${lid ? quien(lid) + ' o el administrador principal' : 'administrador principal (la persona no tiene área con líder)'}`);
+  if (x.estado === 'aprobado') h += st('ok', '2. Revisada por Administración', `${esc((x.aprob && x.aprob.nombre) || x.decididoPor || '')} · ${fmtFH(x.decididoEn)}`);
+  else if (dev && (x.aprob1 || directo)) h += st('no', '2. Devuelta en la revisión de Administración', devTxt);
+  else h += st(p === 2 ? 'now' : '', '2. Revisión de Administración', p === 2 ? 'Pendiente · ' + esc(revisoresLista().map(nombreCorto).join(' o ') || 'Administración') : '');
+  h += st(x.estado === 'aprobado' ? 'ok' : '', x.estado === 'aprobado' ? '✔ OK: aprobada' : 'OK final: el anticipo queda en el viaje', x.estado === 'aprobado' ? '' : 'Le llega aviso y correo a quien la pidió');
+  return `<div class="card sol-rec"><div class="sr-h">RECORRIDO</div><div class="sr-tl">${h}</div>${dev ? '<p class="hint" style="margin:6px 0 0">Al corregirla y reenviarla empieza otra vez desde el primer paso.</p>' : ''}</div>`;
 }
 
 /* ---------- Panel de aprobaciones: pestaña Solicitudes ---------- */
 function vSolAprob() {
   if (SOL.admAbierta) { const x = SOL.todas[SOL.admAbierta]; if (x) return vSolDetalle(x, true); SOL.admAbierta = ''; }
-  const todas = Object.values(SOL.todas).filter(x => x.estado !== 'anulado'), cuenta = e => todas.filter(x => x.estado === e).length;
-  const yo = correoActual(), mias = x => x.decididoPor === yo, soloMias = puede('apS') && SOL.soloMias && SOL.filtro !== 'pendiente';
-  const lista = todas.filter(x => x.estado === SOL.filtro && (!soloMias || mias(x))).sort((a, b) => String(b.decididoEn || b.enviado).localeCompare(String(a.decididoEn || a.enviado)));
-  let h = (puede('apS') ? vSolHistorial(todas) : '') + `<div class="seg adm-seg" role="group">${['pendiente', 'aprobado', 'devuelto'].map(e => `<button aria-pressed="${SOL.filtro === e}" data-act="sol-filtro" data-f="${e}">${e === 'pendiente' ? 'Pendientes' : e === 'aprobado' ? 'Aprobadas' : 'Devueltas'} <b>${cuenta(e)}</b></button>`).join('')}</div>`;
-  if (SOL.filtro !== 'pendiente' && puede('apS')) h += `<div class="seg sol-mias" role="group"><button aria-pressed="${!soloMias}" data-act="sol-mias" data-v="">Todas</button><button aria-pressed="${soloMias}" data-act="sol-mias" data-v="1">Solo las mías</button></div>`;
+  const todas = Object.values(SOL.todas).filter(x => x.estado !== 'anulado');
+  const yo = correoActual(), mias = x => x.decididoPor === yo || (x.aprob1 && x.aprob1.por === yo), soloMias = puede('apS') && SOL.soloMias && !['pendiente', 'curso'].includes(SOL.filtro);
+  // v111: "Por aprobar" = las que le tocan a usted; "En proceso" = pendientes que esperan a otra persona
+  const F = { pendiente: x => solMeToca(x, yo), curso: x => x.estado === 'pendiente' && !solMeToca(x, yo), aprobado: x => x.estado === 'aprobado', devuelto: x => x.estado === 'devuelto' };
+  if (!puede('apS') && SOL.filtro === 'pendiente') SOL.filtro = 'curso';
+  const fl = F[SOL.filtro] || F.pendiente, cuenta = e => todas.filter(F[e]).length;
+  const lista = todas.filter(x => fl(x) && (!soloMias || mias(x))).sort((a, b) => String(b.decididoEn || b.enviado).localeCompare(String(a.decididoEn || a.enviado)));
+  let h = (puede('apS') ? vSolHistorial(todas) : '') + `<div class="seg adm-seg" role="group">${(puede('apS') ? ['pendiente', 'curso', 'aprobado', 'devuelto'] : ['curso', 'aprobado', 'devuelto']).map(e => `<button aria-pressed="${SOL.filtro === e}" data-act="sol-filtro" data-f="${e}">${{ pendiente: 'Por aprobar', curso: 'En proceso', aprobado: 'Aprobadas', devuelto: 'Devueltas' }[e]} <b>${cuenta(e)}</b></button>`).join('')}</div>`;
+  if (!['pendiente', 'curso'].includes(SOL.filtro) && puede('apS')) h += `<div class="seg sol-mias" role="group"><button aria-pressed="${!soloMias}" data-act="sol-mias" data-v="">Todas</button><button aria-pressed="${soloMias}" data-act="sol-mias" data-v="1">Solo las mías</button></div>`;
   if (!fbListo()) h += `<div class="note">Las solicitudes llegan por la base central (Firebase). ${FBX.estado === 'conectando' ? 'Conectando…' : 'Revise la conexión.'}</div>`;
-  if (!lista.length) h += `<div class="empty">${SOL.filtro === 'pendiente' ? 'No hay solicitudes de viáticos por aprobar. 🎉<br><small>Aquí aparecen las que los trabajadores envían antes de viajar.</small>' : 'No hay solicitudes en esta lista.'}</div>`;
+  if (!lista.length) h += `<div class="empty">${SOL.filtro === 'pendiente' ? 'No tiene solicitudes de viáticos por aprobar. 🎉<br><small>Aquí aparecen las que le tocan a usted: como líder de un área (paso 1) o en la revisión de Administración (paso 2).</small>' : 'No hay solicitudes en esta lista.'}</div>`;
   return h + `<div class="list adm-list">${lista.map(x => vSolItem(x, 'sol-adm-abrir')).join('')}</div>`;
 }
 /* Historial del aprobador: cuántas aprobó él y cuántas hay en total (y quién aprobó cuántas) */
@@ -7067,22 +7194,29 @@ function vSolHistorial(todas) {
 async function solDecidir(estado, nota) {
   const x = SOL.todas[SOL.admAbierta]; if (!x || SOL.decidiendo) return;
   if (!puede('apS') || x.email === correoActual()) { toast(NADIE_PROPIO.slice(3)); return; }
+  if (!solMeToca(x)) { toast('Esta solicitud no le toca a usted en este paso'); return; }
   if (!fbListo()) { toast('Sin conexión con la base central. Intente otra vez en un momento.'); return; }
   if (estado === 'aprobado' && !S.firma) { SOL.pideFirma = true; render(); setTimeout(() => $('#sol-firma')?.scrollIntoView({ block: 'center' }), 50); return; }
   if (estado === 'aprobado' && SOL.ajuste && !SOL.ajuste.some(a => Number(a.v) > 0 && Number(a.n) > 0)) { toast('Ponga al menos un valor'); return; }
   SOL.decidiendo = true; render();
   try {
-    const pf = perfil(), ahora = new Date().toISOString(), d = solDatos(x);
-    const upd = { estado, nota: String(nota || '').slice(0, 300), decididoPor: correoActual(), decididoEn: ahora, aprob: estado === 'aprobado' ? { por: correoActual(), nombre: (pf && pf.nombre) || correoActual(), fecha: ahora, firma: S.firma || '' } : null };
+    const pf = perfil(), ahora = new Date().toISOString(), d = solDatos(x), p1 = solPaso(x) === 1 && estado === 'aprobado';
+    const firma = { por: correoActual(), nombre: (pf && pf.nombre) || correoActual(), fecha: ahora, firma: S.firma || '' };
+    // v111: en el paso 1 el líder aprueba (firma APROBÓ) y sigue pendiente para Administración; en el paso 2 queda aprobada (firma REVISÓ)
+    const upd = p1 ? { estado: 'pendiente', paso: 2, aprob1: firma, nota: '', decididoPor: correoActual(), decididoEn: ahora }
+      : { estado, nota: String(nota || '').slice(0, 300), decididoPor: correoActual(), decididoEn: ahora, ...(solPaso(x) === 1 ? {} : { aprob: estado === 'aprobado' ? firma : null }) };
     if (estado === 'aprobado') {
-      const l = SOL.ajuste ? SOL.ajuste.filter(a => Number(a.v) > 0 && Number(a.n) > 0).map(a => ({ c: a.c, det: a.det || '', v: Number(a.v), n: Number(a.n) })) : d.lineas || [];
+      const l = SOL.ajuste ? SOL.ajuste.filter(a => Number(a.v) > 0 && Number(a.n) > 0).map(a => ({ c: a.c, det: a.det || '', v: Number(a.v), n: Number(a.n) })) : solLineasAprob(x).map(a => ({ c: a.c, det: a.det || '', v: Number(a.v), n: Number(a.n) }));
       const cambio = SOL.ajuste && JSON.stringify(l) !== JSON.stringify((d.lineas || []).map(a => ({ c: a.c, det: a.det || '', v: Number(a.v), n: Number(a.n) })));
       upd.aj = cambio ? JSON.stringify(l) : ''; upd.totalAprobado = solTotalLin(l);
     }
     await FBX.M.setDoc(FBX.M.doc(FBX.db, 'solicitudes', x._id), upd, { merge: true });
     Object.assign(x, upd); SOL.decidiendo = false; SOL.devolviendo = false; SOL.ajuste = null; SOL.pideFirma = false;
-    toast(estado === 'aprobado' ? `Solicitud ${x.consecutivo} aprobada` : `Solicitud ${x.consecutivo} devuelta al trabajador`);
-    if (x.email && GW.valido()) {
+    toast(p1 ? `Solicitud ${x.consecutivo} aprobada: pasó a revisión de Administración` : estado === 'aprobado' ? `Solicitud ${x.consecutivo} aprobada` : `Solicitud ${x.consecutivo} devuelta al trabajador`);
+    if (p1) {
+      const para = solQuienSigue(x);
+      if (para.length && GW.valido()) GW.mail(para, `Solicitud de viáticos ${x.consecutivo} para revisión: ${x.nombre || d.responsable} · ${solTitulo(d)}`, `<div style="font-family:Arial,sans-serif;font-size:14px;color:#1a1a1a;max-width:560px"><p><b>${esc(firma.nombre)}</b> aprobó (paso 1) la solicitud de viáticos <b>${esc(x.consecutivo)}</b> de <b>${esc(x.nombre || d.responsable)}</b> por <b>${fmtCOP(upd.totalAprobado)}</b>.</p><p>${esc(solTitulo(d))} · ${esc(d.servicio)}<br>${esc(d.ciudad)} · ${fmtFecha(d.inicio)} a ${fmtFecha(d.fin)}</p><p>Le toca la <b>revisión de Administración</b>: con su firma en REVISÓ queda aprobada. Revísela en la app Viáticos Sistronic › Aprobar solicitudes.</p></div>`).catch(e => console.warn('aviso paso 2', e));
+    } else if (x.email && GW.valido()) {
       const ap = estado === 'aprobado';
       GW.mail([x.email], `Solicitud de viáticos ${x.consecutivo} ${ap ? 'APROBADA' : 'DEVUELTA'}: ${solTitulo(d)}`, `<div style="font-family:Arial,sans-serif;font-size:14px;color:#1a1a1a;max-width:560px"><p>Hola${d.responsable ? ' ' + esc(d.responsable.split(' ')[0]) : ''},</p>
 <p>Su solicitud de viáticos <b>${esc(x.consecutivo)}</b> (${esc(solTitulo(d))}, ${fechaCorta(d.inicio)} a ${fechaCorta(d.fin)}) fue <b style="color:${ap ? '#1a7f37' : '#b42318'}">${ap ? 'aprobada por ' + fmtCOP(upd.totalAprobado) : 'devuelta'}</b>.</p>
@@ -7165,15 +7299,15 @@ async function solPDF(x) {
   // Firmas: ELABORÓ (trabajador), REVISÓ y APROBÓ (aprobador)
   top -= 26; const fh = 76, cols = [[L, 230, 'ELABORÓ'], [230, 420, 'REVISÓ'], [420, R, 'APROBÓ']];
   c += pdfRect(L, top - fh, R - L, fh) + pdfLinea(230, top, 230, top - fh) + pdfLinea(420, top, 420, top - fh);
-  const ap = x.estado === 'aprobado' && x.aprob ? x.aprob : null;
-  const firmas = [[solFirmaOk(d.firma), solFirmaTxt(d.responsable, d.fecha)], [ap && solFirmaOk(ap.firma), ap ? solFirmaTxt(ap.nombre, ap.fecha) : ''], [ap && solFirmaOk(ap.firma), ap ? solFirmaTxt(ap.nombre, ap.fecha) : '']];
+  const { rev, apr } = solFirmas(x);
+  const firmas = [[solFirmaOk(d.firma), solFirmaTxt(d.responsable, d.fecha)], [rev && solFirmaOk(rev.firma), rev ? solFirmaTxt(rev.nombre, rev.fecha) : ''], [apr && solFirmaOk(apr.firma), apr ? solFirmaTxt(apr.nombre, apr.fecha) : '']];
   for (let i = 0; i < 3; i++) {
     const [x0, xx1, lb] = cols[i], [png, txt] = firmas[i];
     if (png) { try { const im = await solJPEG(png, 500), k = Math.min((xx1 - x0 - 20) / im.w, 34 / im.h), w = im.w * k, h = im.h * k; imgs.push(im); c += `q ${w.toFixed(2)} 0 0 ${h.toFixed(2)} ${((x0 + xx1) / 2 - w / 2).toFixed(2)} ${(top - 8 - h).toFixed(2)} cm /Im${imgs.length} Do Q\n`; } catch (e) { console.warn('firma PDF', e); } }
     if (txt) c += pdfCen('F2', 7.5, x0, xx1, top - fh + 24, cortoPDF(txt, 40));
     c += pdfT('F1', 10, x0 + 8, top - fh + 8, lb);
   }
-  if (x.estado !== 'aprobado') c += pdfT('F2', 8, L, top - fh - 14, x.estado === 'devuelto' ? 'Solicitud devuelta: sin aprobar.' : 'Pendiente de aprobación.', true);
+  if (x.estado !== 'aprobado') c += pdfT('F2', 8, L, top - fh - 14, x.estado === 'devuelto' ? 'Solicitud devuelta: sin aprobar.' : solPaso(x) === 2 ? 'Pendiente de revisión de Administración.' : 'Pendiente de aprobación del líder.', true);
   c += pdfT('F2', 7, L, 30, `Generado por la app Viáticos Sistronic · ${x.email || ''}${x.enviado ? ' · enviada ' + fmtFH(x.enviado) : ''}`, true);
   return pdfUnaPagina(c, imgs);
 }
@@ -7193,9 +7327,9 @@ async function solXLSX(x) {
   for (let i = 0; i < filas; i++) { const r = h0 + 1 + i, a = lin[i]; put('A' + r, a ? solTxtLinea(a) : '', BOR); put('B' + r, '', BOR); merges.push(`A${r}:B${r}`); put('C' + r, a ? Number(a.v) || 0 : '', MON, !!a); put('D' + r, a ? Number(a.n) || 0 : '', CEN, !!a); }
   const rt = h0 + 1 + filas; put('B' + rt, x.estado === 'aprobado' ? 'TOTAL APROBADO' : 'TOTAL SOLICITADO', BOLD); put('C' + rt, '', BOLD); merges.push(`B${rt}:C${rt}`); put('D' + rt, total, MONB, true);
   if (x.estado === 'aprobado' && x.aj) put('A' + (rt + 1), `Solicitado: ${fmtCOP(solTotalLin(d.lineas || []))} (ajustado al aprobar)`, PEQ);
-  const rf = rt + 3, ap = x.estado === 'aprobado' && x.aprob ? x.aprob : null; alto[rf] = 62;
+  const rf = rt + 3, { rev, apr } = solFirmas(x); alto[rf] = 62;
   put('A' + rf, 'ELABORÓ', FIRMA); put('B' + rf, 'REVISÓ', FIRMA); put('C' + rf, 'APROBÓ', FIRMA); put('D' + rf, '', FIRMA); merges.push(`C${rf}:D${rf}`);
-  put('A' + (rf + 1), solFirmaTxt(d.responsable, d.fecha), PEQ); if (ap) { put('B' + (rf + 1), solFirmaTxt(ap.nombre, ap.fecha), PEQ); put('C' + (rf + 1), solFirmaTxt(ap.nombre, ap.fecha), PEQ); }
+  put('A' + (rf + 1), solFirmaTxt(d.responsable, d.fecha), PEQ); if (rev) put('B' + (rf + 1), solFirmaTxt(rev.nombre, rev.fecha), PEQ); if (apr) put('C' + (rf + 1), solFirmaTxt(apr.nombre, apr.fecha), PEQ);
   alto[1] = alto[2] = alto[3] = 22;
   const col = r => r.match(/^[A-Z]+/)[0], fil = r => Number(r.match(/\d+$/)[0]);
   const porFila = {}; for (const r of Object.keys(celdas)) (porFila[fil(r)] = porFila[fil(r)] || []).push(r);
@@ -7204,9 +7338,10 @@ async function solXLSX(x) {
   const media = [], EMU = 9525, anc = [];
   const imagen = async (src, nombre, c0, r0, cx, cy, maxW, maxH) => { const im = await cargarImagen(src), k = Math.min(maxW / im.width, maxH / im.height), w = Math.round(im.width * k), h = Math.round(im.height * k); const i = media.length + 1; media.push({ n: nombre, b64: src.split(',')[1] }); anc.push(`<xdr:oneCellAnchor><xdr:from><xdr:col>${c0}</xdr:col><xdr:colOff>${Math.round((cx + (maxW - w) / 2) * EMU)}</xdr:colOff><xdr:row>${r0}</xdr:row><xdr:rowOff>${Math.round((cy + (maxH - h) / 2) * EMU)}</xdr:rowOff></xdr:from><xdr:ext cx="${w * EMU}" cy="${h * EMU}"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${i + 1}" name="${nombre}"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="rIdImg${i}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${w * EMU}" cy="${h * EMU}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>`); };
   try { await imagen('data:image/png;base64,' + bytesB64(await logoExcelPNG(logoEmp())), 'Logo', 0, 0, 8, 4, 190, 80); } catch (e) { console.warn('logo Excel', e); }
-  const f1 = solFirmaOk(d.firma), f2 = ap && solFirmaOk(ap.firma);
+  const f1 = solFirmaOk(d.firma), f2 = rev && solFirmaOk(rev.firma), f3 = apr && solFirmaOk(apr.firma);
   if (f1) await imagen(f1, 'Firma elaboró', 0, rf - 1, 6, 4, 190, 40).catch(() => {});
-  if (f2) { await imagen(f2, 'Firma revisó', 1, rf - 1, 6, 4, 150, 40).catch(() => {}); await imagen(f2, 'Firma aprobó', 2, rf - 1, 20, 4, 200, 40).catch(() => {}); }
+  if (f2) await imagen(f2, 'Firma revisó', 1, rf - 1, 6, 4, 150, 40).catch(() => {});
+  if (f3) await imagen(f3, 'Firma aprobó', 2, rf - 1, 20, 4, 200, 40).catch(() => {});
   const NS = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
   zip.file('[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${media.length ? '<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>' : ''}</Types>`);
   zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
@@ -7301,6 +7436,9 @@ document.addEventListener('click', async e => {
     case 'ext-quitar': guardarExternos(listaExt().filter(c => c !== t.dataset.c)); break;
     case 'aprob-agregar': { const c = ($('#aprob-nuevo')?.value || '').trim().toLowerCase(); if (!correoValido(c)) { toast('Escriba un correo válido'); break; } if (c === ADMIN_CORREO || listaAprob().includes(c)) { toast('Ese correo ya aprueba'); break; } guardarAprobadores([...listaAprob(), c]); break; }
     case 'aprob-quitar': guardarAprobadores(listaAprob().filter(c => c !== t.dataset.c)); break;
+    case 'area-agregar': { const n = ($('#area-nueva')?.value || '').trim().slice(0, 40); if (!n) { toast('Escriba el nombre del área'); break; } const A = JSON.parse(JSON.stringify(areasCfg())); if (Object.values(A).some(a => a.nombre.toLowerCase() === n.toLowerCase())) { toast('Esa área ya existe'); break; } let id = n.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 20) || 'area'; if (id.length < 2) id += '_a'; while (A[id]) id = id.slice(0, 18) + '_' + Math.floor(Math.random() * 9); A[id] = { nombre: n, lider: '' }; guardarAreas({ areas: A }, `Área ${n} agregada. Elija su líder.`); break; }
+    case 'area-quitar': { const A = JSON.parse(JSON.stringify(areasCfg())); delete A[t.dataset.id]; guardarAreas({ areas: A }, 'Área quitada.'); break; }
+    case 'rev-quitar': { const l = revisoresLista().filter(e => e !== t.dataset.e); if (!l.length) break; guardarAreas({ revisores: l }, `${nombreCorto(t.dataset.e)} ya no hace la revisión final.`); break; }
     case 'perfil-agregar': { const c = ($('#perfil-nuevo')?.value || '').trim().toLowerCase(); if (!correoValido(c)) { toast('Escriba un correo válido'); break; } if (c === ADMIN_CORREO) { toast('Esa cuenta es el administrador principal'); break; } guardarPerfil(c, $('#perfil-nuevo-r').value); break; }
     case 'panel-ir': cerrarMenu(); ponerModoAdmin(true); tab = 'inicio'; ADM.vista = t.dataset.v || 'leg'; if (t.dataset.t) ADM.tipo = t.dataset.t; if (t.dataset.f) { ADM.filtro = t.dataset.f; SOL.filtro = t.dataset.f; } ADM.abierta = ''; SOL.admAbierta = ''; CURSO.abierto = ''; ADM.devolviendo = false; if (ADM.vista !== 'leg') cursoIniciar(); render(); window.scrollTo(0, 0); break;
     case 'nc-guardar': ncGuardar(); break;
@@ -7352,7 +7490,7 @@ document.addEventListener('click', async e => {
     case 'sol-adm-abrir': SOL.admAbierta = t.dataset.id; SOL.ajuste = null; SOL.devolviendo = false; SOL.pideFirma = false; render(); window.scrollTo(0, 0); break;
     case 'sol-adm-volver': SOL.admAbierta = ''; SOL.ajuste = null; SOL.devolviendo = false; render(); window.scrollTo(0, 0); break;
     case 'sol-adm-cancelar': SOL.ajuste = null; SOL.devolviendo = false; render(); break;
-    case 'sol-ajustar': { const x = SOL.todas[SOL.admAbierta]; if (!x) break; SOL.ajuste = (solDatos(x).lineas || []).map(a => ({ ...a })); render(); break; }
+    case 'sol-ajustar': { const x = SOL.todas[SOL.admAbierta]; if (!x) break; SOL.ajuste = solLineasAprob(x).map(a => ({ ...a })); render(); break; }
     case 'sol-aprobar': solDecidir('aprobado'); break;
     case 'sol-devolver': SOL.devolviendo = true; render(); setTimeout(() => $('#sol-nota')?.focus(), 50); break;
     case 'sol-devolver-ok': { const n = ($('#sol-nota')?.value || '').trim(); if (!n) { toast('Escriba el motivo para que el trabajador sepa qué corregir'); break; } solDecidir('devuelto', n); break; }
@@ -7565,6 +7703,9 @@ document.addEventListener('change', async e => {
   if (el.id === 'copia-sel') { if (el.value) copiaAbrir(el.value); else { COPIA.sel = ''; COPIA.datos = null; COPIA.comp = null; render(); } return; }
   if (el.id === 'copia-per') { copiaComparar(el.value); return; }
   if (el.dataset.perfil) { guardarPerfil(el.dataset.perfil, el.value); return; }
+  if (el.dataset.areaLider) { const A = JSON.parse(JSON.stringify(areasCfg())); if (!A[el.dataset.areaLider]) return; A[el.dataset.areaLider].lider = el.value; guardarAreas({ areas: A }, el.value ? `${nombreCorto(el.value)} es líder de ${A[el.dataset.areaLider].nombre}.` : `${A[el.dataset.areaLider].nombre} quedó sin líder.`); return; }
+  if (el.dataset.areaDe) { const D = { ...(central().areaDe || {}) }; if (el.value) D[el.dataset.areaDe] = el.value; else delete D[el.dataset.areaDe]; guardarAreas({ areaDe: D }, `${nombreCorto(el.dataset.areaDe)}: ${el.value ? (areasCfg()[el.value] || {}).nombre : 'sin área'}.`); return; }
+  if (el.dataset.revAgregar) { if (!el.value) return; guardarAreas({ revisores: [...revisoresLista(), el.value] }, `${nombreCorto(el.value)} hace la revisión final.`); return; }
   if (el.dataset.perm && PERFED) { perfLeerForm(); if (el.dataset.perm === 'via') render(); return; }
   if (el.dataset.sf === 'viajeId' && SOL.form) { const v = S.viajes.find(x => x.id === el.value); if (v) Object.assign(SOL.form, { cliente: v.cliente || '', cot: v.cot || '', servicio: v.servicio || '', os: v.os || '', ciudad: v.ciudad || SOL.form.ciudad, inicio: v.inicio || SOL.form.inicio, fin: v.fin || SOL.form.fin, centroCosto: v.centroCosto || SOL.form.centroCosto }); const y = window.scrollY; render(); window.scrollTo(0, y); }
   if ((el.dataset.sf === 'inicio' || el.dataset.sf === 'fin') && SOL.form) { const f = SOL.form; if (f.inicio && (!f.fin || f.fin < f.inicio)) f.fin = f.inicio; const n = solDias(f.inicio, f.fin); f.lineas.forEach(a => { if (a.auto) a.n = solDiasDe(a.c, n); }); const y = window.scrollY; render(); window.scrollTo(0, y); }
