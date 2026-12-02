@@ -5,7 +5,8 @@ rules_version = '2';
 // + v105: el bloqueo de una legalización enviada usa la hora del servidor; "aprobado por" es siempre quien aprueba;
 //   solo el administrador devuelve una legalización ya aprobada; el consecutivo SV solo sube con una solicitud nueva;
 //   el administrador puede recuperar viajes y gastos desde la copia de seguridad
-// + v106: registro de facturas para avisar cuando dos personas legalizan la misma; resumen por OS para la app de Órdenes de servicio).
+// + v106: registro de facturas para avisar cuando dos personas legalizan la misma; resumen por OS para la app de Órdenes de servicio)
+// + v109: el administrador principal elimina del historial legalizaciones y solicitudes, y marca como borrados el viaje y los gastos de cualquier persona.
 // Se pegan en Firebase › Firestore Database › Reglas y se tocan "Publicar".
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -68,6 +69,9 @@ service cloud.firestore {
       allow write: if permitido() && e == correo() && !gastoBloqueado(e) && !viajeProtegido(e);
       // v105: el administrador recupera viajes y gastos de cualquier persona desde la copia de seguridad (queda marcado con su correo)
       allow create, update: if esAdmin() && request.resource.data.get('rest', '') == correo() && !gastoBloqueado(e) && !viajeProtegido(e);
+      // v109: el administrador elimina del historial el viaje y los gastos de cualquier persona (solo puede marcarlos como borrados)
+      allow create, update: if esAdmin() && request.resource.data.get('borr', '') == correo() && request.resource.data.j is string
+        && request.resource.data.j.matches('[{]"mod":[0-9]+,"x":1[}]');
     }
     // Legalizaciones enviadas (fase 3): la crea quien la envía; solo un aprobador (que no sea el dueño) la aprueba o la devuelve;
     // contabilidad pone la nota contable cuando ya está aprobada
@@ -85,6 +89,8 @@ service cloud.firestore {
         || (contador() && resource.data.estado == 'aprobado' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nc'])
           && request.resource.data.nc.num is string && request.resource.data.nc.num.size() > 0 && request.resource.data.nc.num.size() <= 40
           && request.resource.data.nc.por == correo());
+      // v109: solo el administrador principal la elimina del historial
+      allow delete: if esAdmin();
     }
     // Solicitudes de viáticos FO-AD-02 (v78): la crea quien la pide; solo un aprobador la aprueba o la devuelve.
     // El trabajador puede corregirla o anularla mientras esté pendiente o devuelta, y marcar el viaje y los archivos cuando ya está aprobada.
@@ -101,6 +107,8 @@ service cloud.firestore {
         || (aprobador() && resource.data.email != correo() && resource.data.estado in ['pendiente', 'aprobado', 'devuelto']
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado', 'nota', 'decididoPor', 'decididoEn', 'aprob', 'aj', 'totalAprobado'])
           && request.resource.data.estado in ['aprobado', 'devuelto'] && request.resource.data.decididoPor == correo());
+      // v109: solo el administrador principal la elimina del historial
+      allow delete: if esAdmin();
     }
     // Consecutivo de las solicitudes (SV-0001, SV-0002…): solo sube de a uno, y (v105) solo junto con la solicitud nueva que lleva ese número
     function svNueva(d) {
