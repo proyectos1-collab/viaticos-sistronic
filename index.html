@@ -4893,7 +4893,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '109 (02/12/2026)';
+const APP_VERSION = '110 (02/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -5239,8 +5239,9 @@ async function histPreparar(items, conViaje, origen) {
 async function histEjecutar() {
   const P = HIST.plan; if (!P || HIST.estado !== 'confirmar' || !esAdminPrincipal()) return;
   if (HIST.txt.trim().toUpperCase() !== 'ELIMINAR') { toast('Escriba ELIMINAR para confirmar'); return; }
-  if (!GW.valido()) { toast('Primero conecte su cuenta de Google: la copia de seguridad va a su Drive'); return; }
   if (!fbListo()) { toast('Necesita la base central: revise la conexión'); return; }
+  // v110: si la sesión de Google venció (dura una hora), se renueva aquí mismo en vez de pedir que la conecte
+  if (!GW.valido()) { try { await GW.pedir(); } catch (e) { toast('No se pudo conectar con Google para guardar la copia: ' + ((e && e.message) || e)); return; } if (!GW.valido()) { toast('No se pudo conectar con Google para guardar la copia. Intente otra vez.'); return; } }
   const M = FBX.M, db = FBX.db, yo = correoActual(), paso = m => { HIST.msg = m; const el = document.getElementById('hist-conf'); if (el) el.innerHTML = vHistConfirm(true); };
   HIST.estado = 'borrando'; paso('Guardando la copia de seguridad en su Drive…'); render();
   let mal = 0;
