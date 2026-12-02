@@ -1371,6 +1371,34 @@ function encMarcar() {
   notiCargar(); const n = NOTI.lista.find(x => x.id === 'E' + e.id); if (n) { n.leido = true; notiGuardar(); }
   toast('¡Gracias por responder la encuesta!'); cerrarSheet(); render();
 }
+/* v112: carpeta común de Drive (solo el administrador principal) */
+const idCarpetaDe = t => { const s = String(t || '').trim(), m = s.match(/\/folders\/([A-Za-z0-9_-]{10,})/) || s.match(/[?&]id=([A-Za-z0-9_-]{10,})/) || s.match(/^([A-Za-z0-9_-]{20,})$/); return m ? m[1] : ''; };
+function vDriveComunCfg() {
+  const cm = comunCfg(), ocup = admEstado && admEstado.estado === 'guardando';
+  const us = cm ? (USR.lista || []).filter(u => u.email && u.email !== correoActual()) : [];
+  const fila = u => { const d = u.drive && u.drive.comun === cm.id ? u.drive : null;
+    const [ic, t] = !d ? ['⏳', 'no ha abierto la versión nueva'] : d.estado === 'sinpermiso' ? ['⚠️', 'sin permiso de Editor'] : d.estado === 'error' ? ['⚠️', 'error: ' + (d.msg || '')] : d.estado === 'omitidos' ? ['✔', `${d.carpetas || 0} carpetas pasadas · ${d.omitidos} no se pudieron mover`] : ['✔', d.carpetas != null ? `${d.carpetas} carpeta${d.carpetas === 1 ? '' : 's'} pasada${d.carpetas === 1 ? '' : 's'}` : 'listo'];
+    return `<div class="row" style="justify-content:space-between;flex-wrap:nowrap;font-size:13px;padding:4px 0;border-bottom:1px solid #eee"><span>${ic} ${esc(u.nombre || u.email)}</span><span class="hint" style="margin:0;text-align:right">${esc(t)}</span></div>`; };
+  return `<h2>Carpeta común de Drive</h2>
+  <div class="card form" id="comun-cfg">
+    <p class="hint" style="margin:0">Todas las cuentas, las de hoy y las nuevas, suben sus viajes a esta carpeta, cada persona en su propia subcarpeta. Al abrir la app, a cada persona se le pasan ahí todas las carpetas de viajes que tenía en su Drive (en curso y aprobadas), con los mismos enlaces.</p>
+    <label class="field"><span>Enlace de la carpeta</span><input id="comun-url" inputmode="url" autocapitalize="off" value="${cm ? 'https://drive.google.com/drive/folders/' + esc(cm.id) : ''}" placeholder="https://drive.google.com/drive/folders/..."></label>
+    ${cm ? `<div class="note ok" style="margin:0">📁 <b>${esc(cm.nombre)}</b> · activa${cm.desde ? ' desde ' + esc(fechaCorta(cm.desde)) : ''}</div>` : ''}
+    <div class="row"><button class="btn primary" data-act="comun-guardar" ${ocup ? 'disabled' : ''}>Guardar para todas las cuentas</button>${cm ? `<button class="btn" data-act="comun-quitar" ${ocup ? 'disabled' : ''}>Quitar</button>` : ''}</div>
+    <p class="hint" style="margin:0">La carpeta debe estar compartida como <b>Editor</b> con todas las personas (por ejemplo con todo @${DOMINIO}). A los correos externos hay que compartírsela uno por uno. Quien no tenga permiso sigue subiendo a su propio Drive y se le pasa todo cuando se lo den.</p>
+    ${cm && us.length ? `<div class="field"><span>Quién ya sube a la carpeta común</span>${us.map(fila).join('')}</div>` : ''}
+    ${vAdmEstado()}
+  </div>`;
+}
+async function comunGuardar() {
+  const id = idCarpetaDe($('#comun-url')?.value);
+  if (!id) { toast('Pegue el enlace de una carpeta de Google Drive (drive.google.com/drive/folders/...)'); return; }
+  admEstado = { estado: 'guardando' }; render();
+  let f; try { f = await GW.verificar(id); } catch (e) { admEstado = { estado: 'error', msg: e.message || 'No se pudo abrir la carpeta' }; render(); return; }
+  const ant = comunCfg();
+  await admGuardar({ driveComun: { id: f.id, nombre: f.name || 'Carpeta común', desde: ant && ant.id === f.id ? ant.desde : new Date().toISOString() } }, `Guardado. Todas las cuentas suben a "${f.name}" y se les pasan sus viajes al abrir la app con internet.`);
+  setTimeout(() => programarVivo(3000), 0);
+}
 function vEncuestaCfg() {
   const e = central().encuesta || {}, ocup = admEstado && admEstado.estado === 'guardando';
   return `<h2>Encuesta para todos</h2>
@@ -1404,6 +1432,7 @@ function listaAvisos() {
   const out = [], v = S && viaje();
   for (const n of notiNoLeidas().slice(0, 10)) out.push({ h: `<button class="note noti-it" data-act="noti-ir" data-id="${esc(n.id)}"><b>${esc(n.titulo)}</b>${n.cuerpo ? `<small>${esc(n.cuerpo)}</small>` : ''}<small class="noti-f">${esc(haceCuanto(n.f))}</small></button>` });
   const na = vNotiActivar(false); if (na) out.push({ h: na });
+  const mc = vMigcCard(); if (mc) out.push({ h: mc });
   const enc = vEncuestaCard(); if (enc && !NOTI.lista.some(x => !x.leido && x.ir && x.ir.encuesta)) out.push({ h: enc });
   try { const fs = vFotosSinCopia(); if (fs) out.push({ h: fs }); } catch (e) { console.error(e); }
   if (!v || modoAdmin) return out;
@@ -1863,8 +1892,9 @@ async function enviarFinalCortes() {
   driveSubiendo = true; pdfSubidos = []; driveTipo = 'xlsx'; driveViaje = S.activo; driveCtx = { tipo: 'final', viajeId: S.activo, corteId: k ? k.id : '' }; correoEstado = null; driveUltimo = { estado: 'subiendo' }; render();
   try {
     const cfg = driveCfg(), sub = carpetaProyecto(v), mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-    const subir = async ({ blob, nombre }) => { const bytes = await zipCrcFix(new Uint8Array(await blob.arrayBuffer())); return { ...(await GW.subir(bytes, nombre, mime, cfg.carpetaId ? cfg.carpetaNombre || 'Carpeta compartida' : cfg.carpeta || 'Viáticos Sistronic', cfg.carpetaId || '', sub)), nombre }; };
-    const dest = [cfg.carpetaId ? cfg.carpetaNombre || 'Carpeta compartida' : cfg.carpeta || 'Viáticos Sistronic', cfg.carpetaId || '', sub], avisoPDF = t => { driveUltimo = { estado: 'subiendo', txt: t }; render(); };
+    const [dNom, dId] = await destinoDrive();
+    const subir = async ({ blob, nombre }) => { const bytes = await zipCrcFix(new Uint8Array(await blob.arrayBuffer())); return { ...(await GW.subir(bytes, nombre, mime, dNom, dId, sub)), nombre }; };
+    const dest = [dNom, dId, sub], avisoPDF = t => { driveUltimo = { estado: 'subiendo', txt: t }; render(); };
     // PDF de facturas del último corte y de los cortes anteriores que aún no lo tengan
     for (const kk of cortesDe(v)) if (kk === k || !kk.pdfFacturas) await subirFacturasPDF(vistaCorte(v, kk), ...dest, avisoPDF);
     await guardar();
@@ -4165,11 +4195,13 @@ async function subirDrive(tipo, corteId) {
     const v = v0, c = driveCfg();
     const base = carpetaProyecto(v); // siempre en la carpeta del proyecto (la misma que se actualiza en vivo)
     const sub = tipo === 'backup' ? 'Copias de seguridad' : cortesDe(v0).length ? carpetaProyecto(v0) : base;
-    if (tipo !== 'backup') await subirFacturasPDF(vx, c.carpetaId ? c.carpetaNombre || 'Carpeta compartida' : c.carpeta || 'Viáticos Sistronic', c.carpetaId || '', sub, t => { driveUltimo = { estado: 'subiendo', txt: t }; render(); });
+    // v112: la copia de seguridad personal siempre va al Drive de la persona (tiene cédula y datos privados)
+    const [dNom, dId] = tipo === 'backup' ? [carpetaPropia(), ''] : await destinoDrive();
+    if (tipo !== 'backup') await subirFacturasPDF(vx, dNom, dId, sub, t => { driveUltimo = { estado: 'subiendo', txt: t }; render(); });
     driveUltimo = { estado: 'subiendo' }; render();
     const b64 = await blobB64(blob), mime = blob.type || 'application/octet-stream';
-    if (c.carpetaId && Android.uploadDrive2) Android.uploadDrive2(b64, nombre, mime, c.carpetaNombre || 'Carpeta compartida', c.carpetaId, sub);
-    else Android.uploadDrive(b64, nombre, mime, c.carpeta || 'Viáticos Sistronic', sub);
+    if (dId && Android.uploadDrive2) Android.uploadDrive2(b64, nombre, mime, dNom, dId, sub);
+    else Android.uploadDrive(b64, nombre, mime, dNom, sub);
   } catch (e) { window.onDriveError(e.message || 'No se pudo preparar el archivo'); }
 }
 window.onDriveOk = (link, ruta, nombre, carpetaLink, id) => {
@@ -4247,8 +4279,144 @@ function programarVivo(ms = VIVO_MS) {
   vivoCorto = vivoCorto || ms <= 5000;
   clearTimeout(vivoTimer); vivoLimite = t; vivoTimer = setTimeout(() => { vivoTimer = null; correrVivo(); }, Math.max(0, t - ahora));
 }
-async function vivoRaiz() { const c = driveCfg(); return c.carpetaId ? (await GW.verificar(c.carpetaId)).id : GW.carpeta(c.carpeta || 'Viáticos Sistronic', 'root'); }
-const vivoRuta = v => { const c = driveCfg(); return (c.carpetaId ? c.carpetaNombre || 'Carpeta compartida' : c.carpeta || 'Viáticos Sistronic') + ' / ' + carpetaProyecto(v); };
+/* v112: carpeta común de Drive. El administrador principal pega el enlace en Configuración y queda en config/empresa (driveComun).
+   Todas las cuentas suben ahí sus viajes, cada persona en su propia subcarpeta (se reconoce por appProperties viaticosPersona = correo).
+   Al abrir la app, cada persona pasa a la carpeta común TODO lo que tenía en su carpeta de viáticos (viajes en curso y aprobados),
+   moviendo carpetas completas: mismos archivos, mismos enlaces. "Sistema de la app" y las copias de seguridad se quedan en su Drive. */
+const comunCfg = () => { const d = central().driveComun; return d && d.id ? d : null; };
+const comunNombre = () => (comunCfg() || {}).nombre || 'Carpeta común';
+const FOLDER_MIME = 'application/vnd.google-apps.folder';
+const nombrePersonaDrive = () => { const p = perfil() || {}; return String(p.name || p.nombre || correoActual().split('@')[0] || 'Sin nombre').replace(/^sistronic\s+/i, '').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || correoActual(); };
+let personaProm = null, personaKey = '';
+function carpetaPersona() {
+  const cm = comunCfg(), email = correoActual(); if (!cm || !email) return Promise.reject(new Error('No hay carpeta común'));
+  const key = cm.id + '|' + email;
+  if (!personaProm || personaKey !== key) {
+    personaKey = key;
+    personaProm = (async () => {
+      const lk = 'drive:persona:' + key, ya = GW.ls(lk);
+      if (ya) { const f = await vivoGet(ya, 'id,trashed,parents'); if (f && (f.parents || []).includes(cm.id)) return ya; }
+      await GW.verificar(cm.id); // da un mensaje claro si no la tiene compartida como Editor
+      const q = `'${cm.id}' in parents and mimeType = '${FOLDER_MIME}' and trashed = false and appProperties has { key='viaticosPersona' and value='${GW.q(email)}' }`;
+      const buscar = async () => (await GW.api('GET', `${DRIVE}?${GW.TODAS}&orderBy=createdTime&fields=files(id,ownedByMe)&q=${encodeURIComponent(q)}`)).files || [];
+      let fs = await buscar(), id;
+      if (fs.length) id = fs[0].id;
+      else {
+        id = (await GW.api('POST', `${DRIVE}?supportsAllDrives=true&fields=id`, JSON.stringify({ name: nombrePersonaDrive(), mimeType: FOLDER_MIME, parents: [cm.id], appProperties: { viaticosPersona: email } }), JSON_CT)).id;
+        // Otro equipo de la misma persona pudo crearla al mismo tiempo: se queda la más antigua
+        try { fs = await buscar(); if (fs.length > 1 && fs[0].id !== id) { await aPapelera(id); id = fs[0].id; } } catch {}
+      }
+      GW.ls(lk, id); return id;
+    })().catch(e => { personaProm = null; throw e; });
+  }
+  return personaProm;
+}
+// Carpeta donde se suben los viajes: [nombre para mostrar, id] ('' = carpeta propia por nombre en Mi unidad)
+async function destinoDrive() {
+  if (comunCfg()) { try { await migrarComun(); return [comunNombre() + ' / ' + nombrePersonaDrive(), await carpetaPersona()]; } catch (e) { if (!esSinPermiso(e)) throw e; drvError(e); } }
+  const c = driveCfg(); return [c.carpetaId ? c.carpetaNombre || 'Carpeta compartida' : c.carpeta || 'Viáticos Sistronic', c.carpetaId || ''];
+}
+const esSinPermiso = e => !!e && (e.status === 403 || e.status === 404 || /Editor|No se encontró|compartid/.test(e.message || ''));
+async function vivoRaiz() {
+  if (comunCfg()) {
+    try { await migrarComun(); return await carpetaPersona(); }
+    catch (e) { if (!esSinPermiso(e)) throw e; drvError(e); } // sin permiso de Editor: sigue en su Drive y se pasa cuando se lo den
+  }
+  const c = driveCfg(); return c.carpetaId ? (await GW.verificar(c.carpetaId)).id : GW.carpeta(c.carpeta || 'Viáticos Sistronic', 'root');
+}
+const vivoRuta = v => { const c = driveCfg(), st = drvEstado(); return (comunCfg() && !(st && st.estado === 'sinpermiso') ? comunNombre() + ' / ' + nombrePersonaDrive() : c.carpetaId ? c.carpetaNombre || 'Carpeta compartida' : c.carpeta || 'Viáticos Sistronic') + ' / ' + carpetaProyecto(v); };
+/* Migración a la carpeta común (una vez por cuenta y carpeta en cada equipo; si otro equipo ya movió todo, aquí solo se pone al día driveVivo) */
+const MIGC = { estado: '', hechos: 0, total: 0, omitidos: 0, msg: '', visto: false };
+const migcKey = () => 'drive:comun:mig:' + correoActual() + ':' + ((comunCfg() || {}).id || '');
+const NO_MOVER = () => new Set([SISTEMA_CARPETA, FICHAS_CARPETA, 'Copias de seguridad', COPIA_CARPETA]);
+let migcProm = null;
+function migrarComun() {
+  if (!comunCfg() || !correoActual()) return Promise.resolve();
+  try { if (localStorage.getItem(migcKey())) return Promise.resolve(); } catch {}
+  if (!migcProm) migcProm = migrarComunAhora().catch(e => { drvError(e); MIGC.estado = ''; render(); throw e; }).finally(() => { migcProm = null; });
+  return migcProm;
+}
+async function moverA(id, de, a) {
+  const mover = () => GW.api('PATCH', `${DRIVE}/${id}?addParents=${a}&removeParents=${de}&supportsAllDrives=true&fields=id`, '{}', JSON_CT);
+  try { await mover(); }
+  catch (e) { // archivo de solo lectura (Excel/PDF enviado): se quita la restricción, se mueve y se vuelve a poner
+    const ro = r => GW.api('PATCH', `${DRIVE}/${id}?supportsAllDrives=true&fields=id`, JSON.stringify({ contentRestrictions: [r ? { readOnly: true, reason: 'Legalización enviada desde la app Viáticos Sistronic. No modificar.' } : { readOnly: false }] }), JSON_CT);
+    await ro(false); try { await mover(); } finally { await ro(true).catch(() => {}); }
+  }
+}
+async function listarHijos(id, extra = '') {
+  const out = []; let tok = '';
+  do {
+    const r = await GW.api('GET', `${DRIVE}?${GW.TODAS}&pageSize=200&fields=nextPageToken,files(id,name,mimeType,ownedByMe)${tok ? '&pageToken=' + tok : ''}&q=${encodeURIComponent(`'${id}' in parents and trashed = false${extra}`)}`);
+    out.push(...(r.files || [])); tok = r.nextPageToken || '';
+  } while (tok);
+  return out;
+}
+async function migrarComunAhora() {
+  const cm = comunCfg(); if (!cm || !navigator.onLine || !GW.valido()) return;
+  const dest = await carpetaPersona(), c = driveCfg(), cambiosId = {};
+  // Carpetas de origen: la carpeta de viáticos de Mi unidad, la carpeta compartida que había elegido y las de cada viaje
+  const origenes = new Set();
+  for (const nom of new Set([carpetaPropia(), 'Viáticos Sistronic'])) {
+    const fs = await listarHijos('root', ` and name = '${GW.q(nom)}' and mimeType = '${FOLDER_MIME}' and 'me' in owners`);
+    fs.forEach(f => origenes.add(f.id));
+  }
+  if (c.carpetaId && c.carpetaId !== cm.id) origenes.add(c.carpetaId);
+  origenes.delete(dest); origenes.delete(cm.id);
+  const items = [];
+  for (const o of origenes) {
+    let hijos = []; try { hijos = await listarHijos(o); } catch (e) { console.error(e); continue; }
+    for (const f of hijos) if (!NO_MOVER().has(f.name)) items.push({ ...f, de: o });
+  }
+  // Carpetas de viajes que estén en otra parte (p. ej. una carpeta compartida vieja)
+  for (const v of S.viajes) {
+    const id = v.driveVivo && v.driveVivo.carpetaId; if (!id || items.some(x => x.id === id)) continue;
+    const f = await vivoGet(id, 'id,name,mimeType,ownedByMe,parents,trashed'); if (!f) continue;
+    const p = (f.parents || [])[0]; if (p && p !== dest) items.push({ ...f, de: p });
+  }
+  MIGC.estado = items.length ? 'moviendo' : ''; MIGC.total = items.length; MIGC.hechos = 0; MIGC.omitidos = 0; if (items.length) render();
+  const enDest = async nom => (await listarHijos(dest, ` and name = '${GW.q(nom)}' and mimeType = '${FOLDER_MIME}'`))[0];
+  for (const f of items) {
+    try {
+      if (!f.ownedByMe) { MIGC.omitidos++; continue; } // de otra persona: Google no deja moverlo
+      const ya = f.mimeType === FOLDER_MIME ? await enDest(f.name) : null;
+      if (!ya) await moverA(f.id, f.de, dest);
+      else { // ya existe una carpeta con ese nombre (la creó otro equipo): se pasan los archivos y la vieja vacía va a la papelera
+        for (const h of await listarHijos(f.id)) if (h.ownedByMe) await moverA(h.id, f.id, ya.id);
+        if (!(await listarHijos(f.id)).length) await aPapelera(f.id);
+        cambiosId[f.id] = ya.id;
+      }
+      MIGC.hechos++; pintarMigc();
+    } catch (e) { console.error(e); MIGC.omitidos++; }
+  }
+  // driveVivo de cada viaje queda apuntando a la carpeta nueva, para que no se vuelva a crear
+  let cambio = false;
+  for (const v of S.viajes) {
+    const dv = v.driveVivo; if (!dv || !dv.carpetaId) continue;
+    const nuevo = cambiosId[dv.carpetaId] || dv.carpetaId, f = await vivoGet(nuevo, 'id,parents,trashed').catch(() => null);
+    if (f && (f.parents || []).includes(dest) && (dv.raiz !== dest || dv.carpetaId !== nuevo)) { v.driveVivo = { ...dv, raiz: dest, carpetaId: nuevo }; cambio = true; }
+  }
+  if (cambio) await guardar();
+  try { localStorage.setItem(migcKey(), new Date().toISOString()); } catch {}
+  MIGC.estado = items.length ? 'hecho' : ''; MIGC.visto = !items.length;
+  DRVST = { estado: MIGC.omitidos ? 'omitidos' : 'ok', comun: cm.id, carpetas: MIGC.hechos, omitidos: MIGC.omitidos, fecha: new Date().toISOString() };
+  fbProgramar(); render();
+}
+// Estado para la lista del administrador (va en usuarios/{correo}.drive)
+let DRVST = null;
+function drvEstado() {
+  const cm = comunCfg(); if (!cm) return null;
+  if (DRVST && DRVST.comun === cm.id) return DRVST;
+  try { const f = localStorage.getItem(migcKey()); if (f) return { estado: 'ok', comun: cm.id, fecha: f }; } catch {}
+  return null;
+}
+function drvError(e) { const cm = comunCfg(); if (!cm) return; const sin = esSinPermiso(e); DRVST = { estado: sin ? 'sinpermiso' : 'error', comun: cm.id, msg: String(e && e.message || '').slice(0, 160), fecha: new Date().toISOString() }; fbProgramar(); }
+function pintarMigc() { const el = document.getElementById('migc-card'); if (el) el.outerHTML = vMigcCard() || '<span id="migc-card"></span>'; }
+function vMigcCard() {
+  if (MIGC.estado === 'moviendo') return `<div class="note" id="migc-card">📦 <b>Pasando sus viajes a la carpeta común</b><div class="vbar" style="height:8px;background:#eee;border-radius:5px;overflow:hidden;margin:6px 0"><i style="display:block;height:100%;width:${MIGC.total ? Math.round(100 * MIGC.hechos / MIGC.total) : 0}%;background:var(--red,#e20214)"></i></div><small>${MIGC.hechos} de ${MIGC.total} · no cierre la app. Se mueven las carpetas completas: los enlaces que ya se enviaron siguen funcionando.</small></div>`;
+  if (MIGC.estado === 'hecho' && !MIGC.visto) return `<div class="note ok" id="migc-card">✔ <b>Listo:</b> ${MIGC.hechos} ${MIGC.hechos === 1 ? 'carpeta pasó' : 'carpetas pasaron'} a "${esc(comunNombre())} / ${esc(nombrePersonaDrive())}".${MIGC.omitidos ? ` ${MIGC.omitidos} no se pudieron mover (son de otra persona o Google no lo permitió) y se quedaron donde estaban.` : ''}<div class="row" style="margin-top:8px"><button class="btn" data-act="migc-ok">Entendido</button></div></div>`;
+  return '';
+}
 async function vivoGet(id, campos) { if (!id) return null; try { const f = await GW.api('GET', `${DRIVE}/${id}?supportsAllDrives=true&fields=${campos}`); return f.trashed ? null : f; } catch (e) { if (e.status === 404) return null; throw e; } }
 async function hijosDe(id, extra = '') { return (await GW.api('GET', `${DRIVE}?${GW.TODAS}&pageSize=100&fields=files(id,name)&q=${encodeURIComponent(`'${id}' in parents and trashed = false${extra}`)}`)).files || []; }
 const aPapelera = id => GW.api('PATCH', `${DRIVE}/${id}?supportsAllDrives=true&fields=id`, JSON.stringify({ trashed: true }), JSON_CT).catch(() => {});
@@ -4905,7 +5073,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '111 (02/12/2026)';
+const APP_VERSION = '112 (02/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -4964,7 +5132,10 @@ function vConfig() {
     <div class="card form"><div class="row"><button class="btn" data-act="dup-abrir">Buscar facturas repetidas en todos los viajes</button></div></div>
     <h2>Google Drive</h2>
     <div class="card form">
-    ${c.carpetaId ? `<div class="field"><span>Carpeta de destino en Google Drive</span>
+    ${comunCfg() ? (() => { const st = drvEstado(), sin = st && st.estado === 'sinpermiso'; return `<div class="field"><span>Carpeta de destino en Google Drive</span>
+      <div class="note ${sin ? 'falta' : 'ok'}" style="margin:0">📁 <b>${esc(comunNombre())}</b> › ${esc(nombrePersonaDrive())}<br><small>La fijó el administrador para toda la empresa.</small>${sin ? `<br>⚠️ Su cuenta aún no tiene permiso de Editor en esa carpeta. Mientras tanto sus archivos siguen en "${esc(carpetaPropia())}" de su Drive y se pasan solos cuando se lo den.` : ''}</div></div>
+      <div class="row"><button class="btn" data-act="comun-abrir">Abrir carpeta</button></div>`; })()
+    : c.carpetaId ? `<div class="field"><span>Carpeta de destino en Google Drive</span>
       <div class="note ok" style="margin:0">📁 <b>${esc(c.carpetaNombre || 'Carpeta compartida')}</b> (compartida)</div></div>
       <div class="row"><button class="btn" data-act="drive-elegir">Cambiar carpeta</button><button class="btn" data-act="drive-propia">Usar una carpeta de mi Drive</button></div>`
     : `<label class="field"><span>Carpeta en mi Google Drive</span><input id="dr-carpeta" value="${esc(c.carpeta)}"></label>
@@ -4979,6 +5150,7 @@ function vConfig() {
   if (esAdminPrincipal() && enAndroidGoogle()) h += `<h2>Base central</h2><div class="card form" id="uso">${vUsoCupo()}</div><div class="card form" id="copia">${vCopiaCfg()}</div>`;
   if (esAdminPrincipal() && enAndroidGoogle()) h += vLimpCfg();
   if (esAdminPrincipal() && enAndroidGoogle()) h += vHistCfg();
+  if (esAdminPrincipal()) h += vDriveComunCfg();
   if (puede('emp')) h += vAvisoCentralCfg() + vEncuestaCfg() + vKmCfg();
   if (puede('emp') || haceViaticos()) h += `<h2>Empresa</h2>
   <div class="card form">
@@ -5016,13 +5188,16 @@ async function limpBuscar() {
     for (const [e, u] of Object.entries(CURSO.usr || {})) for (const y of u.viajes || []) {
       if (y.cot || y.cliente) pref.push(`COT ${y.cot || 'sin COT'} ${y.cliente || ''}`.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim());
     }
-    const raiz = await vivoRaiz(), lim = Date.now() - 2 * 864e5, out = [];
-    let tok = '';
-    do {
-      const r = await GW.api('GET', `${DRIVE}?${GW.TODAS}&pageSize=200&fields=nextPageToken,files(id,name,modifiedTime)${tok ? '&pageToken=' + tok : ''}&q=${encodeURIComponent(`'${raiz}' in parents and trashed = false and mimeType = 'application/vnd.google-apps.folder'`)}`);
-      for (const f of r.files || []) if (esCarpetaApp(f.name) && !nombres.has(f.name) && !ids.has(f.id) && !pref.some(x => f.name.startsWith(x)) && Date.parse(f.modifiedTime) < lim) out.push(f);
-      tok = r.nextPageToken || '';
-    } while (tok);
+    // v112: con carpeta común se revisan las subcarpetas de todas las personas
+    const cm = comunCfg(), raices = cm ? (await listarHijos(cm.id, ` and mimeType = '${FOLDER_MIME}'`)).map(f => f.id) : [await vivoRaiz()], lim = Date.now() - 2 * 864e5, out = [];
+    for (const raiz of raices) {
+      let tok = '';
+      do {
+        const r = await GW.api('GET', `${DRIVE}?${GW.TODAS}&pageSize=200&fields=nextPageToken,files(id,name,modifiedTime)${tok ? '&pageToken=' + tok : ''}&q=${encodeURIComponent(`'${raiz}' in parents and trashed = false and mimeType = 'application/vnd.google-apps.folder'`)}`);
+        for (const f of r.files || []) if (esCarpetaApp(f.name) && !nombres.has(f.name) && !ids.has(f.id) && !pref.some(x => f.name.startsWith(x)) && Date.parse(f.modifiedTime) < lim) out.push(f);
+        tok = r.nextPageToken || '';
+      } while (tok);
+    }
     for (const f of out) { try { f.n = ((await hijosDe(f.id)) || []).length; } catch { f.n = '?'; } }
     LIMP.lista = out.sort((a, b) => a.name.localeCompare(b.name)); LIMP.lista.forEach(f => { LIMP.sel[f.id] = true; });
     LIMP.estado = 'lista';
@@ -5511,6 +5686,7 @@ function limpiarCentral(d) {
   if (Array.isArray(d.histOculto)) o.histOculto = [...new Set(d.histOculto.map(x => String(x)).filter(x => /^[A-Za-z0-9_:@.|-]{6,200}$/.test(x)))].slice(-3000);
   if (Array.isArray(d.cursoOcultos)) o.cursoOcultos = [...new Set(d.cursoOcultos.map(x => String(x)).filter(x => /^[^|]{3,120}\|[A-Za-z0-9_-]{1,60}$/.test(x)))].slice(-2000);
   if (d.aviso && typeof d.aviso === 'object') o.aviso = { correos: [...new Set((Array.isArray(d.aviso.correos) ? d.aviso.correos : []).map(x => String(x).trim().toLowerCase()).filter(correoValido))].slice(0, 30), auto: !!d.aviso.auto };
+  if (d.driveComun && typeof d.driveComun === 'object' && /^[A-Za-z0-9_-]{10,100}$/.test(String(d.driveComun.id || ''))) o.driveComun = { id: String(d.driveComun.id), nombre: txt(d.driveComun.nombre, 120) || 'Carpeta común', desde: txt(d.driveComun.desde, 40) };
   if (d.encuesta && typeof d.encuesta === 'object' && encValida(d.encuesta.url)) o.encuesta = { url: txt(d.encuesta.url, 400), titulo: txt(d.encuesta.titulo, 120), activa: !!d.encuesta.activa, id: txt(d.encuesta.id, 40) };
   if (d.perfilesDef && typeof d.perfilesDef === 'object') { o.perfilesDef = {}; for (const [id, x] of Object.entries(d.perfilesDef).slice(0, 40)) { if (!/^[a-z0-9_]{2,24}$/.test(id) || !x || typeof x !== 'object') continue; const p = {}; for (const k of PERM_KEYS) if (x.p && x.p[k] === true) p[k] = true; o.perfilesDef[id] = { nombre: txt(x.nombre, 40) || 'Perfil', desc: txt(x.desc, 120), p }; } }
   // v111: áreas con su líder, área de cada persona y quién hace la revisión final de las solicitudes (más liderDe/lideres para las reglas del servidor)
@@ -5759,7 +5935,7 @@ async function fbPublicarUsuario(forzar) {
     const d = datosResumen();
     if (!iaDeEsta()) return; // recién cambió de cuenta: espera a que la sincronización traiga la clave de esta cuenta
     d.ia = iaLista() ? { h: (await sha256Hex('viaticos-ia|' + IA.key.trim())).slice(0, 16), propia: !!IA.propia, f: IA.cambio || '' } : null;
-    const mg = migDe(email), datos = { ...d, email, rol: rolDe(email), firma: S.firma && S.firma.length < 300000 ? S.firma : '', mig: mg ? { ok: !!mg.ok, fecha: mg.fecha || '', viajes: mg.viajes || 0, gastos: mg.gastos || 0, anticipos: mg.anticipos || 0, cortes: mg.cortes || 0, dif: mg.dif || [] } : null }, h = JSON.stringify(datos);
+    const mg = migDe(email), datos = { ...d, email, rol: rolDe(email), firma: S.firma && S.firma.length < 300000 ? S.firma : '', mig: mg ? { ok: !!mg.ok, fecha: mg.fecha || '', viajes: mg.viajes || 0, gastos: mg.gastos || 0, anticipos: mg.anticipos || 0, cortes: mg.cortes || 0, dif: mg.dif || [] } : null, drive: drvEstado() }, h = JSON.stringify(datos);
     if (!forzar && h === FBX.usrH) return;
     await FBX.M.setDoc(FBX.M.doc(FBX.db, 'usuarios', email), { ...datos, ultima: new Date().toISOString(), t: FBX.M.serverTimestamp() });
     FBX.usrH = h;
@@ -5768,7 +5944,7 @@ async function fbPublicarUsuario(forzar) {
 // Administrador: lista de usuarios en vivo
 async function fbUsuarios(sn) {
   const l = [];
-  for (const d of sn.docs) { const x = d.data(); l.push({ email: d.id, nombre: x.nombre || d.id.split('@')[0], ultima: x.ultima || '', version: x.version || '', leg: x.leg || {}, viajes: Array.isArray(x.viajes) ? x.viajes : [], ia: 'ia' in x ? x.ia : undefined, fb: true, mig: x.mig || null, sha: await shaCorreo(d.id) }); }
+  for (const d of sn.docs) { const x = d.data(); l.push({ email: d.id, nombre: x.nombre || d.id.split('@')[0], ultima: x.ultima || '', version: x.version || '', leg: x.leg || {}, viajes: Array.isArray(x.viajes) ? x.viajes : [], ia: 'ia' in x ? x.ia : undefined, fb: true, mig: x.mig || null, drive: x.drive || null, sha: await shaCorreo(d.id) }); }
   FBX.usr = l; USR.fecha = Date.now(); usrCombinar(); fbSubirAcceso();
   if (tab === 'admin') render();
 }
@@ -6984,8 +7160,8 @@ async function solSubirDrive(x) {
   if (SOL.subiendo[x._id] || !enAndroidGoogle() || !GW.valido()) return; SOL.subiendo[x._id] = 1;
   try {
     const v = S.viajes.find(y => y.id === x.viajeCreado) || S.viajes.find(y => y.solicitud && y.solicitud.id === x._id); if (!v) return;
-    const c = driveCfg(), carpeta = c.carpetaId ? c.carpetaNombre || 'Carpeta compartida' : c.carpeta || 'Viáticos Sistronic', sub = carpetaProyecto(v);
-    const pdf = await GW.subir(await solPDF(x), solNombreArch(x, 'pdf'), 'application/pdf', carpeta, c.carpetaId || '', sub); // en Drive solo el PDF (pedido de Andres)
+    const [carpeta, carpetaId] = await destinoDrive(), sub = carpetaProyecto(v);
+    const pdf = await GW.subir(await solPDF(x), solNombreArch(x, 'pdf'), 'application/pdf', carpeta, carpetaId, sub); // en Drive solo el PDF (pedido de Andres)
     await FBX.M.setDoc(FBX.M.doc(FBX.db, 'solicitudes', x._id), { arch: { pdf: pdf.link || '', carpeta: pdf.carpetaLink || '' } }, { merge: true });
   } finally { delete SOL.subiendo[x._id]; }
 }
@@ -7603,6 +7779,10 @@ document.addEventListener('click', async e => {
     case 'emp-cc-agregar': { const i = $('#emp-cc-nuevo'), c = (i?.value || '').trim(); if (!c) { toast('Escriba el centro de costo'); break; } if (EMPED.centros.some(x => x.toLowerCase() === c.toLowerCase())) { toast('Ya está en la lista'); break; } EMPED.centros.push(c); render(); break; }
     case 'emp-cc-quitar': EMPED.centros.splice(+t.dataset.i, 1); render(); break;
     case 'enc-guardar': encGuardar(); break;
+    case 'comun-guardar': await comunGuardar(); break;
+    case 'comun-quitar': admGuardar({ driveComun: null }, 'Carpeta común quitada. Cada persona vuelve a subir a su propio Drive (lo que ya se movió se queda en la carpeta común).'); break;
+    case 'migc-ok': MIGC.visto = true; render(); break;
+    case 'comun-abrir': try { const [, id] = await destinoDrive(); Android.openUrl('https://drive.google.com/drive/folders/' + (id || comunCfg().id)); } catch (e) { toast(e.message || 'No se pudo abrir la carpeta'); } break;
     case 'enc-abrir': encAbrir(); break;
     case 'enc-hecha': encMarcar(); break;
     case 'aviso-guardar': { const l = ($('#av-correos')?.value || '').split(/[\s,;]+/).map(x => x.trim().toLowerCase()).filter(Boolean), malos = l.filter(x => !correoValido(x)); if (malos.length) { toast('Revise: ' + malos.join(', ')); break; } admGuardar({ aviso: { correos: l, auto: !!$('#av-auto')?.checked } }, 'Guardado. Todas las apps lo toman al abrirse con internet.'); break; }
