@@ -2864,6 +2864,31 @@ async function agregarHojaSoportes(zip, gs, vv) {
   return conFoto.length;
 }
 
+/* 1.24: la hoja Resumen del Excel lleva "Tiquetes aéreos" en su propia fila (pedido de Andres). La plantilla trae 4 categorías (filas 5 a 8):
+   se baja una fila el bloque B9:D15 (totales, anticipo, saldo), la gráfica y su formato condicional, y la gráfica toma B5:C9. */
+function resumenXMLConTiquetes(xml) {
+  const doc = new DOMParser().parseFromString(xml, 'application/xml');
+  const sd = doc.getElementsByTagNameNS(NS_MAIN, 'sheetData')[0];
+  const fila = n => { let r = [...sd.getElementsByTagNameNS(NS_MAIN, 'row')].find(x => x.getAttribute('r') === String(n)); if (!r) { r = doc.createElementNS(NS_MAIN, 'row'); r.setAttribute('r', String(n)); sd.insertBefore(r, [...sd.getElementsByTagNameNS(NS_MAIN, 'row')].find(x => +x.getAttribute('r') > n) || null); } return r; };
+  for (let n = 15; n >= 9; n--) for (const col of ['D', 'C', 'B']) {
+    const c = [...fila(n).getElementsByTagNameNS(NS_MAIN, 'c')].find(x => x.getAttribute('r') === col + n); if (!c) continue;
+    c.parentNode.removeChild(c); c.setAttribute('r', col + (n + 1));
+    const dest = fila(n + 1), sig = [...dest.getElementsByTagNameNS(NS_MAIN, 'c')].find(x => colNum(x.getAttribute('r').replace(/\d+/g, '')) > colNum(col));
+    dest.insertBefore(c, sig || null);
+  }
+  // fila 9 nueva (Otros gastos) con el formato de las categorías
+  const r8 = fila(8), r9 = fila(9);
+  for (const col of ['B', 'C', 'D']) { const m = [...r8.getElementsByTagNameNS(NS_MAIN, 'c')].find(x => x.getAttribute('r') === col + '8'); const c = doc.createElementNS(NS_MAIN, 'c'); c.setAttribute('r', col + '9'); if (m && m.getAttribute('s')) c.setAttribute('s', m.getAttribute('s')); r9.insertBefore(c, [...r9.getElementsByTagNameNS(NS_MAIN, 'c')].find(x => colNum(x.getAttribute('r').replace(/\d+/g, '')) > colNum(col)) || null); }
+  for (const cf of doc.getElementsByTagNameNS(NS_MAIN, 'conditionalFormatting')) if (cf.getAttribute('sqref') === 'B13:C13') { cf.setAttribute('sqref', 'B14:C14'); for (const f of cf.getElementsByTagNameNS(NS_MAIN, 'formula')) f.textContent = f.textContent.replace('$C$13', '$C$14'); }
+  return new XMLSerializer().serializeToString(doc);
+}
+function graficaResumenConTiquetes(chart, cats, vals) {
+  const esc2 = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  return chart.replace('Resumen!$B$5:$B$8', 'Resumen!$B$5:$B$9').replace('Resumen!$C$5:$C$8', 'Resumen!$C$5:$C$9')
+    .replace(/(<c:cat>[\s\S]*?<c:strCache>)<c:ptCount val="4"\/>[\s\S]*?(<\/c:strCache>)/, (m, a, b) => a + `<c:ptCount val="${cats.length}"/>` + cats.map((c, i) => `<c:pt idx="${i}"><c:v>${esc2(c)}</c:v></c:pt>`).join('') + b)
+    .replace(/(<c:val>[\s\S]*?<c:numCache>[\s\S]*?<\/c:formatCode>)<c:ptCount val="4"\/>[\s\S]*?(<\/c:numCache>)/, (m, a, b) => a + `<c:ptCount val="${vals.length}"/>` + vals.map((x, i) => `<c:pt idx="${i}"><c:v>${x}</c:v></c:pt>`).join('') + b);
+}
+
 async function exportarExcel(soloGenerar, vx) {
   const JSZip = await cargarScript('vendor/jszip.min.js', 'JSZip');
   const resp = await fetch('vendor/plantilla.xlsx');
@@ -2906,22 +2931,26 @@ async function exportarExcel(soloGenerar, vx) {
 
   if (SOLO_VALORES) {
     // Hoja Resumen (sheet2.xml)
-    const p2 = 'xl/worksheets/sheet2.xml', h2 = hojaXML(await zip.file(p2).async('string'));
+    const p2 = 'xl/worksheets/sheet2.xml', h2 = hojaXML(resumenXMLConTiquetes(await zip.file(p2).async('string')));
     const cv = gs.filter(g => g.valor !== '' && g.valor != null), tot = sum(cv, g => g.valor);
     const CONC = ['Transporte', 'Alimentación', 'Alojamiento', 'Otros gastos'];
-    const porC = CONC.map(c => sum(cv.filter(g => g.concepto === c), g => g.valor)), totC = sum(porC);
-    porC.forEach((t, i) => { h2.set('C' + (5 + i), t); h2.set('D' + (5 + i), totC ? t / totC : 0); });
-    h2.set('C9', totC); h2.set('D9', totC ? 1 : 0);
-    h2.set('C10', I.gastado); h2.set('D10', totC ? I.gastado / totC : 0);
-    h2.set('C11', I.sistronic); h2.set('D11', totC ? I.sistronic / totC : 0);
-    h2.set('C12', I.anticipo); h2.set('C13', I.saldo); h2.set('C14', I.anticipo ? I.gastado / I.anticipo : 0); h2.set('C15', I.pendiente);
-    { // Detalle de anticipos del proyecto (fecha, valor y a dónde se consignó), debajo de la gráfica (filas 15 a 34)
+    // 1.24: Tiquetes aéreos en su propia fila, debajo de Transporte (que queda sin ellos), igual que en la app
+    const esTq = g => g.sub === 'Tiquete aéreo', FILAS_C = ['Transporte', 'Tiquetes aéreos', 'Alimentación', 'Alojamiento', 'Otros gastos'];
+    const porC = FILAS_C.map(c => c === 'Tiquetes aéreos' ? sum(cv.filter(esTq), g => g.valor) : sum(cv.filter(g => g.concepto === c && !esTq(g)), g => g.valor)), totC = sum(porC);
+    porC.forEach((t, i) => { h2.set('B' + (5 + i), FILAS_C[i]); h2.set('C' + (5 + i), t); h2.set('D' + (5 + i), totC ? t / totC : 0); });
+    if (zip.file('xl/charts/chart1.xml')) zip.file('xl/charts/chart1.xml', graficaResumenConTiquetes(await zip.file('xl/charts/chart1.xml').async('string'), FILAS_C, porC));
+    if (zip.file('xl/drawings/drawing2.xml')) zip.file('xl/drawings/drawing2.xml', (await zip.file('xl/drawings/drawing2.xml').async('string')).replace(/<xdr:row>(\d+)<\/xdr:row>/g, (m, n) => `<xdr:row>${+n >= 9 ? +n + 1 : n}</xdr:row>`)); // solo la gráfica; el logo (fila 0) no se mueve
+    h2.set('C10', totC); h2.set('D10', totC ? 1 : 0);
+    h2.set('C11', I.gastado); h2.set('D11', totC ? I.gastado / totC : 0);
+    h2.set('C12', I.sistronic); h2.set('D12', totC ? I.sistronic / totC : 0);
+    h2.set('C13', I.anticipo); h2.set('C14', I.saldo); h2.set('C15', I.anticipo ? I.gastado / I.anticipo : 0); h2.set('C16', I.pendiente);
+    { // Detalle de anticipos del proyecto (fecha, valor y a dónde se consignó), debajo de la gráfica (filas 16 a 35)
       const v0a = S.viajes.find(x => x.id === v.id) || v, la = anticiposYMov(v0a), ta = totalesAnticipo(v0a);
       if (la.length) {
-        h2.set('B36', 'ANTICIPOS DEL PROYECTO', false, 26); h2.set('C36', '', false, 26); h2.set('D36', '', false, 26);
-        [['B37', 'Fecha · nota'], ['C37', 'Valor COP'], ['D37', 'Consignado a']].forEach(([r, x]) => h2.set(r, x, false, 27));
-        la.forEach((a, i) => { const r = 38 + i; h2.set('B' + r, (a.fecha ? fmtFecha(a.fecha) : '') + (a.nota ? ' · ' + a.nota : ''), false, 2); h2.set('C' + r, Number(a.valor) || 0, false, 28); h2.set('D' + r, a.destino === 'tarjeta' ? 'Tarjeta ingeniería' : 'Cuenta empleado', false, 2); });
-        const r = 38 + la.length;
+        h2.set('B37', 'ANTICIPOS DEL PROYECTO', false, 26); h2.set('C37', '', false, 26); h2.set('D37', '', false, 26);
+        [['B38', 'Fecha · nota'], ['C38', 'Valor COP'], ['D38', 'Consignado a']].forEach(([r, x]) => h2.set(r, x, false, 27));
+        la.forEach((a, i) => { const r = 39 + i; h2.set('B' + r, (a.fecha ? fmtFecha(a.fecha) : '') + (a.nota ? ' · ' + a.nota : ''), false, 2); h2.set('C' + r, Number(a.valor) || 0, false, 28); h2.set('D' + r, a.destino === 'tarjeta' ? 'Tarjeta ingeniería' : 'Cuenta empleado', false, 2); });
+        const r = 39 + la.length;
         [['Total cuenta del empleado', ta.empleado], ['Total tarjeta de ingeniería', ta.tarjeta], ['TOTAL ANTICIPOS', ta.total]].forEach(([k, x], i) => { h2.set('B' + (r + i), k, false, i === 2 ? 49 : 52); h2.set('C' + (r + i), x, false, i === 2 ? 50 : 53); });
       }
     }
