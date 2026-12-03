@@ -837,45 +837,93 @@ function vRevision(v) {
   return h + '</div>';
 }
 
-function graficaDias(R) {
-  if (!R.dias.length) return `<h2>Gastos por día</h2><div class="empty">Ingrese la fecha de inicio y fin del viaje para ver la gráfica por día.</div>`;
-  const max = Math.max(1, ...R.dias.map(d => d.t));
-  const corto = n => n >= 1e6 ? (n / 1e6).toFixed(1).replace('.', ',').replace(',0', '') + ' M' : n >= 1e3 ? Math.round(n / 1e3) + ' mil' : n ? String(Math.round(n)) : '';
-  return `<h2>Gastos por día</h2>
-  <div class="card chart-dias">
-    <div class="cd-scroll"><div class="cd-bars" style="min-width:${R.dias.length * 46}px">
-      ${R.dias.map(d => `<div class="cd-col ${R.mayor && d.f === R.mayor.f ? 'top' : ''}" title="${fmtDia(d.f)}: ${fmtCOP(d.t)} (${d.n} gastos)">
-        <span class="cd-v">${corto(d.t)}</span>
-        <div class="cd-track"><i style="height:${d.t / max * 100}%"></i></div>
-        <span class="cd-d">${fmtDia(d.f).split(' ')[0]}<br>${fmtFecha(d.f).slice(0, 5)}</span></div>`).join('')}
-    </div></div>
-    <div class="cd-foot"><span>Total del periodo <b class="num">${fmtCOP(R.totDias)}</b></span>${R.mayor ? `<span>Día de mayor gasto <b>${fmtDia(R.mayor.f)} · ${fmtCOP(R.mayor.t)}</b></span>` : ''}${R.fuera ? `<span>Fuera de las fechas del viaje <b class="num">${fmtCOP(R.fuera)}</b></span>` : ''}</div>
-  </div>`;
+/* 1.21: Resumen y gráficas más puntual (pedido de Andres 2026-12-03): anticipo arriba, avisos para revisar,
+   "¿En qué se gastó?" con quién pagó, gastos por día por categoría (tocar un día muestra sus gastos) y los 5 proveedores mayores. */
+const RES = { vid: '', pag: '', cat: '', dia: '', provTodos: false };
+const resK = n => { n = Math.round(Number(n) || 0); const a = Math.abs(n), s = n < 0 ? '-' : ''; return a >= 1e6 ? s + (a / 1e6).toFixed(2).replace(/\.?0+$/, '').replace('.', ',') + ' M' : a >= 1e3 ? s + Math.round(a / 1e3) + ' mil' : a ? s + a : '0'; };
+const esTiqueteG = g => g.sub === 'Tiquete aéreo';
+const catDeGasto = g => esTiqueteG(g) ? 'Tiquetes aéreos' : (g.concepto || 'Sin concepto');
+const pagoOk = (g, pag) => !pag || (pag === 'sis' ? g.pagadoPor === 'Sistronic' : g.pagadoPor !== 'Sistronic');
+const listaNombres = gs => { const n = [...new Set(gs.map(g => g.proveedor || g.sub || g.concepto).filter(Boolean))]; return n.slice(0, 3).join(', ') + (n.length > 3 ? ` y ${n.length - 3} más` : ''); };
+function resAnticipo(v, R, gs) {
+  const I = R.I, usado = I.gastado + I.usado, diasCon = R.dias.filter(d => d.t).length || new Set(gs.map(g => g.fecha).filter(Boolean)).size || 1;
+  const prom = I.gastado / diasCon;
+  const tres = `<div class="rs-3"><div><small>Pagó usted</small><b class="num">${resK(I.gastado)}</b></div><div><small>Pagó Sistronic</small><b class="num">${resK(I.sistronic)}</b></div><div><small>Promedio/día</small><b class="num">${resK(prom)}</b></div></div>`;
+  if (!I.anticipo) return `<h2>Total del viaje</h2><div class="card rs-hero"><div class="rs-t"><span><small>Gastado en total</small><br><b class="num">${fmtCOP(I.total)}</b></span><small>Sin anticipo</small></div>${tres}</div>`;
+  const pct = usado / I.anticipo * 100, hoy = todayISO(), fin = v.fin || '';
+  let ritmo = '';
+  if (I.saldo < 0) ritmo = `<span class="rs-mal">⚠ Gastó ${fmtCOP(-I.saldo)} más que el anticipo</span>`;
+  else if (fin && hoy <= fin && prom > 0) {
+    const a = parseISO(hoy > (v.inicio || '') ? hoy : v.inicio), b = parseISO(fin), faltan = a && b ? Math.max(0, Math.round((b - a) / 864e5)) : 0;
+    const proy = I.saldo - prom * faltan;
+    ritmo = !faltan ? '' : proy >= 0 ? ' · A este ritmo le alcanza ✅' : ` · <span class="rs-mal">A este ritmo le faltarían unos ${resK(-proy)}</span>`;
+  }
+  return `<h2>Anticipo del viaje</h2><div class="card rs-hero">
+    <div class="rs-t"><span><small>${I.saldo < 0 ? 'Gastó de más' : 'Le quedan'}</small><br><b class="num ${I.saldo < 0 ? 'rs-mal' : ''}">${fmtCOP(Math.abs(I.saldo))}</b></span><small>de ${fmtCOP(I.anticipo)}</small></div>
+    <div class="rs-prog" role="img" aria-label="Usado ${Math.round(pct)}% del anticipo"><i class="${pct > 100 ? 'mal' : ''}" style="width:${Math.min(100, pct)}%"></i></div>
+    <small>Ha usado el <b>${Math.round(pct)}%</b> del anticipo${R.dias.length ? ` en ${R.dias.filter(d => d.t).length} de ${R.dias.length} días` : ''}${ritmo}</small>
+    ${tres}</div>`;
 }
-
+function resAvisos(v, R, gs) {
+  const pend = gs.filter(g => estado(g) === 'PENDIENTE'), out = [];
+  if (pend.length) out.push(`<button class="rs-av warn" data-act="res-pend">⚠️<span><b>${pend.length === 1 ? '1 gasto sin soporte' : pend.length + ' gastos sin soporte'}</b> por ${fmtCOP(sum(pend, g => g.valor))}<small>${esc(listaNombres(pend))}</small></span><em>Ver ›</em></button>`);
+  if (R.mayor && R.dias.filter(d => d.t).length > 1) {
+    const del = gs.filter(g => g.fecha === R.mayor.f).sort((a, b) => b.valor - a.valor), top = [...new Set(del.slice(0, 2).map(g => (g.sub || g.concepto || '').toLowerCase()))].join(' y ');
+    out.push(`<button class="rs-av" data-act="res-dia" data-v="${R.mayor.f}">📈<span><b>${fmtDia(R.mayor.f)}</b> fue el día de mayor gasto: ${fmtCOP(R.mayor.t)}, el ${Math.round(R.mayor.t / (R.I.total || 1) * 100)}% del viaje${top ? ` (${esc(top)})` : ''}</span><em>Ver ›</em></button>`);
+  }
+  if (R.fuera > 0) { const n = gs.filter(g => !R.dias.some(d => d.f === g.fecha)).length; out.push(`<button class="rs-av" data-tab="gastos">📅<span><b>${n === 1 ? '1 gasto' : n + ' gastos'} fuera de las fechas del viaje</b> por ${fmtCOP(R.fuera)}. Revise la fecha${n === 1 ? '' : ' de cada uno'}.</span><em>Ver ›</em></button>`); }
+  return out.length ? `<h2>Para revisar</h2><div class="rs-avs">${out.join('')}</div>` : `<h2>Para revisar</h2><div class="rs-avs"><div class="rs-av ok">✅<span>Todo en orden: todos los gastos tienen soporte.</span></div></div>`;
+}
+function resCategorias(v, R, gs) {
+  const orden = R.porConcepto.map(x => x.c), col = c => { const i = orden.indexOf(c); return `var(--c${i < 0 || i > 7 ? 'x' : i + 1})`; };
+  const sel = gs.filter(g => pagoOk(g, RES.pag)), tot = sum(sel, g => g.valor);
+  const m = new Map(); for (const g of sel) { const c = catDeGasto(g), o = m.get(c) || { c, t: 0, sis: 0, gs: [] }; o.t += Number(g.valor) || 0; if (g.pagadoPor === 'Sistronic') o.sis += Number(g.valor) || 0; o.gs.push(g); m.set(c, o); }
+  const cats = [...m.values()].filter(x => x.t).sort((a, b) => b.t - a.t);
+  const quien = 'usted';
+  const seg = (k, l) => `<button type="button" data-act="res-pag" data-v="${k}" aria-pressed="${RES.pag === k}">${l}</button>`;
+  let h = `<h2>¿En qué se gastó?</h2><div class="card rs-card"><div class="rs-seg" role="group">${seg('', 'Todo')}${seg('emp', 'Pagó ' + quien)}${seg('sis', 'Pagó Sistronic')}</div>`;
+  if (!cats.length) return h + `<div class="hint" style="margin:6px 0">No hay gastos pagados por ${RES.pag === 'sis' ? 'Sistronic' : quien}.</div></div>`;
+  h += `<div class="rs-stack" aria-hidden="true">${cats.map(x => `<i style="flex:${x.t};background:${col(x.c)}" title="${esc(x.c)}: ${fmtCOP(x.t)}"></i>`).join('')}</div>`;
+  for (const x of cats) {
+    const abierto = RES.cat === x.c, emp = x.t - x.sis;
+    const sub = RES.pag ? `${x.gs.length} ${x.gs.length === 1 ? 'gasto' : 'gastos'}` : x.sis === x.t ? 'Todo lo pagó Sistronic' : !x.sis ? 'Lo pagó ' + quien : `Sistronic ${resK(x.sis)} · ${quien} ${resK(emp)}`;
+    h += `<button class="rs-row" data-act="res-cat" data-v="${esc(x.c)}" aria-expanded="${abierto}"><i class="sw" style="background:${col(x.c)}"></i><span>${esc(x.c)}<small>${sub}</small></span><b class="num">${fmtCOP(x.t)}</b><span class="p">${fmtPct(tot ? x.t / tot : 0)}</span><span class="c">›</span></button>`;
+    if (abierto) h += `<div class="rs-det">${[...x.gs].sort((a, b) => b.valor - a.valor).map(g => `<button data-edit="${g.id}"><span>${esc(esTiqueteG(g) ? [g.proveedor, (g.desc || '').replace(/^Tiquete aéreo\s*/i, '')].filter(Boolean).join(' · ') || 'Tiquete aéreo' : [g.sub, g.proveedor].filter(Boolean).join(' · ') || g.concepto)}${estado(g) === 'PENDIENTE' ? ' ⚠️' : ''}<small>${fmtFecha(g.fecha)}${g.factura ? ' · Factura ' + esc(g.factura) : ''} · Pagó ${esc(g.pagadoPor || 'Empleado')}</small></span><b class="num">${fmtCOP(g.valor)}</b></button>`).join('')}</div>`;
+  }
+  return h + `<div class="rs-row rs-tot"><span></span><span>Total</span><b class="num">${fmtCOP(tot)}</b><span class="p">100%</span><span></span></div></div>`;
+}
+function resDias(v, R, gs) {
+  if (!R.dias.length) return `<h2>Gastos por día</h2><div class="empty">Ingrese la fecha de inicio y fin del viaje para ver la gráfica por día.</div>`;
+  const orden = R.porConcepto.map(x => x.c), col = c => { const i = orden.indexOf(c); return `var(--c${i < 0 || i > 7 ? 'x' : i + 1})`; };
+  const max = Math.max(1, ...R.dias.map(d => d.t)), conG = R.dias.filter(d => d.t), prom = conG.length ? sum(conG, d => d.t) / conG.length : 0, ALTO = 130;
+  if (RES.dia && !R.dias.some(d => d.f === RES.dia)) RES.dia = '';
+  const usadas = new Set();
+  const cols = R.dias.map(d => {
+    const del = gs.filter(g => g.fecha === d.f), m = new Map();
+    for (const g of del) { const c = catDeGasto(g); m.set(c, (m.get(c) || 0) + (Number(g.valor) || 0)); }
+    const segs = [...m.entries()].filter(x => x[1]).sort((a, b) => orden.indexOf(a[0]) - orden.indexOf(b[0])); segs.forEach(x => usadas.add(x[0]));
+    return `<button class="rs-dc ${RES.dia === d.f ? 'sel' : ''} ${R.mayor && d.f === R.mayor.f ? 'top' : ''}" data-act="res-dia" data-v="${d.f}" aria-pressed="${RES.dia === d.f}" title="${fmtDia(d.f)}: ${fmtCOP(d.t)} (${d.n} gastos)">
+      <span class="v">${d.t ? resK(d.t) : ''}</span><span class="rs-bar">${segs.map(([c, t]) => `<i style="height:${Math.max(2, t / max * ALTO)}px;background:${col(c)}"></i>`).join('')}</span><span class="d">${fmtDia(d.f).split(' ')[0]}<br>${fmtFecha(d.f).slice(0, 5)}</span></button>`;
+  }).join('');
+  let h = `<h2>Gastos por día</h2><div class="card rs-card"><div class="cd-scroll"><div class="rs-dias" style="min-width:${R.dias.length * 46}px">${prom && conG.length > 1 ? `<div class="rs-prom" style="bottom:${32 + prom / max * ALTO}px"><span>promedio ${resK(prom)}</span></div>` : ''}${cols}</div></div>
+    <div class="rs-leg">${orden.filter(c => usadas.has(c)).map(c => `<span><i style="background:${col(c)}"></i>${esc(c)}</span>`).join('')}</div>`;
+  if (RES.dia) {
+    const d = R.dias.find(x => x.f === RES.dia), del = gs.filter(g => g.fecha === RES.dia).sort((a, b) => b.valor - a.valor);
+    h += `<div class="rs-det rs-dia-det"><div class="h"><span>${fmtDia(d.f)} · ${del.length === 1 ? '1 gasto' : del.length + ' gastos'}</span><b class="num">${fmtCOP(d.t)}</b></div>${del.length ? del.map(g => `<button data-edit="${g.id}"><span>${esc([g.sub || g.concepto, g.proveedor].filter(Boolean).join(' · '))}${estado(g) === 'PENDIENTE' ? ' ⚠️' : ''}${g.pagadoPor === 'Sistronic' ? '<small>Pagó Sistronic</small>' : ''}</span><b class="num">${fmtCOP(g.valor)}</b></button>`).join('') : '<div class="hint" style="margin:4px 0">Sin gastos este día.</div>'}</div>`;
+  } else h += `<div class="hint" style="margin:8px 0 0">Toque un día para ver sus gastos.</div>`;
+  return h + `<div class="cd-foot"><span>Total del periodo <b class="num">${fmtCOP(R.totDias)}</b></span>${R.fuera ? `<span>Fuera de las fechas del viaje <b class="num">${fmtCOP(R.fuera)}</b></span>` : ''}</div></div>`;
+}
+function resProveedores(R) {
+  if (!R.porProv.length) return '';
+  const l = RES.provTodos ? R.porProv : R.porProv.slice(0, 5), max = R.porProv[0].t || 1;
+  return `<h2>Dónde más se gastó</h2><div class="card rs-card">${l.map(p => `<div class="rs-pv"><span>${esc(p.p)} <small>· ${p.n} ${p.n === 1 ? 'gasto' : 'gastos'}</small></span><b class="num">${fmtCOP(p.t)}</b><div class="b"><i style="width:${p.t / max * 100}%"></i></div></div>`).join('')}
+    ${R.porProv.length > 5 ? `<button class="rs-mas" data-act="res-prov">${RES.provTodos ? 'Ver solo los 5 mayores ›' : `Ver los ${R.porProv.length} proveedores ›`}</button>` : ''}</div>`;
+}
 function vResumen(v) {
-  const R = resumen(v), I = R.I;
-  const maxC = Math.max(1, ...R.porConcepto.map(x => x.t));
-  let h = `<h2>Resumen general</h2><div class="tbl-wrap"><table>
-    <tr><th>Categoría</th><th class="r">Total COP</th><th class="r">% del gasto</th></tr>
-    ${R.porConcepto.map(x => `<tr><td>${esc(x.c)}<div class="bar"><i style="width:${x.t / maxC * 100}%"></i></div></td><td class="r">${fmtCOP(x.t)}</td><td class="r">${fmtPct(R.totalConc ? x.t / R.totalConc : 0)}</td></tr>`).join('')}
-    <tr class="total"><td>Total general</td><td class="r">${fmtCOP(R.totalConc)}</td><td class="r">${fmtPct(R.totalConc ? 1 : 0)}</td></tr>
-  </table></div>
-
-  ${R.tiquetes.length ? `<h2>Tiquetes aéreos</h2><div class="tbl-wrap"><table>
-    <tr><th>Tiquete</th><th class="r">Valor COP</th></tr>
-    ${R.tiquetes.map(g => `<tr data-edit="${g.id}" style="cursor:pointer"><td>${esc([g.proveedor, (g.desc || '').replace(/^Tiquete aéreo\s*/i, '')].filter(Boolean).join(' · ') || 'Tiquete aéreo')}<div class="hint" style="margin:2px 0 0">${fmtFecha(g.fecha)} · Factura ${esc(g.factura || '—')}${g.pagadoPor ? ' · Pagó ' + esc(g.pagadoPor) : ''}</div></td><td class="r">${fmtCOP(g.valor)}</td></tr>`).join('')}
-    <tr class="total"><td>Total tiquetes (${R.tiquetes.length})</td><td class="r">${fmtCOP(sum(R.tiquetes, g => g.valor))}</td></tr>
-  </table></div>` : ''}
-
-  ${graficaDias(R)}
-
-  <h2>Gastos por proveedor</h2><div class="tbl-wrap"><table>
-    <tr><th>Proveedor / Establecimiento</th><th class="r">Total COP</th><th class="r">N°</th><th class="r">%</th></tr>
-    <tr class="total"><td>Total</td><td class="r">${fmtCOP(I.total)}</td><td class="r">${conValor(v).length}</td><td class="r">${I.total ? '100,0%' : ''}</td></tr>
-    ${R.porProv.map(p => `<tr><td>${esc(p.p)}</td><td class="r">${fmtCOP(p.t)}</td><td class="r">${p.n}</td><td class="r">${fmtPct(I.total ? p.t / I.total : 0)}</td></tr>`).join('')}
-  </table></div>`;
-  return h;
+  if (RES.vid !== v.id) Object.assign(RES, { vid: v.id, pag: '', cat: '', dia: '', provTodos: false });
+  const R = resumen(v), gs = conValor(v);
+  if (!gs.length) return `${resAnticipo(v, R, gs)}<div class="empty">Todavía no hay gastos en este viaje.<br>Cuando registre gastos, aquí verá en qué se gastó y cuánto le queda.</div>`;
+  return `<div class="rs">${resAnticipo(v, R, gs)}${resAvisos(v, R, gs)}${resCategorias(v, R, gs)}${resDias(v, R, gs)}${resProveedores(R)}</div>`;
 }
 
 function vFacturas(v) {
@@ -7246,6 +7294,11 @@ document.addEventListener('click', async e => {
     case 'escanear': { const v = viaje(); if (viajeBloqueado(v)) { abrirGasto(); break; } abrirGasto(); const f = $('#g-file'); if (f) f.click(); break; }
     case 'ir-enviar': tab = 'legal'; render(); window.scrollTo(0, 0); setTimeout(() => { const b = document.querySelector('[data-act="drive-xlsx"]'); if (b) b.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 120); break;
     case 'filtro-g': filtroG = t.dataset.v; render(); break;
+    case 'res-pag': RES.pag = t.dataset.v; RES.cat = ''; render(); break;
+    case 'res-cat': RES.cat = RES.cat === t.dataset.v ? '' : t.dataset.v; render(); break;
+    case 'res-dia': { RES.dia = RES.dia === t.dataset.v && !t.classList.contains('rs-av') ? '' : t.dataset.v; render(); if (t.classList.contains('rs-av')) setTimeout(() => { const x = document.querySelector('.rs-dia-det'); if (x) x.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 60); break; }
+    case 'res-prov': RES.provTodos = !RES.provTodos; render(); break;
+    case 'res-pend': filtroG = 'pend'; tab = 'gastos'; render(); window.scrollTo(0, 0); break;
     case 'drw-admin': cerrarMenu(); cfgAbierta = true; abrirAdmin('menu'); break;
     case 'admin-usr': cerrarMenu(); cfgAbierta = true; if (modoAdmin) ponerModoAdmin(false); abrirAdmin('usuarios'); break;
     case 'usr-filtro': USR.filtro = t.dataset.f; render(); break;
