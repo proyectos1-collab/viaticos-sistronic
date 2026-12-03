@@ -178,6 +178,19 @@ console.log('v1.20: legalizaciones revisadas según el anticipo, consecutivo LG 
   await t('…ni se devuelve, ni siquiera el administrador', assertFails(setDoc(doc(db(ADM), 'legalizaciones', A8), { estado: 'devuelto', decididoPor: ADM, decididoEn: 'q' }, { merge: true })));
   await t('el administrador principal sí corrige la nota', assertSucceeds(setDoc(doc(db(ADM), 'legalizaciones', A8), { nc: { ...nc(ADM).nc, num: 'NC-1B' } }, { merge: true })));
 }
+console.log('v1.21: sin áreas, aprueba quien se eligió para el perfil');
+{
+  const NUE = 'nuevo@sistronic.com.co', CAR = 'carla@sistronic.com.co', PEPE = 'pepe@sistronic.com.co';
+  await sembrar(async d => {
+    await setDoc(doc(d, 'config/empresa'), { liderDe: { [CAR]: '' }, liderBase: LUIS, lideres: [LUIS] }, { merge: true });
+    for (const e of [NUE, CAR]) await setDoc(doc(d, 'solicitudes', e + '__x'), { email: e, id: 'x', estado: 'pendiente', paso: 1, ...(e === NUE ? {} : { lider: '' }), num: 1, consecutivo: 'SV-9999', d: '{}' });
+  });
+  const p1 = q => ({ estado: 'pendiente', paso: 2, aprob1: { por: q, nombre: q, fecha: 'x' }, nota: '', decididoPor: q, decididoEn: 'x' });
+  await t('sin perfil asignado: lo aprueba el de Ingeniería (liderBase)', assertSucceeds(setDoc(doc(db(LUIS), 'solicitudes', NUE + '__x'), p1(LUIS), { merge: true })));
+  await t('otra persona no aprueba ese paso', assertFails(setDoc(doc(db(PEPE), 'solicitudes', CAR + '__x'), p1(PEPE), { merge: true })));
+  await t('perfil sin quién apruebe: Luis no la aprueba', assertFails(setDoc(doc(db(LUIS), 'solicitudes', CAR + '__x'), p1(LUIS), { merge: true })));
+  await t('…el administrador principal sí', assertSucceeds(setDoc(doc(db(ADM), 'solicitudes', CAR + '__x'), p1(ADM), { merge: true })));
+}
 await env.cleanup();
 console.log(`\n${ok} pruebas bien, ${mal} mal`);
 process.exit(mal ? 1 : 0);
