@@ -5021,7 +5021,7 @@ const PERMS = [
   ['Mis viáticos', [['via', '🧳', 'Viajes, gastos y legalización propia'], ['sol', '📝', 'Pedir solicitudes de viáticos'], ['tq', '✈️', 'Tiquetes aéreos desde el correo'], ['pdf', '🖨️', 'Imprimir y guardar la legalización en PDF'], ['xls', '📤', 'Exportar la legalización a Excel'], ['fac', '🧾', 'Facturas y proveedores']]],
   ['Aprobar', [['apS', '✅', 'Aprobar solicitudes de otros'], ['apL', '✅', 'Aprobar legalizaciones de otros']]],
   ['Consultar', [['curso', '🟢', 'Gastos de proyectos en tiempo real'], ['verS', '👁️', 'Ver solicitudes de todos'], ['verL', '👁️', 'Ver legalizaciones de todos'], ['rep', '📈', 'Reportes y Excel de todos'], ['verA', '💰', 'Ver anticipos de todos (cuánto tiene cada persona)']]],
-  ['Pagos', [['pag', '💸', 'Registrar pagos de saldos a favor (reintegros)']]],
+  ['Pagos', [['pag', '💸', 'Registrar pagos de saldos a favor (reintegros)'], ['verP', '👁️', 'Ver saldos a favor por pagar (solo consulta)']]],
   ['Contabilidad', [['nc', '🧾', 'Registrar la nota contable']]],
   ['Administrar', [['usr', '👥', 'Usuarios y perfiles'], ['emp', '🏢', 'Empresa, conceptos y proyectos'], ['ant', '💰', 'Anticipos y recordatorios']]],
   ['Ajustes', [['sync', '☁️', 'Ver la sincronización']]]];
@@ -5062,7 +5062,7 @@ const administra = () => puede('usr') || puede('emp') || puede('ant');
 const correosCon = f => { const m = perfilesMapa(); return Object.keys(m).filter(e => e !== ADMIN_CORREO && f(permisosDe(e))); };
 const aprobadoresDePerfiles = () => [...new Set([...correosCon(p => p.apS || p.apL), ...listaAprob().filter(e => !(e in perfilesMapa()))])];
 const contadoresLista = () => correosCon(p => p.nc);
-const lectoresLista = () => correosCon(p => p.curso || p.verS || p.verL || p.rep || p.usr || p.verA || p.pag);
+const lectoresLista = () => correosCon(p => p.curso || p.verS || p.verL || p.rep || p.usr || p.verA || p.pag || p.verP);
 // v1.30: ver los anticipos de todos (permiso propio, o quien maneja los recordatorios)
 const veAnticipos = () => puede('verA') || puede('ant');
 const adminsLista = () => correosCon(p => p.usr || p.emp || p.ant);
@@ -5555,7 +5555,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.31 (03/12/2026)';
+const APP_VERSION = '1.32 (03/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -7478,7 +7478,8 @@ async function antExcel() {
    Los pagos van en pagosSaldo/{id} (no se editan: un pago mal registrado se anula con motivo y sigue en el historial).
    Con legalización final de un proyecto con cortes, las parciales de ese proyecto no se repiten: lo pagado en ellas se descuenta de la final. */
 let PAGV = { f: 'pend', per: '', abierta: '', guardando: false, anulando: '', msg: '' }, PAGOS = {};
-const vePagos = () => puede('pag');
+const vePagos = () => puede('pag') || puede('verP'); // 1.32: verP entra solo a consultar
+const registraPagos = () => puede('pag');
 const pagadoresLista = () => correosCon(p => p.pag);
 function fbEscucharPagos() {
   const M = FBX.M; PAGOS = {};
@@ -7513,7 +7514,7 @@ function vAdmPagos() {
   const debeTot = sum(pend, x => x.debe), debeRev = sum(pend.filter(x => x.revisada), x => x.debe), mes = todayISO().slice(0, 7);
   const pagMes = sum(hist.filter(p => !p.anulado && String(p.fecha || '').slice(0, 7) === mes), p => p.valor);
   const deb = personas.map(([e, n]) => [e, n, sum(todas.filter(x => x.e === e), x => x.debe)]);
-  let h = `<h2>Saldos a favor por pagar</h2>
+  let h = `<h2>Saldos a favor por pagar</h2>${registraPagos() ? '' : '<div class="note" style="margin:0 0 8px">👁️ <b>Solo consulta.</b> Puede ver los saldos y el historial, pero no registrar ni anular pagos.</div>'}
   <div class="adm-bar"><span class="hint" style="margin:0">${ADM.fecha ? 'Actualizado ' + fmtFH(new Date(ADM.fecha).toISOString()).slice(-5) : '<span class="spin"></span> Cargando…'}</span></div>
   <label class="field ant-per"><span>Persona</span><select id="pag-per"><option value="">Todas las personas (${personas.length})</option>${deb.map(([e, n, d]) => `<option value="${esc(e)}" ${PAGV.per === e ? 'selected' : ''}>${esc(n)}${d ? ' · debe ' + fmtCOP(d) : ''}</option>`).join('')}</select></label>
   <div class="adm-kpis adm-kpis-ant pag-kpis"><div class="${debeTot ? 'warn' : ''}"><small>Por pagar a ${PAGV.per ? esc(String((personas.find(([e]) => e === PAGV.per) || [])[1] || '').split(' ')[0]) : 'los empleados'}</small><b class="num">${fmtCOP(debeTot)}</b></div><div><small>✔ De legalizaciones revisadas</small><b class="num">${fmtCOP(debeRev)}</b></div><div><small>⏳ De legalizaciones por revisar</small><b class="num">${fmtCOP(debeTot - debeRev)}</b></div></div>
@@ -7547,7 +7548,8 @@ function vAdmPagos() {
 function vPagForm(x) {
   const f = x.f, yo = correoActual();
   let h = '<div class="ant-det pag-det">';
-  if (x.pagos.length) h += `<div class="pag-prev"><b>Pagos registrados</b>${x.pagos.map(p => `<div class="pag-prev-r"><span>${fechaCorta(p.fecha)} · ${fmtCOP(p.valor)}${p.obs ? ' · ' + esc(p.obs) : ''}<small>por ${esc(p.porNombre || nombreCorto(p.por))}</small></span>${PAGV.anulando === p._id ? '' : `<button class="btn" data-act="pag-anular" data-id="${esc(p._id)}">Anular</button>`}</div>${PAGV.anulando === p._id ? `<div class="row" style="flex-wrap:nowrap;margin:4px 0 0"><input id="pag-motivo" placeholder="Motivo (ej. valor errado)" style="flex:1;min-width:0"><button class="btn primary" data-act="pag-anular-ok" data-id="${esc(p._id)}" ${PAGV.guardando ? 'disabled' : ''}>Anular</button></div>` : ''}`).join('')}</div>`;
+  if (x.pagos.length) h += `<div class="pag-prev"><b>Pagos registrados</b>${x.pagos.map(p => `<div class="pag-prev-r"><span>${fechaCorta(p.fecha)} · ${fmtCOP(p.valor)}${p.obs ? ' · ' + esc(p.obs) : ''}<small>por ${esc(p.porNombre || nombreCorto(p.por))}</small></span>${PAGV.anulando === p._id || !registraPagos() ? '' : `<button class="btn" data-act="pag-anular" data-id="${esc(p._id)}">Anular</button>`}</div>${PAGV.anulando === p._id ? `<div class="row" style="flex-wrap:nowrap;margin:4px 0 0"><input id="pag-motivo" placeholder="Motivo (ej. valor errado)" style="flex:1;min-width:0"><button class="btn primary" data-act="pag-anular-ok" data-id="${esc(p._id)}" ${PAGV.guardando ? 'disabled' : ''}>Anular</button></div>` : ''}`).join('')}</div>`;
+  if (!registraPagos()) return h + (x.debe ? '<div class="hint" style="margin:0">👁️ Solo consulta: el pago lo registra quien tiene el permiso de registrar pagos.</div>' : '') + '</div>';
   if (x.e === yo) return h + `<div class="note" style="margin:0">🙋 Esta legalización es suya: el pago lo registra otra persona.</div></div>`;
   if (!x.debe) return h + '</div>';
   h += `<div class="form pag-form"><div class="row" style="flex-wrap:nowrap;gap:8px"><label class="field" style="flex:1;min-width:0"><span>Valor pagado</span><input id="pag-valor" inputmode="numeric" value="${x.debe.toLocaleString('es-CO')}"></label><label class="field" style="flex:1;min-width:0"><span>Fecha del pago</span><input id="pag-fecha" type="date" value="${todayISO()}"></label></div>
@@ -7590,7 +7592,7 @@ async function pagExcel() {
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Pagos');
   await entregarArchivo(new Blob([XLSX.write(wb, { type: 'array', bookType: 'xlsx' })], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `Pagos de saldos a favor - ${todayISO()}.xlsx`);
 }
-const pagPend = () => vePagos() ? pagLista().filter(x => x.debe > 0 && x.revisada).length : 0;
+const pagPend = () => registraPagos() ? pagLista().filter(x => x.debe > 0 && x.revisada).length : 0;
 async function enviarRecordatorio(email) {
   const u = USR.lista.find(x => x.email === email); if (!u) return;
   const vs = (u.viajes || []).filter(v => v.pendiente > 0); if (!vs.length) return;
@@ -8737,9 +8739,9 @@ document.addEventListener('click', async e => {
     case 'pag-ir': cerrarMenu(); cfgAbierta = true; if (modoAdmin) ponerModoAdmin(false); PAGV.abierta = ''; abrirAdmin('pagos'); break;
     case 'pag-filtro': PAGV.f = t.dataset.f; PAGV.abierta = ''; render(); break;
     case 'pag-abrir': PAGV.abierta = PAGV.abierta === t.dataset.id ? '' : t.dataset.id; PAGV.anulando = ''; render(); break;
-    case 'pag-guardar': pagGuardar(t.dataset.id); break;
-    case 'pag-anular': PAGV.anulando = t.dataset.id; render(); break;
-    case 'pag-anular-ok': pagAnular(t.dataset.id); break;
+    case 'pag-guardar': if (registraPagos()) pagGuardar(t.dataset.id); break;
+    case 'pag-anular': if (!registraPagos()) break; PAGV.anulando = t.dataset.id; render(); break;
+    case 'pag-anular-ok': if (registraPagos()) pagAnular(t.dataset.id); break;
     case 'pag-excel': pagExcel().catch(e => toast('No se pudo hacer el Excel: ' + (e.message || e))); break;
     case 'ant-excel': antExcel().catch(e => toast('No se pudo hacer el Excel: ' + (e.message || e))); break;
     case 'ant-usr': admAbierto = admAbierto === t.dataset.e ? '' : t.dataset.e; render(); break;
