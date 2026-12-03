@@ -1,5 +1,5 @@
 rules_version = '2';
-// Reglas v114 de la base central de Viáticos Sistronic (fases 1, 2 y 3 + solicitudes de viáticos v78 + perfiles y nota contable v80 + perfiles personalizables v85
+// Reglas v1.20 de la base central de Viáticos Sistronic (fases 1, 2 y 3 + solicitudes de viáticos v78 + perfiles y nota contable v80 + perfiles personalizables v85
 // + v97: un viaje con legalización enviada o aprobada no se puede eliminar
 // + v100: registro de tiquetes aéreos asignados, para que un tiquete no se asigne en dos cuentas
 // + v105: el bloqueo de una legalización enviada usa la hora del servidor; "aprobado por" es siempre quien aprueba;
@@ -11,6 +11,10 @@ rules_version = '2';
 //   Si quien pide es líder, va directo al paso 2. La misma persona no firma los dos pasos.
 // + v114: colaboradores: otras personas registran gastos en el viaje de un responsable (colección colab); ni el responsable
 //   ni sus colaboradores aprueban esa legalización.
+// + v1.20: legalizaciones con revisión según el anticipo (campo ruta): con anticipo a la cuenta del empleado o sin anticipo la revisa
+//   la líder administrativa; con anticipo solo a la tarjeta de ingeniería, el líder de ingeniería (config/empresa revLegDe). Al dar
+//   "Revisado" toma el consecutivo LG que sigue (config/consecutivosLeg, uno distinto aunque se revisen dos al tiempo) y queda bloqueada;
+//   con la nota contable queda cerrada: ya nadie la cambia (salvo el administrador principal, que puede corregir la nota).
 // Se pegan en Firebase › Firestore Database › Reglas y se tocan "Publicar".
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -83,18 +87,51 @@ service cloud.firestore {
       allow read: if lector() || (permitido() && resource.data.email == correo());
       allow create: if permitido() && request.resource.data.email == correo() && id.split('__')[0] == correo()
         && request.resource.data.estado == 'pendiente' && request.resource.data.enviadoMs <= request.time.toMillis() + 120000
-        && request.resource.data.enviadoSrv == request.time;
+        && request.resource.data.enviadoSrv == request.time
+        && request.resource.data.get('num', 0) == 0 && request.resource.data.get('cons', '') == '' && request.resource.data.get('nc', null) == null;
       allow update: if (permitido() && resource.data.email == correo() && request.resource.data.email == correo()
           && resource.data.estado in ['pendiente', 'devuelto'] && request.resource.data.estado == 'pendiente'
-          && request.resource.data.enviadoMs <= request.time.toMillis() + 120000 && request.resource.data.enviadoSrv == request.time)
-        || (aprobador() && resource.data.email != correo() && !(correo() in resource.data.get('colab', [])) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado', 'nota', 'decididoPor', 'decididoEn', 'firmado', 'aprob'])
+          && request.resource.data.enviadoMs <= request.time.toMillis() + 120000 && request.resource.data.enviadoSrv == request.time
+          && request.resource.data.get('num', 0) == resource.data.get('num', 0) && request.resource.data.get('cons', '') == resource.data.get('cons', '')
+          && request.resource.data.get('nc', null) == resource.data.get('nc', null))
+        // v1.20: con ruta, solo quien le toca revisarla (o el administrador principal)
+        || (('ruta' in resource.data) && legRevisa(resource.data) && resource.data.email != correo() && !(correo() in resource.data.get('colab', []))
+          && resource.data.get('nc', null) == null
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado', 'nota', 'decididoPor', 'decididoEn', 'firmado', 'aprob', 'num', 'cons'])
+          && request.resource.data.estado in ['aprobado', 'devuelto'] && request.resource.data.decididoPor == correo()
+          && (resource.data.estado != 'aprobado' || request.resource.data.estado == 'aprobado' || esAdmin())
+          && ((request.resource.data.get('num', 0) == resource.data.get('num', 0) && request.resource.data.get('cons', '') == resource.data.get('cons', '')
+               && (request.resource.data.estado != 'aprobado' || resource.data.get('num', 0) > 0))
+            || (resource.data.get('num', 0) == 0 && request.resource.data.estado == 'aprobado' && lgTomado(id, request.resource.data))))
+        || (!('ruta' in resource.data) && aprobador() && resource.data.email != correo() && !(correo() in resource.data.get('colab', [])) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado', 'nota', 'decididoPor', 'decididoEn', 'firmado', 'aprob'])
           && request.resource.data.estado in ['aprobado', 'devuelto'] && request.resource.data.decididoPor == correo()
           && (resource.data.estado != 'aprobado' || request.resource.data.estado == 'aprobado' || esAdmin()))
         || (contador() && resource.data.estado == 'aprobado' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nc'])
+          && (!('ruta' in resource.data) || resource.data.get('nc', null) == null || esAdmin())
           && request.resource.data.nc.num is string && request.resource.data.nc.num.size() > 0 && request.resource.data.nc.num.size() <= 40
           && request.resource.data.nc.por == correo());
       // v109: solo el administrador principal la elimina del historial
       allow delete: if esAdmin();
+    }
+    // v1.20: quién revisa cada ruta (lo arma la app del administrador en config/empresa); por defecto la líder administrativa
+    function legRevisa(d) {
+      return esAdmin() || (permitido() && correo() == get(/databases/$(database)/documents/config/empresa).data
+        .get('revLegDe', { 'adm': 'administracion@sistronic.com.co', 'ing': 'administracion@sistronic.com.co' }).get(d.ruta, ''));
+    }
+    // El consecutivo LG que toma la legalización es el que sube en config/consecutivosLeg en la misma escritura
+    function lgTomado(id, d) {
+      let c = getAfter(/databases/$(database)/documents/config/consecutivosLeg).data;
+      return d.num is int && c.lg == d.num && c.ult == id && d.cons == 'LG-' + (d.num < 10 ? '000' : d.num < 100 ? '00' : d.num < 1000 ? '0' : '') + string(d.num);
+    }
+    function lgNueva(d) {
+      let l = /databases/$(database)/documents/legalizaciones/$(d.ult);
+      return d.keys().hasOnly(['lg', 'ult']) && d.ult is string && exists(l) && get(l).data.get('num', 0) == 0
+        && getAfter(l).data.get('num', 0) == d.lg && getAfter(l).data.decididoPor == correo();
+    }
+    match /config/consecutivosLeg {
+      allow read: if permitido();
+      allow create: if permitido() && request.resource.data.lg == 1 && lgNueva(request.resource.data);
+      allow update: if permitido() && request.resource.data.lg == resource.data.lg + 1 && lgNueva(request.resource.data);
     }
     // v111: áreas y líderes (en config/empresa, que arma la app del administrador): liderDe {correo: líder}, lideres [...], revisores [...]
     function empresa() { return get(/databases/$(database)/documents/config/empresa).data; }
