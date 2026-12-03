@@ -1011,7 +1011,8 @@ const viajeAbierto = v => !!v && !viajeBloqueado(v) && !legAprobada(v) && !(v.co
 const viajesAbiertos = () => S.viajes.filter(viajeAbierto);
 const viajeSinBorrar = v => !!v && (viajeBloqueado(v) || legAprobada(v) || (v.cortes || []).some(c => c.revision && c.revision.estado !== 'devuelto'));
 const msgSinBorrar = v => legAprobada(v) ? 'Una legalización aprobada no se puede eliminar.' : viajeBloqueado(v) ? 'Un viaje enviado a aprobación no se puede eliminar.' : 'Este viaje tiene cortes enviados o aprobados: no se puede eliminar.';
-const viajeDeGasto = g => S.viajes.find(v => v.gastos.some(x => x.id === g.id)) || (g._nuevo ? viaje() : null);
+// 1.34: un gasto nuevo en el viaje donde se colabora es de ese viaje (vEd), no del viaje propio que esté seleccionado
+const viajeDeGasto = g => S.viajes.find(v => v.gastos.some(x => x.id === g.id)) || (g._nuevo ? vEd() : null);
 const bloqueado = g => { const c = corteDeGasto(g); return !!(c && (!c.revision || c.revision.estado !== 'devuelto')) || viajeBloqueado(viajeDeGasto(g)) || !!(g.antDe && viajeBloqueado(S.viajes.find(x => x.id === g.antDe))); };
 const txtBloqueo = v => { const r = v.revision; return r.estado === 'aprobado' ? `🔒 Esta legalización fue ${r.rev ? 'revisada' : 'aprobada'} el ${fmtFH(r.fecha).slice(0, 10)}. Ya no se puede modificar.` : `🔒 Legalización enviada el ${fmtFH(r.fecha).slice(0, 10)}. No se puede modificar hasta que el aprobador la devuelva.`; };
 const msgBloqueo = g => { const v = viajeDeGasto(g); if (!viajeBloqueado(v) && g.antDe && viajeBloqueado(S.viajes.find(x => x.id === g.antDe))) return 'Se pagó con el anticipo de ' + nomViaje(S.viajes.find(x => x.id === g.antDe)) + ', que ya se envió a aprobación: no se puede cambiar'; return viajeBloqueado(v) ? (v.revision.estado === 'aprobado' ? 'La legalización ya fue aprobada: no se puede modificar' : 'La legalización está enviada: no se puede modificar hasta que la devuelvan') : 'Este gasto está en un corte enviado'; };
@@ -4643,7 +4644,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.33 (03/12/2026)';
+const APP_VERSION = '1.34 (03/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {

@@ -50,11 +50,15 @@ await pl.evaluate(() => { tab = 'inicio'; render(); }); await shot(pl, '2-luis-i
 t('Inicio de Luis muestra "Viajes donde colaboro"', await pl.evaluate(() => /Viajes donde colaboro/.test(document.body.innerText)));
 await pl.evaluate(k => abrirColab(k), K); await pl.waitForTimeout(400); await shot(pl, '3-luis-viaje');
 t('ve el gasto de Ana (para no repetir)', await pl.evaluate(() => /Hotel Cali/.test($('#sheet').innerText)));
+// 1.34: el viaje propio de Luis que está seleccionado ya se envió; igual debe poder registrar en el de Ana
+await pl.evaluate(() => { viaje().revision = { estado: 'enviado', fecha: new Date().toISOString() }; });
 await pl.evaluate(k => { colabPreparar(k); abrirGasto(); }, K);
+t('con su propio viaje enviado, el formulario del viaje de Ana sigue abierto', await pl.evaluate(() => !$('#g-valor').disabled && !/Legalización enviada/.test($('#sheet').innerText)));
 await pl.fill('#g-valor', '38000'); await pl.fill('#g-prov', 'Restaurante El Paso'); await pl.fill('#g-factura', 'FE-991');
 await pl.evaluate(f => { fotoTmp = f; editando.concepto = 'Alimentación'; }, FOTO);
 await shot(pl, '4-luis-gasto');
 await pl.evaluate(() => guardarGasto()); await pl.waitForTimeout(1500);
+await pl.evaluate(() => { delete viaje().revision; });
 const gid = await pl.evaluate(k => Object.keys(CO.mias[k] || {})[0], K);
 const ap = gid && await leer(`colab/${K}/gastos/${gid}`);
 t('el gasto de Luis quedó en la base (con foto aparte)', ap && ap.por === LUIS && ap.foto && JSON.parse(ap.j).valor === 38000 && !!(await leer(`colab/${K}/fotos/${gid}`)), JSON.stringify(ap));
