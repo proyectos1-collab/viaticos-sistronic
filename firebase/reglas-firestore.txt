@@ -1,5 +1,5 @@
 rules_version = '2';
-// Reglas v1.22 de la base central de Viáticos Sistronic (fases 1, 2 y 3 + solicitudes de viáticos v78 + perfiles y nota contable v80 + perfiles personalizables v85
+// Reglas v1.31 de la base central de Viáticos Sistronic (fases 1, 2 y 3 + solicitudes de viáticos v78 + perfiles y nota contable v80 + perfiles personalizables v85
 // + v97: un viaje con legalización enviada o aprobada no se puede eliminar
 // + v100: registro de tiquetes aéreos asignados, para que un tiquete no se asigne en dos cuentas
 // + v105: el bloqueo de una legalización enviada usa la hora del servidor; "aprobado por" es siempre quien aprueba;
@@ -16,6 +16,8 @@ rules_version = '2';
 //   "Revisado" toma el consecutivo LG que sigue (config/consecutivosLeg, uno distinto aunque se revisen dos al tiempo) y queda bloqueada;
 //   con la nota contable queda cerrada: ya nadie la cambia (salvo el administrador principal, que puede corregir la nota).
 // + v1.22: las solicitudes las aprueba quien se eligió para el perfil de quien pide (ya no hay áreas).
+// + v1.31: pagos de saldos a favor (pagosSaldo): quien tiene el permiso "Registrar pagos" (config/acceso pagadores) registra el pago
+//   de la legalización de otra persona; un pago no se edita ni se borra: se anula con motivo y queda en el historial.
 // Se pegan en Firebase › Firestore Database › Reglas y se tocan "Publicar".
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -242,6 +244,23 @@ service cloud.firestore {
         allow create: if permitido() && esColab(k) && request.resource.data.por == correo() && colabAbierto(k);
         allow update: if permitido() && esColab(k) && resource.data.por == correo() && request.resource.data.por == correo() && colabAbierto(k);
       }
+    }
+    // v1.31: pagos de los saldos a favor de las legalizaciones (reintegros). Nadie registra el pago de lo suyo.
+    function pagador() { return esAdmin() || (permitido() && hayAcceso() && correo() in acceso().get('pagadores', [])); }
+    match /pagosSaldo/{id} {
+      allow read: if pagador() || lector() || (permitido() && resource.data.email == correo());
+      allow create: if pagador() && request.resource.data.por == correo() && request.resource.data.email != correo()
+        && request.resource.data.keys().hasOnly(['leg', 'email', 'nombre', 'leg_txt', 'saldo', 'valor', 'fecha', 'medio', 'obs', 'por', 'porNombre', 'creado', 'anulado'])
+        && request.resource.data.valor is int && request.resource.data.valor > 0 && request.resource.data.valor < 1000000000
+        && request.resource.data.fecha is string && request.resource.data.fecha.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+        && request.resource.data.obs is string && request.resource.data.obs.size() <= 500
+        && request.resource.data.creado == request.time && request.resource.data.anulado == null
+        && exists(/databases/$(database)/documents/legalizaciones/$(request.resource.data.leg))
+        && get(/databases/$(database)/documents/legalizaciones/$(request.resource.data.leg)).data.email == request.resource.data.email;
+      allow update: if pagador() && resource.data.anulado == null && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['anulado'])
+        && request.resource.data.anulado.por == correo() && request.resource.data.anulado.motivo is string
+        && request.resource.data.anulado.motivo.size() > 0 && request.resource.data.anulado.motivo.size() <= 300;
+      allow delete: if esAdmin();
     }
     // Perfil y resumen de cada persona: lo escribe solo esa persona; lo leen ella, los aprobadores y el administrador
     match /usuarios/{e} {

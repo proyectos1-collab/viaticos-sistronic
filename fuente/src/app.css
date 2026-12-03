@@ -861,3 +861,22 @@ button.rs-row { cursor: pointer; }
 .pdfv-pags{display:flex;flex-direction:column;gap:10px}
 .pdfv-pag{display:block;background:#fff;border:1px solid var(--line,#dde3ec);border-radius:6px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
 .ant-per { margin: 0 0 10px; }
+/* 1.31: saldos a favor por pagar */
+.pag-kpis > div:first-child.warn { background: #fff4e0; }
+.pag-kpis > div:first-child.warn b { color: #a15c00; }
+.item.pag-it { display: block; padding: 0; cursor: default; overflow: hidden; }
+.item.pag-it.pagada { border-left: 4px solid #1e8e3e; }
+.pag-h { display: grid; grid-template-columns: 1fr auto; gap: 3px 10px; width: 100%; padding: 10px 12px; background: none; border: 0; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.pag-h .t, .pag-h .a { font-weight: 700; }
+.item.pag-it:not(.pagada) .pag-h .a { color: #a15c00; }
+.pag-aviso { color: #a15c00; }
+.item.pag-h { display: grid; }
+.item.pag-h.anulado { opacity: .6; }
+.item.pag-h.anulado .a { text-decoration: line-through; }
+.pag-obs { white-space: pre-wrap; overflow-wrap: anywhere; }
+.pag-form { display: flex; flex-direction: column; gap: 8px; background: var(--surface-2); border-radius: 10px; padding: 10px; }
+.pag-prev { background: var(--surface-2); border-radius: 10px; padding: 8px 10px; font-size: 14px; }
+.pag-prev-r { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; }
+.pag-prev-r small { display: block; color: var(--muted); }
+.pag-prev-r .btn { padding: 4px 10px; font-size: 13px; flex: 0 0 auto; }
+.pag-h .s, .item.pag-h .s { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }

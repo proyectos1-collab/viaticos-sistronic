@@ -191,6 +191,29 @@ console.log('v1.22: sin áreas, aprueba quien se eligió para el perfil');
   await t('perfil sin quién apruebe: Luis no la aprueba', assertFails(setDoc(doc(db(LUIS), 'solicitudes', CAR + '__x'), p1(LUIS), { merge: true })));
   await t('…el administrador principal sí', assertSucceeds(setDoc(doc(db(ADM), 'solicitudes', CAR + '__x'), p1(ADM), { merge: true })));
 }
+console.log('v1.31: pagos de saldos a favor');
+{
+  const PAG = 'pagadora@sistronic.com.co', LG = ANA + '__vPag:viaje';
+  await sembrar(async d => {
+    await setDoc(doc(d, 'config/acceso'), { aprobadores: [APR], bloqueados: [], externos: [], pagadores: [PAG] }, { merge: true });
+    await setDoc(doc(d, 'legalizaciones', LG), { email: ANA, estado: 'aprobado', enviadoMs: 1000 });
+    await setDoc(doc(d, 'legalizaciones', PAG + '__vP:viaje'), { email: PAG, estado: 'aprobado', enviadoMs: 1000 });
+  });
+  const pago = (por, extra) => ({ leg: LG, email: ANA, nombre: 'Ana', leg_txt: 'x', saldo: 80000, valor: 80000, fecha: '2026-12-03', medio: 'Transferencia', obs: 'Bancolombia', por, porNombre: '', creado: serverTimestamp(), anulado: null, ...extra });
+  await t('quien tiene el permiso registra el pago', assertSucceeds(setDoc(doc(db(PAG), 'pagosSaldo', 'p1'), pago(PAG))));
+  await t('firmar el pago como otra persona se rechaza', assertFails(setDoc(doc(db(PAG), 'pagosSaldo', 'p2'), pago(APR))));
+  await t('sin el permiso no se registra', assertFails(setDoc(doc(db(LUIS), 'pagosSaldo', 'p3'), pago(LUIS))));
+  await t('nadie registra el pago de lo suyo', assertFails(setDoc(doc(db(PAG), 'pagosSaldo', 'p4'), pago(PAG, { leg: PAG + '__vP:viaje', email: PAG }))));
+  await t('el correo debe ser el de la legalización', assertFails(setDoc(doc(db(PAG), 'pagosSaldo', 'p5'), pago(PAG, { email: LUIS }))));
+  await t('valor en cero se rechaza', assertFails(setDoc(doc(db(PAG), 'pagosSaldo', 'p6'), pago(PAG, { valor: 0 }))));
+  await t('Ana ve el pago de su legalización', assertSucceeds(getDoc(doc(db(ANA), 'pagosSaldo', 'p1'))));
+  await t('Luis no ve pagos de otros', assertFails(getDoc(doc(db(LUIS), 'pagosSaldo', 'p1'))));
+  await t('un pago no se edita', assertFails(setDoc(doc(db(PAG), 'pagosSaldo', 'p1'), { valor: 1 }, { merge: true })));
+  await t('se anula con motivo', assertSucceeds(setDoc(doc(db(PAG), 'pagosSaldo', 'p1'), { anulado: { por: PAG, en: 'x', motivo: 'valor errado' } }, { merge: true })));
+  await t('uno anulado no se vuelve a cambiar', assertFails(setDoc(doc(db(PAG), 'pagosSaldo', 'p1'), { anulado: null }, { merge: true })));
+  await t('solo el administrador principal lo borra', assertFails(deleteDoc(doc(db(PAG), 'pagosSaldo', 'p1'))));
+  await t('…el administrador principal sí', assertSucceeds(deleteDoc(doc(db(ADM), 'pagosSaldo', 'p1'))));
+}
 await env.cleanup();
 console.log(`\n${ok} pruebas bien, ${mal} mal`);
 process.exit(mal ? 1 : 0);
