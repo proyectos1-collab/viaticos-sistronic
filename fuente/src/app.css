@@ -763,3 +763,26 @@ main:focus { outline: none; }
 .sol-rec .sr-st.sr-no:before{background:#b42318}
 .sol-rec .sr-st.sr-no b{color:#b42318}
 .area-card select{width:100%}
+/* v114: colaboradores */
+.co-card { gap: 10px; }
+.co-l { display: grid; gap: 6px; }
+.co-it { display: flex; align-items: center; justify-content: space-between; gap: 10px; border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px; background: var(--surface); }
+.co-it span { min-width: 0; display: grid; }
+.co-it small { color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
+.co-add { display: flex; gap: 8px; }
+.co-add input { flex: 1; min-width: 0; border: 1px solid var(--line); background: var(--surface); border-radius: 10px; padding: 10px 11px; min-height: 44px; font: inherit; color: inherit; }
+.co-add input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.co-nota { margin: 0 0 10px; }
+.co-ajeno { cursor: default; opacity: .8; }
+.co-sheet h2 { margin-top: 16px; }
+.co-ini { margin: 0 0 12px; display: grid; gap: 6px; }
+.co-ini-b { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; text-align: left; border: 1px solid var(--line); border-radius: var(--radius); padding: 9px 12px; background: var(--surface); cursor: pointer; font: inherit; color: inherit; }
+.co-ini-b span { display: grid; min-width: 0; font-weight: 600; }
+.co-ini-b small { color: var(--muted); font-weight: 400; font-size: 12.5px; }
+.co-ini-b i { font-style: normal; font-weight: 700; color: var(--accent); white-space: nowrap; }
+/* v115: botón de colaboradores en Inicio */
+.qa.qa5 { grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.qa.qa5 .qa-b i { width: 50px; height: 50px; }
+.qa-b i { position: relative; }
+.qa-n { position: absolute; top: -6px; right: -6px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; background: var(--navy); color: #fff; font-size: 11px; font-style: normal; display: grid; place-items: center; }
+.co-gestion .co-card { margin-top: 10px; }
