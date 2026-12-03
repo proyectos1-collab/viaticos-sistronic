@@ -863,6 +863,10 @@ button.rs-row { cursor: pointer; }
 .rs-pv .b i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
 .rs-mas { display: block; width: 100%; margin-top: 4px; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 700; padding: 8px; cursor: pointer; }
 
+/* v1.22: visor del PDF de la solicitud */
+.pdfv-pags{display:flex;flex-direction:column;gap:10px}
+.pdfv-pag{display:block;background:#fff;border:1px solid var(--line,#dde3ec);border-radius:6px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+
 :root{padding-top:env(safe-area-inset-top,0px)}
 [hidden]{display:none!important}
 </style>
@@ -5298,7 +5302,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.21 (03/12/2026)';
+const APP_VERSION = '1.22 (03/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -7790,7 +7794,7 @@ function vSolDetalle(x, adm) {
   <h2>Formato FO-AD-02</h2>${vSolTabla(x, adm && !!SOL.ajuste)}`;
   if (x.estado === 'aprobado') h += `<div class="note ok">✔ Aprobada el ${fmtFH(x.decididoEn)}${x.aprob && x.aprob.nombre ? ' por ' + esc(x.aprob.nombre) : x.decididoPor ? ' por ' + esc(x.decididoPor) : ''}.${!adm ? v ? ` El anticipo de <b>${fmtCOP(solTotalAprob(x))}</b> quedó en el viaje <b>${esc(tituloViaje(v))}</b>.` : ' Se está creando el viaje con el anticipo…' : x.viajeCreado ? ' El trabajador ya tiene el anticipo en su viaje.' : ''}</div>`;
   if (x.estado === 'devuelto') h += `<div class="note">↩ Devuelta el ${fmtFH(x.decididoEn)}${x.decididoPor ? ' por ' + esc(x.decididoPor) : ''}${x.nota ? '<br>Motivo: ' + esc(x.nota) : ''}</div>`;
-  h += `<div class="row adm-arch"><button class="btn" data-act="sol-pdf" data-id="${esc(x._id)}" data-a="${adm ? 1 : ''}">📄 PDF FO-AD-02</button><button class="btn" data-act="sol-xlsx" data-id="${esc(x._id)}" data-a="${adm ? 1 : ''}">📊 Excel</button>${x.arch && x.arch.carpeta ? `<a class="btn" href="${esc(x.arch.carpeta)}" target="_blank" rel="noopener">📁 Carpeta en Drive</a>` : ''}</div>`;
+  h += `<div class="row adm-arch"><button class="btn" data-act="sol-pdf" data-id="${esc(x._id)}" data-a="${adm ? 1 : ''}">📄 Ver PDF FO-AD-02</button><button class="btn" data-act="sol-xlsx" data-id="${esc(x._id)}" data-a="${adm ? 1 : ''}">📊 Excel</button>${x.arch && x.arch.carpeta ? `<a class="btn" href="${esc(x.arch.carpeta)}" target="_blank" rel="noopener">📁 Carpeta en Drive</a>` : ''}</div>`;
   if (adm) h += vHistZona('sol', x._id);
   if (!adm) {
     if (v) h += `<button class="btn primary block" data-act="sol-ir-viaje" data-v="${v.id}">Ir al viaje</button>`;
@@ -8024,6 +8028,28 @@ async function solXLSX(x) {
   return zipCrcFix(await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' }));
 }
 const bytesB64 = u => { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+/* v1.22: ver el PDF de la solicitud dentro de la app (páginas dibujadas con pdf.js), con botón para compartirlo o descargarlo */
+let PDFV = null;
+async function solVerPDF(id, adm) {
+  const x = (adm ? SOL.todas : SOL.mias)[id] || SOL.todas[id] || SOL.mias[id]; if (!x) return;
+  const nombre = solNombreArch(x, 'pdf');
+  $('#sheet').innerHTML = `<div class="sheet-back" data-close="1"><div class="sheet anim pdfv"><div class="sheet-head"><h3>📄 ${esc(x.consecutivo || 'Solicitud')}</h3><button class="x" data-close="1" aria-label="Cerrar">×</button></div>
+    <div class="row" style="margin-bottom:8px"><button class="btn primary" data-act="pdfv-compartir" disabled>📤 Compartir o descargar</button></div><div id="pdfv-pags" class="pdfv-pags"><div class="note ia-busy"><span class="spin"></span> <span class="txt">Armando el PDF…</span></div></div></div></div>`;
+  try {
+    const bytes = await solPDF(x); PDFV = { bytes, nombre };
+    const b = document.querySelector('[data-act="pdfv-compartir"]'); if (b) b.disabled = false;
+    const pdfjs = await import(new URL('vendor/pdf.min.mjs', location.href).href);
+    pdfjs.GlobalWorkerOptions.workerSrc = new URL('vendor/pdf.worker.min.mjs', location.href).href;
+    const doc = await pdfjs.getDocument({ data: bytes.slice(0) }).promise, cont = $('#pdfv-pags'); if (!cont) return; cont.innerHTML = '';
+    const ancho = Math.min(cont.clientWidth || 360, 900), dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    for (let i = 1; i <= doc.numPages; i++) {
+      const pg = await doc.getPage(i), v1 = pg.getViewport({ scale: 1 }), vp = pg.getViewport({ scale: ancho / v1.width * dpr });
+      const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height); c.style.width = '100%'; c.className = 'pdfv-pag';
+      await pg.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+      if (!document.body.contains(cont)) return; cont.appendChild(c);
+    }
+  } catch (e) { console.error(e); const cont = $('#pdfv-pags'); if (cont) cont.innerHTML = `<div class="note">No se pudo mostrar el PDF: ${esc(e.message || String(e))}</div>`; }
+}
 async function solDescargar(id, adm, tipo) {
   const x = (adm ? SOL.todas : SOL.mias)[id] || SOL.todas[id] || SOL.mias[id]; if (!x) return;
   try { toast(tipo === 'pdf' ? 'Armando el PDF…' : 'Armando el Excel…'); const bytes = tipo === 'pdf' ? await solPDF(x) : await solXLSX(x); await entregarArchivo(new Blob([bytes], { type: tipo === 'pdf' ? 'application/pdf' : XLSX_MIME }), solNombreArch(x, tipo === 'pdf' ? 'pdf' : 'xlsx')); }
@@ -8143,7 +8169,8 @@ document.addEventListener('click', async e => {
     case 'sol-lin-del': { const f = SOL.form; if (!f) break; f.lineas.splice(Number(t.dataset.i), 1); const y = window.scrollY; render(); window.scrollTo(0, y); break; }
     case 'sol-destino': if (SOL.form) { SOL.form.destino = t.dataset.d; const y = window.scrollY; render(); window.scrollTo(0, y); } break;
     case 'sol-enviar': solEnviar(); break;
-    case 'sol-pdf': solDescargar(t.dataset.id, !!t.dataset.a, 'pdf'); break;
+    case 'sol-pdf': solVerPDF(t.dataset.id, !!t.dataset.a); break;
+    case 'pdfv-compartir': if (PDFV) entregarArchivo(new Blob([PDFV.bytes], { type: 'application/pdf' }), PDFV.nombre); break;
     case 'sol-xlsx': solDescargar(t.dataset.id, !!t.dataset.a, 'xlsx'); break;
     case 'adm-tipo': ADM.tipo = t.dataset.t; ADM.abierta = ''; SOL.admAbierta = ''; render(); break;
     case 'sol-adm-ir': ponerModoAdmin(true); ADM.vista = 'leg'; ADM.tipo = 'sol'; SOL.filtro = 'pendiente'; SOL.admAbierta = ''; render(); window.scrollTo(0, 0); break;

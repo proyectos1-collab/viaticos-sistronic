@@ -178,7 +178,7 @@ console.log('v1.20: legalizaciones revisadas según el anticipo, consecutivo LG 
   await t('…ni se devuelve, ni siquiera el administrador', assertFails(setDoc(doc(db(ADM), 'legalizaciones', A8), { estado: 'devuelto', decididoPor: ADM, decididoEn: 'q' }, { merge: true })));
   await t('el administrador principal sí corrige la nota', assertSucceeds(setDoc(doc(db(ADM), 'legalizaciones', A8), { nc: { ...nc(ADM).nc, num: 'NC-1B' } }, { merge: true })));
 }
-console.log('v1.21: sin áreas, aprueba quien se eligió para el perfil');
+console.log('v1.22: sin áreas, aprueba quien se eligió para el perfil');
 {
   const NUE = 'nuevo@sistronic.com.co', CAR = 'carla@sistronic.com.co', PEPE = 'pepe@sistronic.com.co';
   await sembrar(async d => {

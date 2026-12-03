@@ -1,5 +1,5 @@
 rules_version = '2';
-// Reglas v1.21 de la base central de Viáticos Sistronic (fases 1, 2 y 3 + solicitudes de viáticos v78 + perfiles y nota contable v80 + perfiles personalizables v85
+// Reglas v1.22 de la base central de Viáticos Sistronic (fases 1, 2 y 3 + solicitudes de viáticos v78 + perfiles y nota contable v80 + perfiles personalizables v85
 // + v97: un viaje con legalización enviada o aprobada no se puede eliminar
 // + v100: registro de tiquetes aéreos asignados, para que un tiquete no se asigne en dos cuentas
 // + v105: el bloqueo de una legalización enviada usa la hora del servidor; "aprobado por" es siempre quien aprueba;
@@ -15,7 +15,7 @@ rules_version = '2';
 //   la líder administrativa; con anticipo solo a la tarjeta de ingeniería, el líder de ingeniería (config/empresa revLegDe). Al dar
 //   "Revisado" toma el consecutivo LG que sigue (config/consecutivosLeg, uno distinto aunque se revisen dos al tiempo) y queda bloqueada;
 //   con la nota contable queda cerrada: ya nadie la cambia (salvo el administrador principal, que puede corregir la nota).
-// + v1.21: las solicitudes las aprueba quien se eligió para el perfil de quien pide (ya no hay áreas).
+// + v1.22: las solicitudes las aprueba quien se eligió para el perfil de quien pide (ya no hay áreas).
 // Se pegan en Firebase › Firestore Database › Reglas y se tocan "Publicar".
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -136,7 +136,7 @@ service cloud.firestore {
     }
     // v111: áreas y líderes (en config/empresa, que arma la app del administrador): liderDe {correo: líder}, lideres [...], revisores [...]
     function empresa() { return get(/databases/$(database)/documents/config/empresa).data; }
-    // v1.21: sin áreas, aprueba quien se eligió para el perfil; quien no tiene perfil asignado usa liderBase (el de Ingeniería)
+    // v1.22: sin áreas, aprueba quien se eligió para el perfil; quien no tiene perfil asignado usa liderBase (el de Ingeniería)
     function liderDe(e) { return empresa().get('liderDe', {}).get(e, empresa().get('liderBase', '')); }
     function esLider(e) { return e in empresa().get('lideres', []); }
     function revisor() { return esAdmin() || (permitido() && correo() in empresa().get('revisores', ['administracion@sistronic.com.co'])); }
