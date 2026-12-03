@@ -237,7 +237,10 @@ function indicadores(v) {
 function resumen(v) {
   const gs = conValor(v), I = indicadores(v);
   const conceptos = Object.keys(S.listas);
-  const porConcepto = conceptos.map(c => ({ c, t: sum(gs.filter(g => g.concepto === c), g => g.valor) }));
+  // v113: los tiquetes aéreos van en su propia fila del Resumen general (pedido de Andres); Transporte queda sin ellos
+  const esTq = g => g.sub === 'Tiquete aéreo', tiquetes = gs.filter(esTq).sort((a, b) => (a.fecha || '').localeCompare(b.fecha || ''));
+  const porConcepto = conceptos.map(c => ({ c, t: sum(gs.filter(g => g.concepto === c && !esTq(g)), g => g.valor) }));
+  { const i = conceptos.indexOf('Transporte'); porConcepto.splice(i < 0 ? 0 : i + 1, 0, { c: 'Tiquetes aéreos', t: sum(tiquetes, g => g.valor), tq: true }); }
   // otros conceptos no listados
   [...new Set(gs.map(g => g.concepto).filter(c => c && !conceptos.includes(c)))].forEach(c => porConcepto.push({ c, t: sum(gs.filter(g => g.concepto === c), g => g.valor) }));
   const totalConc = sum(porConcepto, x => x.t);
@@ -260,7 +263,7 @@ function resumen(v) {
   const pm = new Map();
   gs.forEach(g => { const k = g.proveedor || '(sin proveedor)'; const o = pm.get(k) || { p: k, t: 0, n: 0 }; o.t += Number(g.valor) || 0; o.n++; pm.set(k, o); });
   const porProv = [...pm.values()].sort((x, y) => y.t - x.t);
-  return { I, porConcepto, totalConc, porSub, dias, totDias, fuera, mayor, porProv };
+  return { I, porConcepto, totalConc, porSub, dias, totDias, fuera, mayor, porProv, tiquetes };
 }
 function facturas(v) {
   const gs = conValor(v);
@@ -853,6 +856,12 @@ function vResumen(v) {
     ${R.porConcepto.map(x => `<tr><td>${esc(x.c)}<div class="bar"><i style="width:${x.t / maxC * 100}%"></i></div></td><td class="r">${fmtCOP(x.t)}</td><td class="r">${fmtPct(R.totalConc ? x.t / R.totalConc : 0)}</td></tr>`).join('')}
     <tr class="total"><td>Total general</td><td class="r">${fmtCOP(R.totalConc)}</td><td class="r">${fmtPct(R.totalConc ? 1 : 0)}</td></tr>
   </table></div>
+
+  ${R.tiquetes.length ? `<h2>Tiquetes aéreos</h2><div class="tbl-wrap"><table>
+    <tr><th>Tiquete</th><th class="r">Valor COP</th></tr>
+    ${R.tiquetes.map(g => `<tr data-edit="${g.id}" style="cursor:pointer"><td>${esc([g.proveedor, (g.desc || '').replace(/^Tiquete aéreo\s*/i, '')].filter(Boolean).join(' · ') || 'Tiquete aéreo')}<div class="hint" style="margin:2px 0 0">${fmtFecha(g.fecha)} · Factura ${esc(g.factura || '—')}${g.pagadoPor ? ' · Pagó ' + esc(g.pagadoPor) : ''}</div></td><td class="r">${fmtCOP(g.valor)}</td></tr>`).join('')}
+    <tr class="total"><td>Total tiquetes (${R.tiquetes.length})</td><td class="r">${fmtCOP(sum(R.tiquetes, g => g.valor))}</td></tr>
+  </table></div>` : ''}
 
   ${graficaDias(R)}
 
@@ -4284,7 +4293,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '116 (02/12/2026)';
+const APP_VERSION = '1.17 (03/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
