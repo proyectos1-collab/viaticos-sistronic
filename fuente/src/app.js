@@ -2211,12 +2211,12 @@ async function firmaAprobadoEnExcel(zip, png, texto) {
   const wb = 'xl/workbook.xml'; // el área de impresión llega hasta la fila 43: se extiende para que salga el nombre
   zip.file(wb, (await zip.file(wb).async('string')).replace(/(<definedName name="_xlnm\.Print_Area" localSheetId="3">[^<]*\$)43</, '$144<'));
 }
-// v1.20: firma de quien revisa en el recuadro REVISADO (F42:G43), su nombre y la fecha debajo, y el consecutivo LG en G7
+// v1.20: firma de quien revisa en el recuadro REVISADO (F42:G43), su nombre y la fecha debajo, y el consecutivo LG en el cuadro H7 (1.26: antes quedaba en G7, fuera del cuadro)
 async function firmaRevisadoEnExcel(zip, png, texto, cons) {
   await ponerFirmaXlsx(zip, png, { col: 5, boxW: 151, id: 'rIdFirmaRev', media: 'firma-revisado.png', nombre: 'Firma revisado por', nid: 92 });
   const hs = 'xl/worksheets/sheet4.xml'; let x = await zip.file(hs).async('string');
   const celda = (ref, t, st) => { const m = x.match(new RegExp(`<c r="${ref}"([^>]*?)(/>|>.*?</c>)`)), s0 = m && (m[1].match(/ s="\d+"/) || [''])[0], c = `<c r="${ref}"${s0 || st} t="inlineStr"><is><t xml:space="preserve">${xesc(t)}</t></is></c>`; x = m ? x.replace(m[0], c) : x; };
-  celda('F44', texto, ' s="98"'); if (cons) celda('G7', cons, '');
+  celda('F44', texto, ' s="98"'); if (cons) { celda('H7', cons, ' s="163"'); x = x.replace(/<c r="G7"[^>]*?(\/>|>.*?<\/c>)/, '<c r="G7" s="98"/>'); }
   zip.file(hs, x);
   const wb = 'xl/workbook.xml';
   zip.file(wb, (await zip.file(wb).async('string')).replace(/(<definedName name="_xlnm\.Print_Area" localSheetId="3">[^<]*\$)43</, '$144<'));
@@ -3006,7 +3006,7 @@ async function exportarExcel(soloGenerar, vx) {
   }
   [['F10', v.trabajador], ['H10', v.cedula], ['B13', v.cliente], ['F13', v.cot], ['B15', v.servicio], ['F15', serial(v.inicio)], ['H15', serial(v.fin)], ['C16', v.os], ['F17', L.anticipo], ['H17', L.total], ['K42', [L.aviso, ...movimientosAnt(S.viajes.find(x => x.id === v.id) || v).map(a => a.nota + ': ' + fmtCOP(Math.abs(a.valor)))].join(' · ')]].forEach(([r, x]) => h4.set(r, num(x), true));
   { const f = foEnc(); h4.set('I3', f.codigo); h4.set('I4', 'Versión ' + f.version); /* casilla angosta: la fecha del formato sale en la vista de la app y el PDF */ }
-  h4.set('G7', num(v.consecutivo)); h4.set('F18', v.efectivo === '' || v.efectivo == null ? '' : Number(v.efectivo));
+  h4.set('H7', num(v.consecutivo)); h4.set('G7', ''); h4.set('F18', v.efectivo === '' || v.efectivo == null ? '' : Number(v.efectivo));
   if (SOLO_VALORES) { L.lineas.forEach((l, i) => h4.set('K' + (22 + i), l.d)); if (!L.lineas.length) h4.set('K22', ''); h4.aplanar(); }
   zip.file(p4, h4.xml());
   await firmaEnExcel(zip);
@@ -4602,7 +4602,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.25 (03/12/2026)';
+const APP_VERSION = '1.26 (03/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
