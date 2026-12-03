@@ -5347,7 +5347,24 @@ function vAprobacionesLeg() {
     <span class="s" style="grid-column:1/-1;margin-top:3px"><span class="chip ${legEst(f)[1]}">${legEst(f)[0].toUpperCase()}</span>${f.cons ? ` <b>${esc(f.cons)}</b>` : ''} ${p.estado === 'pendiente' ? (f.ruta && legRevisor(f) !== yo ? `La revisa ${esc(nombreCorto(legRevisor(f)))} · ` : '') + 'Enviada ' + fmtFH(p.enviado) + (Number(p.envios) > 1 ? ` · <b>reenvío ${p.envios}</b>` : '') : fmtFH(p.decididoEn) + (p.decididoPor ? ' por ' + esc(p.decididoPor.split('@')[0]) : '')}${p.estado === 'aprobado' && esConta() ? (f.nc && f.nc.num ? ` · <b>🧾 NC ${esc(f.nc.num)}</b>` : ' · <b style="color:var(--amber)">Sin nota contable</b>') : ''}${p.estado === 'pendiente' && esAdmin() && duenoFicha(f) === correoActual() ? ' · <b>es suya</b>' : ''}</span></button>`; }).join('')}</div>`;
   return h;
 }
+// 1.27: los Excel revisados antes de la 1.26 tienen el LG en G7 (fuera del cuadro): al abrir la legalización se pasa a H7 en Drive
+async function consEnCuadro(zip, cons) {
+  const hs = 'xl/worksheets/sheet4.xml'; let x = await zip.file(hs).async('string');
+  const g7 = x.match(/<c r="G7"[^>]*?(\/>|>.*?<\/c>)/), h7 = x.match(/<c r="H7"[^>]*?(\/>|>.*?<\/c>)/);
+  if (!h7 || (h7[0].includes('>' + xesc(cons) + '<') && (!g7 || g7[1] === '/>'))) return false;
+  if (g7) x = x.replace(g7[0], '<c r="G7" s="98"/>');
+  x = x.replace(h7[0], `<c r="H7" s="163" t="inlineStr"><is><t xml:space="preserve">${xesc(cons)}</t></is></c>`);
+  zip.file(hs, x); return true;
+}
+const CONS_ARREGLADOS = new Set();
+async function consArreglarDrive(f) {
+  if (!f || !f.cons || CONS_ARREGLADOS.has(f.id) || !puede('apL')) return; CONS_ARREGLADOS.add(f.id);
+  const xs = (f.d.archivos || []).filter(a => a.id && !a.pdf && /\.xlsx$/i.test(a.nombre || '') && !/^Resumen de cortes/i.test(a.nombre || ''));
+  let n = 0; for (const a of xs) { try { if (await editarExcelDrive(a.id, zip => consEnCuadro(zip, f.cons)) !== false) n++; } catch (e) { console.warn('consecutivo en el cuadro', e); } }
+  if (n) toast(`✔ El consecutivo ${f.cons} quedó dentro del cuadro en el Excel de Drive`);
+}
 function vFichaDetalle(f) {
+  setTimeout(() => consArreglarDrive(f), 0);
   const d = f.d, p = f.p, fila = (k, x) => x === '' || x == null ? '' : `<tr><td>${esc(k)}</td><td><b>${x}</b></td></tr>`;
   let h = `<button class="btn adm-volver" data-act="adm-volver">← Volver a la lista</button>
   <div class="card adm-cab"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:nowrap"><b>${esc(d.tipoLeg)}${f.cons ? ' · ' + esc(f.cons) : ''}</b><span class="chip ${legEst(f)[1]}">${legEst(f)[0].toUpperCase()}</span></div>
@@ -5400,7 +5417,7 @@ async function editarExcelDrive(id, fn) {
   if (!r.ok) throw new Error('No se pudo abrir el Excel (' + r.status + ')');
   const JSZip = await cargarScript('vendor/jszip.min.js', 'JSZip'), zip = await JSZip.loadAsync(await r.arrayBuffer());
   if (!zip.file('xl/worksheets/sheet4.xml') || !zip.file('xl/drawings/drawing3.xml')) throw new Error('El Excel no tiene el formato FO-AD-03');
-  await fn(zip);
+  if (await fn(zip) === false) return false; // 1.27: nada que cambiar, no se sube
   const mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', bytes = await zipCrcFix(await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' }));
   const restr = ro => GW.api('PATCH', `${DRIVE}/${id}?supportsAllDrives=true&fields=id`, JSON.stringify({ contentRestrictions: [ro ? { readOnly: true, reason: 'Legalización aprobada desde la app Viáticos Sistronic. No modificar.' } : { readOnly: false }] }), 'application/json; charset=UTF-8');
   await restr(false).catch(() => {});
@@ -5489,7 +5506,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.26 (03/12/2026)';
+const APP_VERSION = '1.27 (03/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
