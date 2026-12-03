@@ -71,11 +71,11 @@ await pr.waitForTimeout(1000);
 t('Administración la tiene por revisar', await pr.evaluate(() => solPend()) === 1);
 await pr.evaluate(id => { SOL.admAbierta = id; render(); }, idL); await pr.evaluate(() => solDecidir('aprobado')); await pr.waitForTimeout(1200);
 x = await sol(idL); t('con el REVISÓ queda aprobada', x.estado === 'aprobado');
-// 5. Admin: pantalla de áreas
+// 5. Admin: pantalla Quién aprueba (v1.21: por perfil, sin áreas)
 const pd = await abrir(ADM);
 await pd.evaluate(() => { ponerModoAdmin(false); tab = 'admin'; cfgAbierta = true; admVista = 'usuarios'; USR.tab = 'areas'; render(); }).catch(e => console.log(e.message));
 await pd.waitForTimeout(2500); await pd.evaluate(() => render());
 if (SHOT) await pd.screenshot({ path: path.join(SHOT, 'areas.png'), fullPage: true });
-t('pantalla de áreas', await pd.evaluate(() => /Áreas y quién aprueba/i.test(document.body.innerText)));
+t('pantalla Quién aprueba (por perfil)', await pd.evaluate(() => /Quién aprueba las solicitudes/i.test(document.body.innerText) && !!document.querySelector('[data-lider-perfil="ing"]') && !document.querySelector('[data-area-de]')));
 console.log('errores:', errs);
 console.log(`${ok} bien, ${mal} mal`); await b.close(); srv.close(); await env.cleanup(); process.exit(mal ? 1 : 0);

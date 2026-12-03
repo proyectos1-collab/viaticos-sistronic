@@ -1155,6 +1155,7 @@ async function enviarFinalCortes() {
   if (!enAndroidGoogle()) { toast('Subir a Drive requiere iniciar sesión con Google'); return; }
   if (driveSubiendo) return;
   const v = viaje(), cs = cortesDe(v), resto = v.gastos.filter(g => !g.corte && g.valor !== '' && g.valor != null);
+  v.fechaLeg = todayISO(); // v1.21: fecha del envío
   let k = null;
   if (resto.length) {
     const ult = cs[cs.length - 1], d = parseISO(ult.hasta), desde = toISO(new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1));
@@ -1193,8 +1194,7 @@ function vLegal(v0) {
   <div class="no-print form card" style="margin-bottom:12px">
     <div class="grid2">
       <label class="field"><span>Lugar</span><input id="lg-lugar" data-vf="lugar" value="${esc(v.lugar)}"></label>
-      <label class="field"><span>Fecha de legalización</span><input id="lg-fecha" type="date" data-vf="fechaLeg" value="${esc(v.fechaLeg)}"></label>
-      <label class="field"><span>Consecutivo</span><input id="lg-cons" data-vf="consecutivo" value="${esc(v.consecutivo)}"></label>
+      <label class="field"><span>Fecha de legalización</span><input id="lg-fecha" value="${v.fechaLeg && v.revision ? esc(fmtFecha(v.fechaLeg)) : 'Se pone sola al enviar'}" readonly tabindex="-1" style="opacity:.75"></label>
       <label class="field"><span>Efectivo</span><input id="lg-efec" inputmode="numeric" data-vf="efectivo" data-money value="${v.efectivo === '' || v.efectivo == null ? '' : Number(v.efectivo).toLocaleString('es-CO')}"></label>
     </div>
     <div class="note ${L.ok ? 'ok' : ''}">${L.aviso}</div>
@@ -3487,6 +3487,7 @@ async function subirDrive(tipo, corteId) {
   if (!enAndroidGoogle()) { toast('Subir a Drive solo funciona en la app instalada'); return; }
   if (driveSubiendo) return;
   const v0 = viaje(), corte = corteId ? cortesDe(v0).find(x => x.id === corteId) : null;
+  if (tipo === 'xlsx' || tipo === 'corte') { v0.fechaLeg = todayISO(); await guardar(); } // v1.21: la fecha de legalización es la del envío; el consecutivo LG lo pone la revisión
   driveSubiendo = true; pdfSubidos = []; driveTipo = tipo === 'corte' ? 'xlsx' : tipo; driveViaje = S.activo; driveCtx = { tipo, viajeId: S.activo, corteId: corte ? corte.id : '' }; correoEstado = null; driveUltimo = { estado: 'subiendo' }; render();
   try {
     const vx = corte ? vistaCorte(v0, corte) : vistaAbierta(v0);
@@ -4414,7 +4415,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.21 (03/12/2026)';
+const APP_VERSION = '1.22 (03/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -5034,6 +5035,14 @@ function limpiarCentral(d) {
   if (d.areas && typeof d.areas === 'object') { o.areas = {}; for (const [id, a] of Object.entries(d.areas).slice(0, 40)) { if (!/^[a-z0-9_]{2,24}$/.test(id) || !a || typeof a !== 'object') continue; const l = String(a.lider || '').trim().toLowerCase(); o.areas[id] = { nombre: txt(a.nombre, 40) || 'Área', lider: correoValido(l) ? l : '' }; } }
   if (d.areaDe && typeof d.areaDe === 'object') { o.areaDe = {}; for (const [e, a] of Object.entries(d.areaDe).slice(0, 1000)) { const c = String(e).trim().toLowerCase(); if (correoValido(c) && /^[a-z0-9_]{2,24}$/.test(String(a))) o.areaDe[c] = String(a); } }
   if (Array.isArray(d.revisores)) o.revisores = [...new Set(d.revisores.map(x => String(x).trim().toLowerCase()).filter(correoValido))].slice(0, 20);
+  // v1.21: quién aprueba las solicitudes de cada perfil (reemplaza las áreas). liderDe tiene a cada persona con perfil asignado
+  // (vacío si su perfil no tiene quién la apruebe); liderBase es para quien no tiene perfil asignado (queda como Ingeniería)
+  if (d.liderPerfil && typeof d.liderPerfil === 'object') {
+    o.liderPerfil = {}; for (const [id, e] of Object.entries(d.liderPerfil).slice(0, 40)) { const c = String(e || '').trim().toLowerCase(); if (/^[a-z0-9_]{2,24}$/.test(id) && correoValido(c)) o.liderPerfil[id] = c; }
+    const P = o.perfiles || {}, LP = o.liderPerfil; o.liderDe = {};
+    for (const [e, r] of Object.entries(P)) { const l = LP[r] || ''; o.liderDe[e] = l !== e ? l : ''; }
+    o.liderBase = LP.ing || ''; o.lideres = [...new Set(Object.values(LP))];
+  }
   // v1.20: quién revisa las legalizaciones según el anticipo (adm: cuenta del empleado o sin anticipo; ing: tarjeta de ingeniería)
   if (d.revLeg && typeof d.revLeg === 'object') { o.revLeg = {}; for (const k of ['adm', 'ing']) { const c = String(d.revLeg[k] || '').trim().toLowerCase(); if (correoValido(c)) o.revLeg[k] = c; } }
   { const r = o.revLeg || {}, a = r.adm || REV_LEG_BASE; o.revLegDe = { adm: a, ing: r.ing || a }; }
@@ -6102,7 +6111,7 @@ function iaUsrTxt(u, comp) {
 // v85: pestañas Personas / Perfiles
 function vAdmUsuarios() {
   const t = USR.tab || 'personas';
-  const seg = `<div class="seg adm-seg usr-tabs" role="group"><button aria-pressed="${t === 'personas'}" data-act="usr-tab" data-v="personas">👤 Personas</button><button aria-pressed="${t === 'perfiles'}" data-act="usr-tab" data-v="perfiles">🪪 Perfiles</button><button aria-pressed="${t === 'areas'}" data-act="usr-tab" data-v="areas">🏷️ Áreas</button></div>`;
+  const seg = `<div class="seg adm-seg usr-tabs" role="group"><button aria-pressed="${t === 'personas'}" data-act="usr-tab" data-v="personas">👤 Personas</button><button aria-pressed="${t === 'perfiles'}" data-act="usr-tab" data-v="perfiles">🪪 Perfiles</button><button aria-pressed="${t === 'areas'}" data-act="usr-tab" data-v="areas">✅ Quién aprueba</button></div>`;
   return seg + (t === 'perfiles' ? vAdmPerfiles() : t === 'areas' ? vAdmAreas() : vAdmPersonas());
 }
 /* v111: áreas, líder de cada área y revisión final de las solicitudes de viáticos */
@@ -6110,18 +6119,18 @@ let areaEstado = null;
 const correosConocidos = () => [...new Set([ADMIN_CORREO, ...USR.lista.map(u => u.email), ...Object.keys(perfilesMapa()), ...Object.keys(central().areaDe || {}), ...revisoresLista()])].filter(Boolean).sort((a, b) => nombreCorto(a).localeCompare(nombreCorto(b), 'es'));
 const optPersona = (sel, lista) => lista.map(e => `<option value="${esc(e)}" ${e === sel ? 'selected' : ''}>${esc(nombreCorto(e))} · ${esc(e.split('@')[0])}@</option>`).join('');
 function vAdmAreas() {
-  const A = areasCfg(), D = central().areaDe || {}, todos = correosConocidos(), ocup = areaEstado && areaEstado.estado === 'guardando', dis = ocup ? 'disabled' : '';
-  const sinArea = USR.lista.filter(u => u.email !== ADMIN_CORREO && !areaDe(u.email) && !lideresLista().includes(u.email) && !revisoresLista().includes(u.email) && permisosDe(u.email).sol);
-  let h = `<h2>Áreas y quién aprueba</h2><p class="hint" style="margin:0 0 10px">Las solicitudes de viáticos llegan primero al <b>líder del área</b> de quien las pide (y a usted). Después pasan a la <b>revisión final</b>, y con esa firma quedan aprobadas. Si quien pide es líder, va directo a la revisión final. Nadie aprueba lo suyo y la misma persona no firma los dos pasos.</p>`;
+  const todos = correosConocidos(), ocup = areaEstado && areaEstado.estado === 'guardando', dis = ocup ? 'disabled' : '', LP = central().liderPerfil || {}, D = defsPerfiles();
+  let h = `<h2>Quién aprueba las solicitudes</h2><p class="hint" style="margin:0 0 10px">Cada solicitud de viáticos llega primero a quien aprueba el <b>perfil</b> de quien la pide (y a usted). Después pasa a la <b>revisión final</b>, y con esa firma queda aprobada. Si quien pide es líder, va directo a la revisión final. Nadie aprueba lo suyo y la misma persona no firma los dos pasos.</p>`;
   if (areaEstado) h += `<div class="note ${areaEstado.estado === 'ok' ? 'ok' : ''}">${areaEstado.estado === 'guardando' ? '<span class="spin"></span> Guardando…' : esc(areaEstado.msg)}</div>`;
-  for (const [id, a] of Object.entries(A)) {
-    const n = Object.values(D).filter(x => x === id).length;
-    h += `<div class="card form area-card"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:nowrap"><b>${esc(a.nombre)}</b><span class="chip st-SIS">${n} persona${n === 1 ? '' : 's'}</span></div>
-      <label class="field"><span>Líder</span><select data-area-lider="${esc(id)}" ${dis}><option value="">— Sin líder —</option>${optPersona(a.lider, todos)}</select></label>
-      ${a.lider ? '' : '<p class="hint" style="margin:0">Sin líder, las solicitudes de esta área le llegan solo a usted.</p>'}${a.lider && !permisosDe(a.lider).apS ? `<p class="hint" style="margin:0;color:#b42318">⚠ ${esc(nombreCorto(a.lider))} no tiene un perfil que apruebe solicitudes. Cámbielo en Personas.</p>` : ''}
-      ${!n && Object.keys(A).length > 1 ? `<button class="btn" data-act="area-quitar" data-id="${esc(id)}" ${dis}>Quitar esta área</button>` : ''}</div>`;
+  if (!porPerfil()) h += `<div class="note">Todavía se usan las áreas de antes. Al elegir quién aprueba un perfil, las áreas dejan de usarse.</div>`;
+  h += `<p class="hint" style="margin:0 0 8px">Quien aprueba algún perfil es líder: sus propias solicitudes van directo a la revisión final.</p>`;
+  for (const [id, x] of Object.entries(D)) {
+    if (id === 'admin') continue;
+    const n = cuantosPerfil(id), l = LP[id] || '', pide = !!(x.p || {}).sol;
+    h += `<div class="card form area-card"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:nowrap"><b>${esc(x.nombre)}</b><span class="chip st-SIS">${n} persona${n === 1 ? '' : 's'}</span></div>
+      <label class="field"><span>Lo aprueba</span><select data-lider-perfil="${esc(id)}" ${dis}><option value="">— Nadie: solo usted —</option>${optPersona(l, [...new Set([l, ...todos])].filter(Boolean))}</select></label>
+      ${l && l !== ADMIN_CORREO && !permisosDe(l).apS ? `<p class="hint" style="margin:0;color:#b42318">⚠ ${esc(nombreCorto(l))} no tiene un perfil que apruebe solicitudes. Al guardar se le pone el perfil Líder.</p>` : ''}${pide ? '' : '<p class="hint" style="margin:0">Hoy este perfil no tiene activado pedir viáticos (se activa en Perfiles).</p>'}</div>`;
   }
-  h += `<div class="card form"><b>Agregar área</b><div class="row" style="flex-wrap:nowrap;gap:6px"><input id="area-nueva" placeholder="Ej.: Proyectos, Servicio técnico" maxlength="40" style="flex:1;min-width:0"><button class="btn primary" data-act="area-agregar" style="flex:0 0 auto" ${dis}>+ Agregar</button></div></div>`;
   const R = revisoresLista();
   h += `<div class="card form"><b>Revisión final (Administración)</b><p class="hint" style="margin:0">Revisa todas las solicitudes después del líder y firma en REVISÓ. Usted también puede hacer cualquiera de los dos pasos.</p>
     <div class="list">${R.map(e => `<div class="item"><span class="t">${esc(nombreCorto(e))}</span><span class="a">${R.length > 1 ? `<button class="btn" data-act="rev-quitar" data-e="${esc(e)}" ${dis}>Quitar</button>` : ''}</span><span class="s" style="grid-column:1/-1">${esc(e)}${permisosDe(e).apS ? '' : ' · <b style="color:#b42318">⚠ su perfil no aprueba solicitudes</b>'}</span></div>`).join('')}</div>
@@ -6130,8 +6139,6 @@ function vAdmAreas() {
   { const RL = revLegDe(), sel = (k, t, sub) => `<label class="field"><span>${t}</span><select data-rev-leg="${k}" ${dis}>${optPersona(RL[k], [...new Set([RL[k], ...todos])].filter(Boolean))}</select></label><p class="hint" style="margin:-4px 0 6px">${sub}${RL[k] && RL[k] !== ADMIN_CORREO && !permisosDe(RL[k]).apL ? ' <b style="color:#b42318">⚠ Esta persona no tiene un perfil que revise legalizaciones.</b>' : ''}</p>`;
     h += `<h2>Revisión de legalizaciones</h2><div class="card form"><p class="hint" style="margin:0">Al dar <b>Revisado</b>, la firma queda en el recuadro REVISADO, la app pone el consecutivo <b>LG</b> que sigue y la legalización queda bloqueada. Después Administración pone la nota contable y queda cerrada.</p>
     ${sel('adm', '💳 Anticipo a la cuenta del empleado, mezclado o sin anticipo', 'Por ejemplo, la líder administrativa.')}${sel('ing', '🛠️ Anticipo solo a la tarjeta de ingeniería', 'Por ejemplo, el líder de ingeniería.')}</div>`; }
-  h += `<h2>Área de cada persona</h2>${sinArea.length ? `<div class="note">⚠ ${sinArea.length} persona${sinArea.length === 1 ? '' : 's'} sin área: sus solicitudes le llegan solo a usted.</div>` : ''}
-  <div class="list">${USR.lista.filter(u => u.email !== ADMIN_CORREO).map(u => `<div class="item usr"><span class="t">${esc(u.nombre)}</span><span class="a"></span><span class="s" style="grid-column:1/-1">${esc(u.email)}</span>${vAreaSel(u.email)}</div>`).join('')}</div>`;
   return h;
 }
 function vAreaSel(email) {
@@ -6146,7 +6153,7 @@ async function guardarAreas(parcial, msg) {
     const base = { areas: areasCfg(), areaDe: central().areaDe || {}, revisores: revisoresLista() };
     await guardarCentral({ ...base, ...parcial });
     // Quien queda de líder o en la revisión final necesita un perfil que apruebe solicitudes
-    const nuevos = [...Object.values(areasCfg()).map(a => a.lider), ...revisoresLista()].filter(e => e && e !== ADMIN_CORREO && !permisosDe(e).apS);
+    const nuevos = [...(porPerfil() ? Object.values(central().liderPerfil || {}) : Object.values(areasCfg()).map(a => a.lider)), ...revisoresLista()].filter(e => e && e !== ADMIN_CORREO && !permisosDe(e).apS);
     for (const e of Object.values(revLegDe())) if (e && e !== ADMIN_CORREO && !permisosDe(e).apL && !nuevos.includes(e)) nuevos.push(e);
     if (nuevos.length) { const mapa = { ...perfilesMapa() }; for (const e of nuevos) if (rolDeCorreo(e) === 'ing') mapa[e] = 'lider'; await guardarCentral({ perfiles: mapa }); if (esAdminPrincipal()) await guardarAprobadores(aprobadoresDePerfiles()); fbSubirAcceso(); }
     areaEstado = { estado: 'ok', msg: msg + (nuevos.some(e => rolDeCorreo(e) === 'lider') ? ' Se le puso el perfil Líder a quien no podía aprobar.' : '') }; toast('Guardado');
@@ -6231,7 +6238,7 @@ function vAdmPersonas() {
     <span class="s" style="grid-column:1/-1">${esc(u.email)}</span>
     <span class="s" style="grid-column:1/-1">Última vez: ${fmtFH(u.ultima)}${u.version ? ' · app v' + esc(String(u.version).split(' ')[0]) : ''}</span>
     <span class="s" style="grid-column:1/-1">${u.fb ? '☁️ En la base central' : '⏳ Aún no abre la versión 68'}</span>
-    ${vPerfilSel(u.email)}${vAreaSel(u.email)}
+    ${vPerfilSel(u.email)}
     ${u.fb ? `<span class="s ${u.mig && !u.mig.ok ? 'ia-comp' : ''}" style="grid-column:1/-1">${!u.mig ? '⏳ Sus datos migran al abrir la versión 69' : u.mig.ok ? (u.mig.viajes ? `✔ Datos migrados: ${u.mig.viajes} viaje${u.mig.viajes === 1 ? '' : 's'}, ${u.mig.gastos} gasto${u.mig.gastos === 1 ? '' : 's'} · totales cuadran` : '✔ Datos en la base central (sin viajes todavía)') : `⚠ Totales no cuadraron (${esc((u.mig.dif || []).join(', '))}). Sigue con la copia de Drive; no se perdió nada.`}</span>` : ''}
     ${iaUsrTxt(u, comp)}
     <span class="s" style="grid-column:1/-1">Legalizaciones: <b>${L.enviadas || 0}</b> enviadas · ${L.aprobadas || 0} aprobadas · ${L.devueltas || 0} devueltas · ${L.pendientes || 0} por aprobar</span>
@@ -6658,7 +6665,8 @@ const solDias = (a, b) => { const x = parseISO(a), y = parseISO(b || a); return 
    La misma persona no firma los dos pasos y nadie decide lo suyo. Las de antes de v111 (sin "paso") quedan en el paso 1. */
 const areasCfg = () => central().areas || areasBase();
 const areaDe = e => { const a = (central().areaDe || {})[String(e || '').toLowerCase()] || ''; return areasCfg()[a] ? a : ''; };
-const liderDe = e => (central().liderDe || {})[String(e || '').toLowerCase()] || '';
+const liderDe = e => { e = String(e || '').toLowerCase(); const C = central(), m = C.liderDe || {}; return e in m ? m[e] || '' : C.liderPerfil && C.liderBase !== e ? C.liderBase || '' : ''; };
+const porPerfil = () => !!central().liderPerfil; // v1.21: ya no hay áreas: aprueba quien se eligió para el perfil
 const lideresLista = () => central().lideres || [];
 const revisoresLista = () => central().revisores || [REVISOR_BASE];
 const esRevisor = e => String(e || '').toLowerCase() === ADMIN_CORREO || revisoresLista().includes(String(e || '').toLowerCase());
@@ -6841,7 +6849,7 @@ async function solEnviar() {
       nota: '', decididoPor: '', decididoEn: '', aprob: null, aj: '', totalAprobado: 0, viajeCreado: '', arch: null, total: d.total, d: JSON.stringify(d) };
     // v111: si quien pide es líder, va directo a Administración; si no, al líder de su área (o solo al administrador principal si no tiene área)
     const esLid = lideresLista().includes(email);
-    Object.assign(doc, { paso: esLid ? 2 : 1, lider: esLid ? '' : liderDe(email), area: areaDe(email), aprob1: null });
+    Object.assign(doc, { paso: esLid ? 2 : 1, lider: esLid ? '' : liderDe(email), area: porPerfil() ? '' : areaDe(email), perfilNom: porPerfil() ? nombrePerfil(miRol()) : '', aprob1: null });
     if (prev && prev.consecutivo) { Object.assign(doc, { consecutivo: prev.consecutivo, num: prev.num }); await M.setDoc(ref, doc); }
     else { // consecutivo nuevo: el contador sube de a uno en la misma escritura (si otro envió al tiempo, se reintenta)
       for (let i = 0; ; i++) {
@@ -6853,7 +6861,7 @@ async function solEnviar() {
     }
     S.perfil = Object.assign(S.perfil || {}, { trabajador: d.responsable, cedula: d.cedula || (S.perfil && S.perfil.cedula) || '' }); guardar();
     SOL.mias[docId] = { ...doc, _id: docId }; SOL.form = null; SOL.abierta = docId; SOL.enviando = false;
-    toast(`Solicitud ${doc.consecutivo} enviada ${doc.paso === 2 ? 'a revisión de Administración' : doc.lider ? 'a ' + nombreCorto(doc.lider) + ' (líder de su área)' : 'al administrador'}`, 3500); render(); window.scrollTo(0, 0);
+    toast(`Solicitud ${doc.consecutivo} enviada ${doc.paso === 2 ? 'a revisión de Administración' : doc.lider ? 'a ' + nombreCorto(doc.lider) + (porPerfil() ? '' : ' (líder de su área)') : 'al administrador'}`, 3500); render(); window.scrollTo(0, 0);
     const para = solQuienSigue(doc);
     if (para.length && GW.valido()) GW.mail(para, `Solicitud de viáticos ${doc.consecutivo}: ${d.responsable} · ${solTitulo(d)}`, `<div style="font-family:Arial,sans-serif;font-size:14px;color:#1a1a1a;max-width:560px"><p><b>${esc(d.responsable)}</b> envió la solicitud de viáticos <b>${esc(doc.consecutivo)}</b> por <b>${fmtCOP(d.total)}</b>.</p><p>${esc(solTitulo(d))} · ${esc(d.servicio)}<br>${esc(d.ciudad)} · ${fmtFecha(d.inicio)} a ${fmtFecha(d.fin)}</p><p>${doc.paso === 2 ? 'Le toca la <b>revisión de Administración</b>: con su firma en REVISÓ queda aprobada.' : 'Le toca el <b>paso 1</b> (aprobación del líder del área). Después pasa a revisión de Administración.'}</p><p>Revísela en la app Viáticos Sistronic › Aprobar solicitudes.</p></div>`).catch(e => console.warn('aviso solicitud', e));
   } catch (e) { SOL.enviando = false; console.warn('enviar solicitud', e); toast(e && e.code === 'permission-denied' ? 'La base central no aceptó la solicitud. El administrador debe actualizar las reglas de Firebase.' : (e && e.message) || 'No se pudo enviar la solicitud', 5000); render(); }
@@ -6899,7 +6907,7 @@ function vSolDetalle(x, adm) {
   <h2>Formato FO-AD-02</h2>${vSolTabla(x, adm && !!SOL.ajuste)}`;
   if (x.estado === 'aprobado') h += `<div class="note ok">✔ Aprobada el ${fmtFH(x.decididoEn)}${x.aprob && x.aprob.nombre ? ' por ' + esc(x.aprob.nombre) : x.decididoPor ? ' por ' + esc(x.decididoPor) : ''}.${!adm ? v ? ` El anticipo de <b>${fmtCOP(solTotalAprob(x))}</b> quedó en el viaje <b>${esc(tituloViaje(v))}</b>.` : ' Se está creando el viaje con el anticipo…' : x.viajeCreado ? ' El trabajador ya tiene el anticipo en su viaje.' : ''}</div>`;
   if (x.estado === 'devuelto') h += `<div class="note">↩ Devuelta el ${fmtFH(x.decididoEn)}${x.decididoPor ? ' por ' + esc(x.decididoPor) : ''}${x.nota ? '<br>Motivo: ' + esc(x.nota) : ''}</div>`;
-  h += `<div class="row adm-arch"><button class="btn" data-act="sol-pdf" data-id="${esc(x._id)}" data-a="${adm ? 1 : ''}">📄 PDF FO-AD-02</button><button class="btn" data-act="sol-xlsx" data-id="${esc(x._id)}" data-a="${adm ? 1 : ''}">📊 Excel</button>${x.arch && x.arch.carpeta ? `<a class="btn" href="${esc(x.arch.carpeta)}" target="_blank" rel="noopener">📁 Carpeta en Drive</a>` : ''}</div>`;
+  h += `<div class="row adm-arch"><button class="btn" data-act="sol-pdf" data-id="${esc(x._id)}" data-a="${adm ? 1 : ''}">📄 Ver PDF FO-AD-02</button><button class="btn" data-act="sol-xlsx" data-id="${esc(x._id)}" data-a="${adm ? 1 : ''}">📊 Excel</button>${x.arch && x.arch.carpeta ? `<a class="btn" href="${esc(x.arch.carpeta)}" target="_blank" rel="noopener">📁 Carpeta en Drive</a>` : ''}</div>`;
   if (adm) h += vHistZona('sol', x._id);
   if (!adm) {
     if (v) h += `<button class="btn primary block" data-act="sol-ir-viaje" data-v="${v.id}">Ir al viaje</button>`;
@@ -6926,11 +6934,11 @@ function vSolRecorrido(x) {
   const quien = e => esc(nombreCorto(e)), st = (cls, t, sub) => `<div class="sr-st ${cls ? 'sr-' + cls : ''}"><b>${t}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
   const devTxt = `${x.decididoPor ? quien(x.decididoPor) + ' · ' : ''}${fmtFH(x.decididoEn)}${x.nota ? '<br>Motivo: ' + esc(x.nota) : ''}`;
   let h = st('ok', 'Enviada', fmtFH(x.enviado) + (Number(x.envios) > 1 ? ` · reenvío ${x.envios}` : ''));
-  const lid = solLider(x), area = (areasCfg()[x.area || areaDe(x.email)] || {}).nombre;
+  const lid = solLider(x), area = x.perfilNom || (x.area ? (areasCfg()[x.area] || {}).nombre : porPerfil() ? nombrePerfil(rolDeCorreo(x.email)) : (areasCfg()[areaDe(x.email)] || {}).nombre);
   if (directo) h += st('ok', 'Quien pide es líder: va directo a Administración', '');
   else if (x.aprob1) h += st('ok', `1. Aprobada por ${area ? 'el líder de ' + esc(area) : 'el líder'}`, `${esc(x.aprob1.nombre || x.aprob1.por)} · ${fmtFH(x.aprob1.fecha)}`);
   else if (dev) h += st('no', '1. Devuelta en el paso del líder', devTxt);
-  else h += st('now', `1. Aprobación del líder${area ? ' de ' + esc(area) : ''}`, `Pendiente · ${lid ? quien(lid) + ' o el administrador principal' : 'administrador principal (la persona no tiene área con líder)'}`);
+  else h += st('now', `1. Aprobación del líder${area ? ' de ' + esc(area) : ''}`, `Pendiente · ${lid ? quien(lid) + ' o el administrador principal' : (porPerfil() ? 'administrador principal (su perfil no tiene quién lo apruebe)' : 'administrador principal (la persona no tiene área con líder)')}`);
   if (x.estado === 'aprobado') h += st('ok', '2. Revisada por Administración', `${esc((x.aprob && x.aprob.nombre) || x.decididoPor || '')} · ${fmtFH(x.decididoEn)}`);
   else if (dev && (x.aprob1 || directo)) h += st('no', '2. Devuelta en la revisión de Administración', devTxt);
   else h += st(p === 2 ? 'now' : '', '2. Revisión de Administración', p === 2 ? 'Pendiente · ' + esc(revisoresLista().map(nombreCorto).join(' o ') || 'Administración') : '');
@@ -6951,7 +6959,7 @@ function vSolAprob() {
   let h = (puede('apS') ? vSolHistorial(todas) : '') + `<div class="seg adm-seg" role="group">${(puede('apS') ? ['pendiente', 'curso', 'aprobado', 'devuelto'] : ['curso', 'aprobado', 'devuelto']).map(e => `<button aria-pressed="${SOL.filtro === e}" data-act="sol-filtro" data-f="${e}">${{ pendiente: 'Por aprobar', curso: 'En proceso', aprobado: 'Aprobadas', devuelto: 'Devueltas' }[e]} <b>${cuenta(e)}</b></button>`).join('')}</div>`;
   if (!['pendiente', 'curso'].includes(SOL.filtro) && puede('apS')) h += `<div class="seg sol-mias" role="group"><button aria-pressed="${!soloMias}" data-act="sol-mias" data-v="">Todas</button><button aria-pressed="${soloMias}" data-act="sol-mias" data-v="1">Solo las mías</button></div>`;
   if (!fbListo()) h += `<div class="note">Las solicitudes llegan por la base central (Firebase). ${FBX.estado === 'conectando' ? 'Conectando…' : 'Revise la conexión.'}</div>`;
-  if (!lista.length) h += `<div class="empty">${SOL.filtro === 'pendiente' ? 'No tiene solicitudes de viáticos por aprobar. 🎉<br><small>Aquí aparecen las que le tocan a usted: como líder de un área (paso 1) o en la revisión de Administración (paso 2).</small>' : 'No hay solicitudes en esta lista.'}</div>`;
+  if (!lista.length) h += `<div class="empty">${SOL.filtro === 'pendiente' ? 'No tiene solicitudes de viáticos por aprobar. 🎉<br><small>Aquí aparecen las que le tocan a usted: como quien aprueba un perfil (paso 1) o en la revisión de Administración (paso 2).</small>' : 'No hay solicitudes en esta lista.'}</div>`;
   return h + `<div class="list adm-list">${lista.map(x => vSolItem(x, 'sol-adm-abrir')).join('')}</div>`;
 }
 /* Historial del aprobador: cuántas aprobó él y cuántas hay en total (y quién aprobó cuántas) */
@@ -7133,6 +7141,28 @@ async function solXLSX(x) {
   return zipCrcFix(await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' }));
 }
 const bytesB64 = u => { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+/* v1.22: ver el PDF de la solicitud dentro de la app (páginas dibujadas con pdf.js), con botón para compartirlo o descargarlo */
+let PDFV = null;
+async function solVerPDF(id, adm) {
+  const x = (adm ? SOL.todas : SOL.mias)[id] || SOL.todas[id] || SOL.mias[id]; if (!x) return;
+  const nombre = solNombreArch(x, 'pdf');
+  $('#sheet').innerHTML = `<div class="sheet-back" data-close="1"><div class="sheet anim pdfv"><div class="sheet-head"><h3>📄 ${esc(x.consecutivo || 'Solicitud')}</h3><button class="x" data-close="1" aria-label="Cerrar">×</button></div>
+    <div class="row" style="margin-bottom:8px"><button class="btn primary" data-act="pdfv-compartir" disabled>📤 Compartir o descargar</button></div><div id="pdfv-pags" class="pdfv-pags"><div class="note ia-busy"><span class="spin"></span> <span class="txt">Armando el PDF…</span></div></div></div></div>`;
+  try {
+    const bytes = await solPDF(x); PDFV = { bytes, nombre };
+    const b = document.querySelector('[data-act="pdfv-compartir"]'); if (b) b.disabled = false;
+    const pdfjs = await import(new URL('vendor/pdf.min.mjs', location.href).href);
+    pdfjs.GlobalWorkerOptions.workerSrc = new URL('vendor/pdf.worker.min.mjs', location.href).href;
+    const doc = await pdfjs.getDocument({ data: bytes.slice(0) }).promise, cont = $('#pdfv-pags'); if (!cont) return; cont.innerHTML = '';
+    const ancho = Math.min(cont.clientWidth || 360, 900), dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    for (let i = 1; i <= doc.numPages; i++) {
+      const pg = await doc.getPage(i), v1 = pg.getViewport({ scale: 1 }), vp = pg.getViewport({ scale: ancho / v1.width * dpr });
+      const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height); c.style.width = '100%'; c.className = 'pdfv-pag';
+      await pg.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+      if (!document.body.contains(cont)) return; cont.appendChild(c);
+    }
+  } catch (e) { console.error(e); const cont = $('#pdfv-pags'); if (cont) cont.innerHTML = `<div class="note">No se pudo mostrar el PDF: ${esc(e.message || String(e))}</div>`; }
+}
 async function solDescargar(id, adm, tipo) {
   const x = (adm ? SOL.todas : SOL.mias)[id] || SOL.todas[id] || SOL.mias[id]; if (!x) return;
   try { toast(tipo === 'pdf' ? 'Armando el PDF…' : 'Armando el Excel…'); const bytes = tipo === 'pdf' ? await solPDF(x) : await solXLSX(x); await entregarArchivo(new Blob([bytes], { type: tipo === 'pdf' ? 'application/pdf' : XLSX_MIME }), solNombreArch(x, tipo === 'pdf' ? 'pdf' : 'xlsx')); }
@@ -7252,7 +7282,8 @@ document.addEventListener('click', async e => {
     case 'sol-lin-del': { const f = SOL.form; if (!f) break; f.lineas.splice(Number(t.dataset.i), 1); const y = window.scrollY; render(); window.scrollTo(0, y); break; }
     case 'sol-destino': if (SOL.form) { SOL.form.destino = t.dataset.d; const y = window.scrollY; render(); window.scrollTo(0, y); } break;
     case 'sol-enviar': solEnviar(); break;
-    case 'sol-pdf': solDescargar(t.dataset.id, !!t.dataset.a, 'pdf'); break;
+    case 'sol-pdf': solVerPDF(t.dataset.id, !!t.dataset.a); break;
+    case 'pdfv-compartir': if (PDFV) entregarArchivo(new Blob([PDFV.bytes], { type: 'application/pdf' }), PDFV.nombre); break;
     case 'sol-xlsx': solDescargar(t.dataset.id, !!t.dataset.a, 'xlsx'); break;
     case 'adm-tipo': ADM.tipo = t.dataset.t; ADM.abierta = ''; SOL.admAbierta = ''; render(); break;
     case 'sol-adm-ir': ponerModoAdmin(true); ADM.vista = 'leg'; ADM.tipo = 'sol'; SOL.filtro = 'pendiente'; SOL.admAbierta = ''; render(); window.scrollTo(0, 0); break;
@@ -7492,6 +7523,7 @@ document.addEventListener('change', async e => {
   if (el.id === 'copia-per') { copiaComparar(el.value); return; }
   if (el.dataset.perfil) { guardarPerfil(el.dataset.perfil, el.value); return; }
   if (el.dataset.areaLider) { const A = JSON.parse(JSON.stringify(areasCfg())); if (!A[el.dataset.areaLider]) return; A[el.dataset.areaLider].lider = el.value; guardarAreas({ areas: A }, el.value ? `${nombreCorto(el.value)} es líder de ${A[el.dataset.areaLider].nombre}.` : `${A[el.dataset.areaLider].nombre} quedó sin líder.`); return; }
+  if (el.dataset.liderPerfil) { const LP = { ...(central().liderPerfil || {}) }; if (el.value) LP[el.dataset.liderPerfil] = el.value; else delete LP[el.dataset.liderPerfil]; guardarAreas({ liderPerfil: LP }, el.value ? `${nombreCorto(el.value)} aprueba las solicitudes del perfil ${nombrePerfil(el.dataset.liderPerfil)}.` : `Las solicitudes del perfil ${nombrePerfil(el.dataset.liderPerfil)} le llegan solo a usted.`); return; }
   if (el.dataset.revLeg) { const R = { ...(central().revLeg || {}), [el.dataset.revLeg]: el.value }; guardarAreas({ revLeg: R }, `${nombreCorto(el.value)} revisará las legalizaciones con ${el.dataset.revLeg === 'ing' ? 'anticipo a la tarjeta de ingeniería' : 'anticipo a la cuenta del empleado o sin anticipo'}.`); return; }
   if (el.dataset.areaDe) { const D = { ...(central().areaDe || {}) }; if (el.value) D[el.dataset.areaDe] = el.value; else delete D[el.dataset.areaDe]; guardarAreas({ areaDe: D }, `${nombreCorto(el.dataset.areaDe)}: ${el.value ? (areasCfg()[el.value] || {}).nombre : 'sin área'}.`); return; }
   if (el.dataset.revAgregar) { if (!el.value) return; guardarAreas({ revisores: [...revisoresLista(), el.value] }, `${nombreCorto(el.value)} hace la revisión final.`); return; }
