@@ -6476,7 +6476,7 @@ function vPerfilesCfg() {
 /* v1.28: Anticipos por persona. Cuánto anticipo tiene cada persona sin legalizar, separado en cuenta del empleado y tarjeta de ingeniería,
    cuánto ha legalizado y cuántos días lleva con el dinero. Lo ve quien tenga el permiso "Ver anticipos de todos" (verA) o maneje los recordatorios (ant).
    Sale del resumen que cada persona publica en usuarios/{correo} (no necesita reglas nuevas: verA entra a la lista de lectores). */
-let ANTV = { f: 'saldo' };
+let ANTV = { f: 'saldo', per: '' };
 // Saldo de un viaje repartido entre cuenta y tarjeta, en la misma proporción en que se entregó el anticipo
 function antPend(v) {
   const p = Number(v.pendiente) || 0, tot = Number(v.total) || 0, e = tot ? Math.round(p * (Number(v.empleado) || 0) / tot) : p;
@@ -6495,19 +6495,22 @@ function antPersonas() {
   }).filter(x => x.vs.length).sort((a, b) => (b.tarde - a.tarde) || (b.t.dias - a.t.dias) || (b.t.pendiente - a.t.pendiente));
 }
 function vAdmAnticipos() {
-  const X = diasRecordatorio(), todos = antPersonas(), rec = puede('ant');
-  const us = ANTV.f === 'todos' ? todos : ANTV.f === 'tarde' ? todos.filter(x => x.tarde) : todos.filter(x => x.t.pendiente > 0);
+  const X = diasRecordatorio(), lista = antPersonas(), rec = puede('ant');
+  if (ANTV.per && !lista.some(x => x.u.email === ANTV.per)) ANTV.per = '';
+  const todos = ANTV.per ? lista.filter(x => x.u.email === ANTV.per) : lista;
+  const us = ANTV.per || ANTV.f === 'todos' ? todos : ANTV.f === 'tarde' ? todos.filter(x => x.tarde) : todos.filter(x => x.t.pendiente > 0);
+  const selPer = `<label class="field ant-per"><span>Persona</span><select id="ant-per"><option value="">Todas las personas (${lista.length})</option>${[...lista].sort((a, b) => String(a.u.nombre).localeCompare(String(b.u.nombre))).map(x => `<option value="${esc(x.u.email)}" ${ANTV.per === x.u.email ? 'selected' : ''}>${esc(x.u.nombre)}${x.t.pendiente ? ' · ' + fmtCOP(x.t.pendiente) : ''}</option>`).join('')}</select></label>`;
   const G = todos.reduce((a, x) => { for (const k of ['pEmp', 'pTar', 'pendiente', 'legalizado', 'total', 'revision']) a[k] += x.t[k]; return a; }, { pEmp: 0, pTar: 0, pendiente: 0, legalizado: 0, total: 0, revision: 0 });
   const nSaldo = todos.filter(x => x.t.pendiente > 0).length, nTarde = todos.filter(x => x.tarde).length;
   const dias = n => `${n} día${n === 1 ? '' : 's'}`;
-  let h = `<h2>Anticipos por persona</h2>${barraUsr()}
-  <div class="adm-kpis adm-kpis-ant"><div class="${G.pendiente ? 'warn' : ''}"><small>Anticipos sin legalizar (lo que tienen hoy)</small><b class="num">${fmtCOP(G.pendiente)}</b></div><div><small>💳 En cuenta del empleado</small><b class="num">${fmtCOP(G.pEmp)}</b></div><div><small>🛠️ En tarjeta de ingeniería</small><b class="num">${fmtCOP(G.pTar)}</b></div><div><small>Legalizado</small><b class="num">${fmtCOP(G.legalizado)}</b></div><div><small>Total entregado</small><b class="num">${fmtCOP(G.total)}</b></div></div>
-  <div class="seg ant-seg" role="group">${[['saldo', 'Con saldo', nSaldo], ['tarde', '⏰ Atrasados', nTarde], ['todos', 'Todos', todos.length]].map(([k, l, n]) => `<button type="button" data-act="ant-filtro" data-f="${k}" aria-pressed="${ANTV.f === k}">${l} (${n})</button>`).join('')}</div>`;
+  let h = `<h2>Anticipos por persona</h2>${barraUsr()}${selPer}
+  <div class="adm-kpis adm-kpis-ant"><div class="${G.pendiente ? 'warn' : ''}"><small>${ANTV.per ? 'Sin legalizar (lo que tiene hoy)' : 'Anticipos sin legalizar (lo que tienen hoy)'}</small><b class="num">${fmtCOP(G.pendiente)}</b></div><div><small>💳 En cuenta del empleado</small><b class="num">${fmtCOP(G.pEmp)}</b></div><div><small>🛠️ En tarjeta de ingeniería</small><b class="num">${fmtCOP(G.pTar)}</b></div><div><small>Legalizado</small><b class="num">${fmtCOP(G.legalizado)}</b></div><div><small>Total entregado</small><b class="num">${fmtCOP(G.total)}</b></div></div>
+  ${ANTV.per ? '' : `<div class="seg ant-seg" role="group">${[['saldo', 'Con saldo', nSaldo], ['tarde', '⏰ Atrasados', nTarde], ['todos', 'Todos', todos.length]].map(([k, l, n]) => `<button type="button" data-act="ant-filtro" data-f="${k}" aria-pressed="${ANTV.f === k}">${l} (${n})</button>`).join('')}</div>`}`;
   if (rec) h += `<details class="card form"><summary>⏰ Recordatorio: avisar a los <b>${X}</b> días</summary><div class="row" style="flex-wrap:nowrap;align-items:center;margin-top:8px"><span style="flex:1">Recordar a los</span><input id="rec-dias" inputmode="numeric" value="${X}" style="width:64px;flex:0 0 64px;text-align:center"><span style="flex:0 0 auto">días</span><button class="btn" data-act="rec-guardar" style="flex:0 0 auto" ${admEstado && admEstado.estado === 'guardando' ? 'disabled' : ''}>Guardar</button></div>
   <p class="hint" style="margin:0">Si alguien lleva más de esos días con un anticipo sin legalizar, la app le muestra un aviso y aquí sale en rojo. Ponga 0 para no avisar.</p>${vAdmEstado()}</details>`;
   if (!todos.length && !USR.cargando) return h + '<div class="empty">No hay anticipos registrados todavía.</div>';
   if (!us.length) return h + `<div class="empty">${ANTV.f === 'tarde' ? 'Nadie está atrasado. 🎉' : 'Nadie tiene anticipos sin legalizar. 🎉'}</div>`;
-  h += `<div class="list">${us.map(({ u, vs, t, tarde }) => { const ab = admAbierto === u.email, m = admMsg[u.email]; return `<div class="item ant-usr ${tarde ? 'tarde' : ''}">
+  h += `<div class="list">${us.map(({ u, vs, t, tarde }) => { const ab = admAbierto === u.email || ANTV.per === u.email, m = admMsg[u.email]; return `<div class="item ant-usr ${tarde ? 'tarde' : ''}">
     <button class="ant-usr-h" data-act="ant-usr" data-e="${esc(u.email)}"><span class="t">${tarde ? '⏰ ' : ''}${esc(u.nombre)}</span><span class="a num">${fmtCOP(t.pendiente)}</span>
     <span class="ant-split"><span>💳 Cuenta <b class="num">${fmtCOP(t.pEmp)}</b></span><span>🛠️ Tarjeta <b class="num">${fmtCOP(t.pTar)}</b></span></span>
     <span class="s ant-dias" style="grid-column:1/-1">${t.pendiente ? `⏱ Lleva <b>${dias(t.dias)}</b> con el dinero${t.desde ? ' (desde el ' + fechaCorta(t.desde) + ')' : ''}${t.revision ? ` · ${fmtCOP(t.revision)} en revisión` : ''}` : '✔ Todo legalizado'}</span>
@@ -6517,12 +6520,12 @@ function vAdmAnticipos() {
       ${rec && t.pendiente > 0 && u.email !== ADMIN_CORREO ? `<div class="row" style="margin:8px 0 0"><button class="btn ${tarde ? 'primary' : ''}" data-act="rec-enviar" data-e="${esc(u.email)}" ${m === 'enviando' ? 'disabled' : ''}>✉ Enviar recordatorio</button></div>` : ''}
       ${m && m !== 'enviando' ? `<div class="hint" style="margin:6px 0 0">${esc(m)}</div>` : m === 'enviando' ? '<div class="hint"><span class="spin"></span> Enviando…</div>' : ''}</div>` : ''}
   </div>`; }).join('')}</div>
-  <div class="row" style="margin-top:10px"><button class="btn primary block" data-act="ant-excel">⬇ Descargar Excel (por persona y por viaje)</button></div>
+  <div class="row" style="margin-top:10px"><button class="btn primary block" data-act="ant-excel">⬇ Descargar Excel${ANTV.per ? ' de esta persona' : ' (por persona y por viaje)'}</button></div>
   <p class="hint">Los días se cuentan desde el anticipo más viejo que no se ha legalizado. Lo que está en una legalización enviada (en revisión) sigue contando hasta que la revisen. Los datos de cada persona son de la última vez que abrió la app con internet.</p>`;
   return h;
 }
 async function antExcel() {
-  const XLSX = await cargarXLSX(), P = antPersonas();
+  const XLSX = await cargarXLSX(), P = antPersonas().filter(x => !ANTV.per || x.u.email === ANTV.per);
   const cab = ['Persona', 'Correo', 'Sin legalizar', 'En cuenta del empleado', 'En tarjeta de ingeniería', 'En revisión', 'Días con el dinero', 'Desde', 'Legalizado', 'Total entregado'];
   const res = [cab, ...P.map(({ u, t }) => [u.nombre, u.email, t.pendiente, t.pEmp, t.pTar, t.revision, t.pendiente ? t.dias : 0, t.pendiente && t.desde ? xDate(t.desde) : '', t.legalizado, t.total])];
   const cab2 = ['Persona', 'Viaje / servicio', 'Centro de costo', 'Inicio', 'Fin', 'Estado', 'Entregado a cuenta', 'Entregado a tarjeta', 'Total entregado', 'Legalizado', 'Sin legalizar', 'Sin legalizar en cuenta', 'Sin legalizar en tarjeta', 'Días', 'Desde'];
@@ -7770,6 +7773,7 @@ document.addEventListener('change', async e => {
   if (el.dataset.perfil) { guardarPerfil(el.dataset.perfil, el.value); return; }
   if (el.dataset.areaLider) { const A = JSON.parse(JSON.stringify(areasCfg())); if (!A[el.dataset.areaLider]) return; A[el.dataset.areaLider].lider = el.value; guardarAreas({ areas: A }, el.value ? `${nombreCorto(el.value)} es líder de ${A[el.dataset.areaLider].nombre}.` : `${A[el.dataset.areaLider].nombre} quedó sin líder.`); return; }
   if (el.dataset.liderPerfil) { const LP = { ...(central().liderPerfil || {}) }; if (el.value) LP[el.dataset.liderPerfil] = el.value; else delete LP[el.dataset.liderPerfil]; guardarAreas({ liderPerfil: LP }, el.value ? `${nombreCorto(el.value)} aprueba las solicitudes del perfil ${nombrePerfil(el.dataset.liderPerfil)}.` : `Las solicitudes del perfil ${nombrePerfil(el.dataset.liderPerfil)} le llegan solo a usted.`); return; }
+  if (el.id === 'ant-per') { ANTV.per = el.value; admAbierto = ''; render(); return; }
   if (el.dataset.revLeg) { const R = { ...(central().revLeg || {}), [el.dataset.revLeg]: el.value }; guardarAreas({ revLeg: R }, `${nombreCorto(el.value)} revisará las legalizaciones con ${el.dataset.revLeg === 'ing' ? 'anticipo a la tarjeta de ingeniería' : 'anticipo a la cuenta del empleado o sin anticipo'}.`); return; }
   if (el.dataset.areaDe) { const D = { ...(central().areaDe || {}) }; if (el.value) D[el.dataset.areaDe] = el.value; else delete D[el.dataset.areaDe]; guardarAreas({ areaDe: D }, `${nombreCorto(el.dataset.areaDe)}: ${el.value ? (areasCfg()[el.value] || {}).nombre : 'sin área'}.`); return; }
   if (el.dataset.revAgregar) { if (!el.value) return; guardarAreas({ revisores: [...revisoresLista(), el.value] }, `${nombreCorto(el.value)} hace la revisión final.`); return; }

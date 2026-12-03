@@ -860,3 +860,4 @@ button.rs-row { cursor: pointer; }
 /* v1.22: visor del PDF de la solicitud */
 .pdfv-pags{display:flex;flex-direction:column;gap:10px}
 .pdfv-pag{display:block;background:#fff;border:1px solid var(--line,#dde3ec);border-radius:6px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.ant-per { margin: 0 0 10px; }
