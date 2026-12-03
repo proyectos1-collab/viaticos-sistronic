@@ -2826,8 +2826,7 @@ function vDatosFactura(g) {
   const pc = (k, l) => `<label class="field"><span>${l}</span><input id="gx-${k}" inputmode="decimal" data-fx value="${g[k] === '' || g[k] == null ? '' : esc(g[k])}" placeholder="%"></label>`;
   const t = (k, l, extra = '') => `<label class="field"><span>${l}</span><input id="gx-${k}" value="${esc(g[k] || '')}" ${extra}></label>`;
   const sel = (k, l, opts) => `<label class="field"><span>${l}</span><select id="gx-${k}"><option value="">—</option>${opts.map(o => `<option ${g[k] === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}${g[k] && !opts.includes(g[k]) ? `<option selected>${esc(g[k])}</option>` : ''}</select></label>`;
-  const lleno = FX_CAMPOS.some(([k]) => g[k] !== '' && g[k] != null);
-  return `<details class="fx-box" ${lleno || g._ia ? 'open' : ''}><summary>Datos de la factura (documento, impuestos y pago)</summary>
+  return `<details class="fx-box"><summary>Datos de la factura (documento, impuestos y pago)</summary>
     <div class="fx-sec">Documento</div>
     ${sel('tipoDoc', 'Tipo de documento', TIPOS_DOC)}
     <div class="grid2">${t('hora', 'Hora', 'type="time"')}${t('compradorNit', 'NIT / CC del comprador', 'inputmode="numeric"')}</div>
@@ -5302,7 +5301,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.22 (03/12/2026)';
+const APP_VERSION = '1.23 (03/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
