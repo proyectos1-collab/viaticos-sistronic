@@ -419,6 +419,11 @@ input[readonly] { background: var(--surface-2); color: var(--muted); }
 .ant-vj.tarde { background: #fdecec; }
 .ant-vj b, .ant-vj small { display: block; overflow-wrap: anywhere; }
 .ant-vj small { color: var(--muted); }
+.ant-seg { margin: 0 0 10px; display: flex; flex-wrap: nowrap; }
+.ant-seg button { flex: 1 1 0; min-width: 0; padding-left: 4px; padding-right: 4px; font-size: 13px; white-space: nowrap; }
+.ant-split { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 4px 0 2px; }
+.ant-split > span { background: var(--surface-2); border-radius: 8px; padding: 5px 8px; font-size: 12.5px; color: var(--muted); min-width: 0; }
+.ant-split b { display: block; font-size: 14px; color: var(--fg); }
 .ant-vj-n { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 13px; margin-top: 4px; }
 .note.rec-aviso { background: #fdecec; color: #8a1010; margin-bottom: 12px; }
 .cp-pub { margin-bottom: 12px; gap: 8px; }
@@ -855,3 +860,4 @@ button.rs-row { cursor: pointer; }
 /* v1.22: visor del PDF de la solicitud */
 .pdfv-pags{display:flex;flex-direction:column;gap:10px}
 .pdfv-pag{display:block;background:#fff;border:1px solid var(--line,#dde3ec);border-radius:6px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.ant-per { margin: 0 0 10px; }

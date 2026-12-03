@@ -341,7 +341,7 @@ function navAplicar(st) {
   ADM.abierta = st.ab || ''; SOL.admAbierta = st.sa || ''; SOL.abierta = st.so || ''; CURSO.abierto = st.cu || '';
   ADM.devolviendo = false; ADM.ncEditando = false; SOL.devolviendo = false; if (!st.fo) SOL.form = null;
   if (modoAdmin && ADM.vista !== 'leg') cursoIniciar();
-  if (tab === 'admin' && admVista === 'usuarios' && (!USR.fecha || Date.now() - USR.fecha > 60000)) cargarResumenes();
+  if (tab === 'admin' && (admVista === 'usuarios' || admVista === 'anticipos') && (!USR.fecha || Date.now() - USR.fecha > 60000)) cargarResumenes();
 }
 function navRegistrar() {
   if (!navListo) return;
@@ -400,12 +400,12 @@ function render0() {
   if (correoActual() && !haceViaticos() && !enAjustes && !tienePanel()) tab = 'config';
   if ((tab === 'facturas' && !puede('fac')) || (tab === 'tiquetes' && !puede('tq')) || (tab === 'solicitudes' && !puede('sol'))) tab = 'inicio';
   if (tab === 'conceptos' && !puede('emp')) tab = 'config';
-  if (tab === 'admin' && !administra()) tab = 'config';
+  if (tab === 'admin' && !administra() && !(admVista === 'anticipos' && veAnticipos())) tab = 'config';
   const enPanel = modoAdmin && !enAjustes;
   document.body.classList.toggle('modo-admin', enPanel || !haceViaticos());
   $('#tabs').hidden = enPanel || !haceViaticos();
   if (!haceViaticos() && enAjustes) {
-    $('#trip-name').textContent = tab === 'admin' ? '🛡️ Administración' : '⚙️ Configuración';
+    $('#trip-name').textContent = tab === 'admin' ? (admVista === 'anticipos' ? '💰 Anticipos por persona' : '🛡️ Administración') : '⚙️ Configuración';
     $('#trip-sub').textContent = 'Perfil: ' + nombrePerfil(miRol());
     $('#fab').hidden = true;
     $('#main').innerHTML = vVolverOS() + ({ config: vConfig, conceptos: vConceptos, admin: vAdmin })[tab](viaje());
@@ -419,8 +419,8 @@ function render0() {
     $('#main').innerHTML = vVolverOS() + vAprobaciones();
     pintarAvatar(); pintarAvisosBtn(); return;
   }
-  $('#trip-name').textContent = tab === 'admin' && admVista === 'usuarios' ? '👥 Usuarios y perfiles' : tituloViaje(v);
-  $('#trip-sub').textContent = tab === 'admin' && admVista === 'usuarios' ? `${USR.lista.filter(u => usrActivo(u, 10)).length} en línea · ${USR.lista.length} personas` : subViaje(v);
+  $('#trip-name').textContent = tab === 'admin' && admVista === 'usuarios' ? '👥 Usuarios y perfiles' : tab === 'admin' && admVista === 'anticipos' ? '💰 Anticipos por persona' : tituloViaje(v);
+  $('#trip-sub').textContent = tab === 'admin' && admVista === 'usuarios' ? `${USR.lista.filter(u => usrActivo(u, 10)).length} en línea · ${USR.lista.length} personas` : tab === 'admin' && admVista === 'anticipos' ? 'Cuánto tiene cada persona sin legalizar' : subViaje(v);
   const tb = tabBarra(tab), bt = ([k, l, i]) => `<button role="tab" aria-selected="${tb === k}" data-tab="${k}">${i}<span>${l}</span></button>`;
   $('#tabs').innerHTML = TABS.slice(0, 2).map(bt).join('') + `<button class="tab-nuevo" data-act="nuevo-gasto" aria-label="Registrar gasto" ${viajeBloqueado(v) ? 'aria-disabled="true"' : ''}><i>${ICON.plus}</i><span>Registrar</span></button>` + TABS.slice(2).map(bt).join('');
   $('#fab').hidden = true; // el botón de registrar ahora va en el centro de la barra inferior
@@ -689,9 +689,9 @@ function pintarMenu() {
   const p = perfil(), nSol = solMiasLista().filter(x => x.estado === 'devuelto').length, nS = puede('apS') ? solPend() : 0, nL = puede('apL') ? admPend() : 0, nNC = esConta() ? ncPend() : 0;
   const enP = modoAdmin && !['config', 'conceptos', 'admin'].includes(tab), nAct = puede('usr') ? USR.lista.filter(u => usrActivo(u, 10)).length : 0;
   const it = (attr, ic, l, extra = '', on = false) => `<button class="di ${on ? 'on' : ''}" ${attr}><span class="e">${ic}</span><span class="l">${l}</span>${extra}</button>`;
-  const grupoC = esConta() || (puede('verS') && !puede('apS')) || (puede('verL') && !puede('apL')) || (!esAdmin() && (puede('curso') || puede('rep')));
+  const grupoC = esConta() || (puede('verS') && !puede('apS')) || (puede('verL') && !puede('apL')) || (!esAdmin() && (puede('curso') || puede('rep') || veAnticipos()));
   const itCurso = puede('curso') ? it('data-act="panel-ir" data-v="curso"', '🟢', cursoTodo() ? 'Gastos de proyectos en tiempo real' : 'Proyectos en curso', '', enP && ADM.vista === 'curso') : '';
-  const itRep = puede('rep') ? it('data-act="panel-ir" data-v="rep"', '📈', 'Reportes', '', enP && ADM.vista === 'rep') : '';
+  const itRep = (puede('rep') ? it('data-act="panel-ir" data-v="rep"', '📈', 'Reportes', '', enP && ADM.vista === 'rep') : '') + (veAnticipos() ? it('data-act="ant-ir"', '💰', 'Anticipos por persona', '', tab === 'admin' && admVista === 'anticipos') : '');
   const tb = tabBarra(tab);
   let sd = syncDotHTML();
   d.innerHTML = `<div class="drw" role="dialog" aria-label="Menú">
@@ -736,7 +736,7 @@ function pintarMenu() {
     <div class="dg"><div class="gt">Ajustes</div>
       ${it('data-act="config"', '⚙️', 'Configuración', '', tab === 'config')}
       ${puede('emp') ? it('data-act="cp-abrir"', '🏷️', 'Conceptos', '', tab === 'conceptos') : ''}
-      ${puede('emp') || puede('ant') ? it('data-act="drw-admin"', '🛡️', puede('emp') && puede('ant') ? 'Empresa, proyectos y anticipos' : puede('emp') ? 'Empresa y proyectos' : 'Anticipos y recordatorios', '', tab === 'admin' && admVista !== 'usuarios') : ''}
+      ${puede('emp') ? it('data-act="drw-admin"', '🛡️', 'Empresa y proyectos', '', tab === 'admin' && !['usuarios', 'anticipos'].includes(admVista)) : ''}
       ${sd && puede('sync') ? it('data-act="avisos"', '☁️', 'Sincronización', `<span class="tg">${sd}</span>`) : ''}
     </div>
     ${p ? `<div class="dg">${it('data-act="logout"', '↩️', 'Cerrar sesión')}</div>` : ''}
@@ -4108,7 +4108,7 @@ const esAdminPrincipal = () => correoActual() === ADMIN_CORREO;
 const PERMS = [
   ['Mis viáticos', [['via', '🧳', 'Viajes, gastos y legalización propia'], ['sol', '📝', 'Pedir solicitudes de viáticos'], ['tq', '✈️', 'Tiquetes aéreos desde el correo'], ['pdf', '🖨️', 'Imprimir y guardar la legalización en PDF'], ['xls', '📤', 'Exportar la legalización a Excel'], ['fac', '🧾', 'Facturas y proveedores']]],
   ['Aprobar', [['apS', '✅', 'Aprobar solicitudes de otros'], ['apL', '✅', 'Aprobar legalizaciones de otros']]],
-  ['Consultar', [['curso', '🟢', 'Gastos de proyectos en tiempo real'], ['verS', '👁️', 'Ver solicitudes de todos'], ['verL', '👁️', 'Ver legalizaciones de todos'], ['rep', '📈', 'Reportes y Excel de todos']]],
+  ['Consultar', [['curso', '🟢', 'Gastos de proyectos en tiempo real'], ['verS', '👁️', 'Ver solicitudes de todos'], ['verL', '👁️', 'Ver legalizaciones de todos'], ['rep', '📈', 'Reportes y Excel de todos'], ['verA', '💰', 'Ver anticipos de todos (cuánto tiene cada persona)']]],
   ['Contabilidad', [['nc', '🧾', 'Registrar la nota contable']]],
   ['Administrar', [['usr', '👥', 'Usuarios y perfiles'], ['emp', '🏢', 'Empresa, conceptos y proyectos'], ['ant', '💰', 'Anticipos y recordatorios']]],
   ['Ajustes', [['sync', '☁️', 'Ver la sincronización']]]];
@@ -4117,8 +4117,8 @@ const pset = l => Object.fromEntries(l.map(k => [k, true]));
 const PERFILES_BASE = {
   ing: { nombre: 'Ingeniería', desc: 'Legaliza y pide viáticos', p: pset(['via', 'sol', 'tq']) },
   lider: { nombre: 'Líder de ingeniería', desc: 'Legaliza, pide viáticos y aprueba los de otros', p: pset(['via', 'sol', 'tq', 'pdf', 'xls', 'fac', 'apS', 'apL', 'curso', 'rep', 'sync']) },
-  adm: { nombre: 'Administración', desc: 'Aprueba solicitudes, revisa legalizaciones y pone la nota contable', p: pset(['apS', 'apL', 'curso', 'rep', 'nc', 'sync']) },
-  cont: { nombre: 'Contabilidad', desc: 'Ve gastos de proyectos en tiempo real, solicitudes y legalizaciones, y pone la nota contable', p: pset(['curso', 'verS', 'verL', 'rep', 'nc', 'sync']) },
+  adm: { nombre: 'Administración', desc: 'Aprueba solicitudes, revisa legalizaciones y pone la nota contable', p: pset(['apS', 'apL', 'curso', 'rep', 'nc', 'sync', 'verA']) },
+  cont: { nombre: 'Contabilidad', desc: 'Ve gastos de proyectos en tiempo real, solicitudes y legalizaciones, y pone la nota contable', p: pset(['curso', 'verS', 'verL', 'rep', 'nc', 'sync', 'verA']) },
   admin: { nombre: 'Administrador', desc: 'Todas las pantallas', p: pset(PERM_KEYS) } };
 function defsPerfiles() {
   const o = JSON.parse(JSON.stringify(PERFILES_BASE)), d = central().perfilesDef || {};
@@ -4149,7 +4149,9 @@ const administra = () => puede('usr') || puede('emp') || puede('ant');
 const correosCon = f => { const m = perfilesMapa(); return Object.keys(m).filter(e => e !== ADMIN_CORREO && f(permisosDe(e))); };
 const aprobadoresDePerfiles = () => [...new Set([...correosCon(p => p.apS || p.apL), ...listaAprob().filter(e => !(e in perfilesMapa()))])];
 const contadoresLista = () => correosCon(p => p.nc);
-const lectoresLista = () => correosCon(p => p.curso || p.verS || p.verL || p.rep || p.usr);
+const lectoresLista = () => correosCon(p => p.curso || p.verS || p.verL || p.rep || p.usr || p.verA);
+// v1.30: ver los anticipos de todos (permiso propio, o quien maneja los recordatorios)
+const veAnticipos = () => puede('verA') || puede('ant');
 const adminsLista = () => correosCon(p => p.usr || p.emp || p.ant);
 function ponerListaAprob(l) { APROB = limpiarAprob(l); try { localStorage.setItem('aprob:lista', JSON.stringify(APROB)); } catch {} }
 const Q_APROB = "appProperties has { key='viaticosAprobadores' and value='1' } and trashed = false";
@@ -4640,7 +4642,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.29 (03/12/2026)';
+const APP_VERSION = '1.30 (03/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -5467,7 +5469,7 @@ function fbSalir() { fbParar(); FBX.estado = ''; FBX.email = ''; try { if (FBX.a
 function fbEscuchar() {
   fbParar(); const M = FBX.M, db = FBX.db;
   FBX.subs.push(M.onSnapshot(M.doc(db, 'config', 'empresa'), d => { FBX.remotoAct = d.exists() ? String(d.data().actualizado || '') : ''; if (d.exists()) fbAplicarCentral(d.data()); try { notiEncuesta(); } catch (e) { console.error(e); } if (esAdminPrincipal()) fbSubirConfig(); }, fbFallo));
-  if (esAdminPrincipal() || puede('usr') || puede('ant')) FBX.subs.push(M.onSnapshot(M.collection(db, 'usuarios'), sn => fbUsuarios(sn).catch(console.error), fbFallo));
+  if (esAdminPrincipal() || puede('usr') || veAnticipos()) FBX.subs.push(M.onSnapshot(M.collection(db, 'usuarios'), sn => fbUsuarios(sn).catch(console.error), fbFallo));
   fbEscucharDatos(); fbEscucharMisLegs(); fbEscucharMisSols(); colabEscuchar();
   if (tienePanel()) { fbEscucharLegs(); fbEscucharSols(); CURSO.on = false; CURSO.subs = {}; CURSO.recs = {}; CURSO.cache = null; if (modoAdmin && ADM.vista && ADM.vista !== 'leg') cursoIniciar(); }
 }
@@ -6233,7 +6235,7 @@ let EMPED = null, PRYED = null, admGuardando = '', admEstado = null;
 const shaCache = {};
 async function shaCorreo(e) { e = String(e || '').toLowerCase(); if (!shaCache[e]) shaCache[e] = await sha256Hex(e); return shaCache[e]; }
 async function cargarResumenes() {
-  if (!esAdminPrincipal()) { if ((puede('usr') || puede('ant')) && !USR.cargando) { USR.fecha = Date.now(); usrCombinar(); if (tab === 'admin') render(); } return; } // los demás administradores ven la lista de Firebase
+  if (!esAdminPrincipal()) { if ((puede('usr') || veAnticipos()) && !USR.cargando) { USR.fecha = Date.now(); usrCombinar(); if (tab === 'admin') render(); } return; } // los demás administradores ven la lista de Firebase
   if (USR.cargando) return;
   USR.cargando = true; USR.error = ''; if (tab === 'admin') render();
   try {
@@ -6247,7 +6249,7 @@ async function cargarResumenes() {
   } catch (e) { USR.error = e.message || 'No se pudo cargar'; }
   USR.cargando = false; if (tab === 'admin') render();
 }
-const vistaAdmOk = v => v === 'usuarios' ? puede('usr') : v === 'anticipos' ? puede('ant') : ['empresa', 'proyectos', 'conceptos'].includes(v) ? puede('emp') : administra();
+const vistaAdmOk = v => v === 'usuarios' ? puede('usr') : v === 'anticipos' ? veAnticipos() : ['empresa', 'proyectos', 'conceptos'].includes(v) ? puede('emp') : administra();
 function abrirAdmin(vista) {
   if (!vistaAdmOk(vista || 'menu')) return;
   admVista = vista || 'menu'; admAbierto = ''; admBloq = ''; admEstado = null; tab = 'admin';
@@ -6270,19 +6272,18 @@ function vAvisoCentralCfg() {
   </div>`;
 }
 function vAdminCfg() {
-  if (!puede('emp') && !puede('ant')) return '';
+  if (!puede('emp')) return '';
   const it = (v, ic, t, s) => `<button class="item adm-menu" data-act="admin-ir" data-v="${v}"><span class="t">${ic} ${t}</span><span class="a">›</span><span class="s">${s}</span></button>`;
   return `<h2>Administración</h2>
   <div class="list">
     ${puede('emp') ? it('empresa', '🏢', 'Empresa y formato', 'NIT, logo, centros de costo y encabezado del FO-AD-03') : ''}
     ${puede('emp') ? it('conceptos', '🗂️', 'Conceptos para todos', central().conceptos ? 'Publicada ' + fechaCorta(central().conceptos.fecha) : 'Cada persona usa su propia lista') : ''}
     ${puede('emp') ? it('proyectos', '📁', 'Proyectos y clientes', `${(central().proyectos || []).length} en la lista`) : ''}
-    ${!puede('ant') ? '' : it('anticipos', '💰', 'Anticipos y recordatorios', `Saldos por legalizar · aviso a los ${diasRecordatorio()} días`)}
   </div>`;
 }
 function vAdmin() {
   if (!cfgAbierta || !vistaAdmOk(admVista)) { tab = 'gastos'; return vGastos(viaje()); }
-  const volver = admVista === 'usuarios' ? '' : `<div class="row" style="margin:0 0 6px"><button class="btn" data-act="cp-volver">‹ Configuración</button></div>`;
+  const volver = admVista === 'usuarios' || admVista === 'anticipos' ? '' : `<div class="row" style="margin:0 0 6px"><button class="btn" data-act="cp-volver">‹ Configuración</button></div>`;
   return volver + ({ empresa: vAdmEmpresa, proyectos: vAdmProyectos, usuarios: vAdmUsuarios, anticipos: vAdmAnticipos }[admVista] || (() => vAdminCfg()))();
 }
 const vAdmEstado = () => { const e = admEstado; if (!e) return ''; return e.estado === 'guardando' ? '<div class="note ia-busy"><span class="spin"></span> <span class="txt">Guardando para todos…</span></div>' : e.estado === 'ok' ? `<div class="note ok">✔ ${esc(e.msg)}</div>` : `<div class="note">⚠ ${esc(e.msg)}</div>`; };
@@ -6493,28 +6494,69 @@ function vPerfilesCfg() {
     ${faltan.length ? `<div class="hint" style="margin:6px 0 0">Con perfil, pero todavía no abren la app:</div><div class="list">${faltan.map(e => `<div class="item usr"><span class="t">${esc(e)}</span><span class="a"></span>${vPerfilSel(e)}</div>`).join('')}</div>` : ''}
   </div>`;
 }
-function vAdmAnticipos() {
-  const X = diasRecordatorio(), us = USR.lista.map(u => {
-    const vs = (u.viajes || []).filter(v => v.total > 0), t = { empleado: 0, tarjeta: 0, total: 0, legalizado: 0, pendiente: 0, dias: 0 };
-    for (const v of vs) { t.empleado += v.empleado; t.tarjeta += v.tarjeta; t.total += v.total; t.legalizado += v.legalizado; t.pendiente += v.pendiente; if (v.pendiente > 0 && !v.enRevision) t.dias = Math.max(t.dias, v.dias); }
-    return { u, vs, t, tarde: X > 0 && t.dias > X };
+/* v1.30: Anticipos por persona. Cuánto anticipo tiene cada persona sin legalizar, separado en cuenta del empleado y tarjeta de ingeniería,
+   cuánto ha legalizado y cuántos días lleva con el dinero. Lo ve quien tenga el permiso "Ver anticipos de todos" (verA) o maneje los recordatorios (ant).
+   Sale del resumen que cada persona publica en usuarios/{correo} (no necesita reglas nuevas: verA entra a la lista de lectores). */
+let ANTV = { f: 'saldo', per: '' };
+// Saldo de un viaje repartido entre cuenta y tarjeta, en la misma proporción en que se entregó el anticipo
+function antPend(v) {
+  const p = Number(v.pendiente) || 0, tot = Number(v.total) || 0, e = tot ? Math.round(p * (Number(v.empleado) || 0) / tot) : p;
+  return { empleado: e, tarjeta: p - e };
+}
+function antPersonas() {
+  const X = diasRecordatorio();
+  return USR.lista.map(u => {
+    const vs = (u.viajes || []).filter(v => v.total > 0), t = { empleado: 0, tarjeta: 0, total: 0, legalizado: 0, pendiente: 0, pEmp: 0, pTar: 0, revision: 0, dias: 0, desde: '' };
+    for (const v of vs) {
+      const pp = antPend(v); t.empleado += v.empleado; t.tarjeta += v.tarjeta; t.total += v.total; t.legalizado += v.legalizado; t.pendiente += v.pendiente; t.pEmp += pp.empleado; t.pTar += pp.tarjeta;
+      if (v.pendiente > 0 && v.enRevision) t.revision += v.pendiente;
+      if (v.pendiente > 0 && v.dias >= t.dias) { t.dias = v.dias; t.desde = v.desde || t.desde; }
+    }
+    return { u, vs: vs.sort((a, b) => (b.pendiente > 0) - (a.pendiente > 0) || (b.dias - a.dias)), t, tarde: X > 0 && t.pendiente > 0 && t.dias > X };
   }).filter(x => x.vs.length).sort((a, b) => (b.tarde - a.tarde) || (b.t.dias - a.t.dias) || (b.t.pendiente - a.t.pendiente));
-  const G = us.reduce((a, x) => { for (const k of ['empleado', 'tarjeta', 'total', 'legalizado', 'pendiente']) a[k] += x.t[k]; return a; }, { empleado: 0, tarjeta: 0, total: 0, legalizado: 0, pendiente: 0 });
-  let h = `<h2>Anticipos</h2>${barraUsr()}
-  <div class="adm-kpis adm-kpis-ant"><div><small>Total entregado</small><b class="num">${fmtCOP(G.total)}</b></div><div><small>💳 A cuenta</small><b class="num">${fmtCOP(G.empleado)}</b></div><div><small>🛠️ A tarjeta</small><b class="num">${fmtCOP(G.tarjeta)}</b></div><div><small>Legalizado</small><b class="num">${fmtCOP(G.legalizado)}</b></div><div class="${G.pendiente ? 'warn' : ''}"><small>Por legalizar</small><b class="num">${fmtCOP(G.pendiente)}</b></div></div>
-  <div class="card form"><div class="row" style="flex-wrap:nowrap;align-items:center"><span style="flex:1">⏰ Recordar a los</span><input id="rec-dias" inputmode="numeric" value="${X}" style="width:64px;flex:0 0 64px;text-align:center"><span style="flex:0 0 auto">días</span><button class="btn" data-act="rec-guardar" style="flex:0 0 auto" ${admEstado && admEstado.estado === 'guardando' ? 'disabled' : ''}>Guardar</button></div>
-  <p class="hint" style="margin:0">Si alguien lleva más de esos días con un anticipo sin legalizar, la app le muestra un aviso y aquí sale en rojo. Ponga 0 para no avisar.</p>${vAdmEstado()}</div>`;
-  if (!us.length && !USR.cargando) return h + '<div class="empty">No hay anticipos registrados todavía.<br><small>Salen aquí cuando cada persona abre la versión 59 o una más nueva.</small></div>';
-  h += `<div class="list">${us.map(({ u, vs, t, tarde }) => { const ab = admAbierto === u.email, m = admMsg[u.email]; return `<div class="item ant-usr ${tarde ? 'tarde' : ''}">
+}
+function vAdmAnticipos() {
+  const X = diasRecordatorio(), lista = antPersonas(), rec = puede('ant');
+  if (ANTV.per && !lista.some(x => x.u.email === ANTV.per)) ANTV.per = '';
+  const todos = ANTV.per ? lista.filter(x => x.u.email === ANTV.per) : lista;
+  const us = ANTV.per || ANTV.f === 'todos' ? todos : ANTV.f === 'tarde' ? todos.filter(x => x.tarde) : todos.filter(x => x.t.pendiente > 0);
+  const selPer = `<label class="field ant-per"><span>Persona</span><select id="ant-per"><option value="">Todas las personas (${lista.length})</option>${[...lista].sort((a, b) => String(a.u.nombre).localeCompare(String(b.u.nombre))).map(x => `<option value="${esc(x.u.email)}" ${ANTV.per === x.u.email ? 'selected' : ''}>${esc(x.u.nombre)}${x.t.pendiente ? ' · ' + fmtCOP(x.t.pendiente) : ''}</option>`).join('')}</select></label>`;
+  const G = todos.reduce((a, x) => { for (const k of ['pEmp', 'pTar', 'pendiente', 'legalizado', 'total', 'revision']) a[k] += x.t[k]; return a; }, { pEmp: 0, pTar: 0, pendiente: 0, legalizado: 0, total: 0, revision: 0 });
+  const nSaldo = todos.filter(x => x.t.pendiente > 0).length, nTarde = todos.filter(x => x.tarde).length;
+  const dias = n => `${n} día${n === 1 ? '' : 's'}`;
+  let h = `<h2>Anticipos por persona</h2>${barraUsr()}${selPer}
+  <div class="adm-kpis adm-kpis-ant"><div class="${G.pendiente ? 'warn' : ''}"><small>${ANTV.per ? 'Sin legalizar (lo que tiene hoy)' : 'Anticipos sin legalizar (lo que tienen hoy)'}</small><b class="num">${fmtCOP(G.pendiente)}</b></div><div><small>💳 En cuenta del empleado</small><b class="num">${fmtCOP(G.pEmp)}</b></div><div><small>🛠️ En tarjeta de ingeniería</small><b class="num">${fmtCOP(G.pTar)}</b></div><div><small>Legalizado</small><b class="num">${fmtCOP(G.legalizado)}</b></div><div><small>Total entregado</small><b class="num">${fmtCOP(G.total)}</b></div></div>
+  ${ANTV.per ? '' : `<div class="seg ant-seg" role="group">${[['saldo', 'Con saldo', nSaldo], ['tarde', '⏰ Atrasados', nTarde], ['todos', 'Todos', todos.length]].map(([k, l, n]) => `<button type="button" data-act="ant-filtro" data-f="${k}" aria-pressed="${ANTV.f === k}">${l} (${n})</button>`).join('')}</div>`}`;
+  if (rec) h += `<details class="card form"><summary>⏰ Recordatorio: avisar a los <b>${X}</b> días</summary><div class="row" style="flex-wrap:nowrap;align-items:center;margin-top:8px"><span style="flex:1">Recordar a los</span><input id="rec-dias" inputmode="numeric" value="${X}" style="width:64px;flex:0 0 64px;text-align:center"><span style="flex:0 0 auto">días</span><button class="btn" data-act="rec-guardar" style="flex:0 0 auto" ${admEstado && admEstado.estado === 'guardando' ? 'disabled' : ''}>Guardar</button></div>
+  <p class="hint" style="margin:0">Si alguien lleva más de esos días con un anticipo sin legalizar, la app le muestra un aviso y aquí sale en rojo. Ponga 0 para no avisar.</p>${vAdmEstado()}</details>`;
+  if (!todos.length && !USR.cargando) return h + '<div class="empty">No hay anticipos registrados todavía.</div>';
+  if (!us.length) return h + `<div class="empty">${ANTV.f === 'tarde' ? 'Nadie está atrasado. 🎉' : 'Nadie tiene anticipos sin legalizar. 🎉'}</div>`;
+  h += `<div class="list">${us.map(({ u, vs, t, tarde }) => { const ab = admAbierto === u.email || ANTV.per === u.email, m = admMsg[u.email]; return `<div class="item ant-usr ${tarde ? 'tarde' : ''}">
     <button class="ant-usr-h" data-act="ant-usr" data-e="${esc(u.email)}"><span class="t">${tarde ? '⏰ ' : ''}${esc(u.nombre)}</span><span class="a num">${fmtCOP(t.pendiente)}</span>
-    <span class="s">💳 ${fmtCOP(t.empleado)} · 🛠️ ${fmtCOP(t.tarjeta)}</span><span class="s" style="text-align:right">por legalizar</span>
-    <span class="s" style="grid-column:1/-1">${t.pendiente ? (t.dias ? `El más viejo lleva <b>${t.dias} día${t.dias === 1 ? '' : 's'}</b>` : 'En revisión o recién entregado') : '✔ Todo legalizado'} · Legalizado ${fmtCOP(t.legalizado)} de ${fmtCOP(t.total)} ${ab ? '▴' : '▾'}</span></button>
-    ${ab ? `<div class="ant-det">${vs.map(v => `<div class="ant-vj ${X > 0 && v.pendiente > 0 && !v.enRevision && v.dias > X ? 'tarde' : ''}"><b>${esc(v.titulo)}</b><small>${fechaCorta(v.inicio)} a ${fechaCorta(v.fin)} · ${esc(v.estado)}${v.enRevision ? ' (en revisión)' : ''}${v.centro ? ' · CC ' + esc(v.centro) : ''}</small>
-      <div class="ant-vj-n"><span>💳 ${fmtCOP(v.empleado)}</span><span>🛠️ ${fmtCOP(v.tarjeta)}</span><span>Legalizado ${fmtCOP(v.legalizado)}</span><span><b>Pendiente ${fmtCOP(v.pendiente)}</b>${v.pendiente && v.dias ? ` · ${v.dias} días` : ''}</span></div></div>`).join('')}
-      ${t.pendiente > 0 && u.email !== ADMIN_CORREO ? `<div class="row" style="margin:8px 0 0"><button class="btn ${tarde ? 'primary' : ''}" data-act="rec-enviar" data-e="${esc(u.email)}" ${m === 'enviando' ? 'disabled' : ''}>✉ Enviar recordatorio</button></div>` : ''}
+    <span class="ant-split"><span>💳 Cuenta <b class="num">${fmtCOP(t.pEmp)}</b></span><span>🛠️ Tarjeta <b class="num">${fmtCOP(t.pTar)}</b></span></span>
+    <span class="s ant-dias" style="grid-column:1/-1">${t.pendiente ? `⏱ Lleva <b>${dias(t.dias)}</b> con el dinero${t.desde ? ' (desde el ' + fechaCorta(t.desde) + ')' : ''}${t.revision ? ` · ${fmtCOP(t.revision)} en revisión` : ''}` : '✔ Todo legalizado'}</span>
+    <span class="s" style="grid-column:1/-1">Legalizado ${fmtCOP(t.legalizado)} de ${fmtCOP(t.total)} entregados ${ab ? '▴' : '▾'}</span></button>
+    ${ab ? `<div class="ant-det">${vs.map(v => { const pp = antPend(v); return `<div class="ant-vj ${X > 0 && v.pendiente > 0 && !v.enRevision && v.dias > X ? 'tarde' : ''}"><b>${esc(v.titulo)}</b><small>${fechaCorta(v.inicio)} a ${fechaCorta(v.fin)} · ${esc(v.estado)}${v.enRevision ? ' (en revisión)' : ''}${v.centro ? ' · CC ' + esc(v.centro) : ''}</small>
+      <div class="ant-vj-n"><span>Entregado ${fmtCOP(v.total)}</span><span>Legalizado ${fmtCOP(v.legalizado)}</span>${v.pendiente ? `<span>💳 ${fmtCOP(pp.empleado)}</span><span>🛠️ ${fmtCOP(pp.tarjeta)}</span>` : ''}<span><b>Sin legalizar ${fmtCOP(v.pendiente)}</b>${v.pendiente && v.dias ? ` · ${dias(v.dias)}` : ''}</span></div></div>`; }).join('')}
+      ${rec && t.pendiente > 0 && u.email !== ADMIN_CORREO ? `<div class="row" style="margin:8px 0 0"><button class="btn ${tarde ? 'primary' : ''}" data-act="rec-enviar" data-e="${esc(u.email)}" ${m === 'enviando' ? 'disabled' : ''}>✉ Enviar recordatorio</button></div>` : ''}
       ${m && m !== 'enviando' ? `<div class="hint" style="margin:6px 0 0">${esc(m)}</div>` : m === 'enviando' ? '<div class="hint"><span class="spin"></span> Enviando…</div>' : ''}</div>` : ''}
-  </div>`; }).join('')}</div><p class="hint">Los datos de cada persona son de la última vez que abrió la app con internet.</p>`;
+  </div>`; }).join('')}</div>
+  <div class="row" style="margin-top:10px"><button class="btn primary block" data-act="ant-excel">⬇ Descargar Excel${ANTV.per ? ' de esta persona' : ' (por persona y por viaje)'}</button></div>
+  <p class="hint">Los días se cuentan desde el anticipo más viejo que no se ha legalizado. Lo que está en una legalización enviada (en revisión) sigue contando hasta que la revisen. Los datos de cada persona son de la última vez que abrió la app con internet.</p>`;
   return h;
+}
+async function antExcel() {
+  const XLSX = await cargarXLSX(), P = antPersonas().filter(x => !ANTV.per || x.u.email === ANTV.per);
+  const cab = ['Persona', 'Correo', 'Sin legalizar', 'En cuenta del empleado', 'En tarjeta de ingeniería', 'En revisión', 'Días con el dinero', 'Desde', 'Legalizado', 'Total entregado'];
+  const res = [cab, ...P.map(({ u, t }) => [u.nombre, u.email, t.pendiente, t.pEmp, t.pTar, t.revision, t.pendiente ? t.dias : 0, t.pendiente && t.desde ? xDate(t.desde) : '', t.legalizado, t.total])];
+  const cab2 = ['Persona', 'Viaje / servicio', 'Centro de costo', 'Inicio', 'Fin', 'Estado', 'Entregado a cuenta', 'Entregado a tarjeta', 'Total entregado', 'Legalizado', 'Sin legalizar', 'Sin legalizar en cuenta', 'Sin legalizar en tarjeta', 'Días', 'Desde'];
+  const det = [cab2]; for (const { u, vs } of P) for (const v of vs) { const pp = antPend(v); det.push([u.nombre, v.titulo, v.centro || '', xDate(v.inicio), xDate(v.fin), v.estado + (v.enRevision ? ' (en revisión)' : ''), v.empleado, v.tarjeta, v.total, v.legalizado, v.pendiente, pp.empleado, pp.tarjeta, v.pendiente ? v.dias : 0, v.pendiente && v.desde ? xDate(v.desde) : '']); }
+  const hoja = (a, anchos, money, fechas) => { const ws = XLSX.utils.aoa_to_sheet(a, { cellDates: true }); ws['!cols'] = anchos.map(w => ({ wch: w })); for (let r = 1; r < a.length; r++) { for (const c of money) { const x = ws[XLSX.utils.encode_cell({ r, c })]; if (x) x.z = '#,##0'; } for (const c of fechas) { const x = ws[XLSX.utils.encode_cell({ r, c })]; if (x) x.z = 'dd/mm/yyyy'; } } return ws; };
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, hoja(res, [26, 30, 14, 14, 14, 12, 10, 11, 14, 14], [2, 3, 4, 5, 8, 9], [7]), 'Por persona');
+  XLSX.utils.book_append_sheet(wb, hoja(det, [24, 34, 14, 11, 11, 18, 14, 14, 14, 14, 14, 14, 14, 8, 11], [6, 7, 8, 9, 10, 11, 12], [3, 4, 14]), 'Por viaje');
+  const out = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+  await entregarArchivo(new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `Anticipos por persona - ${todayISO()}.xlsx`);
 }
 async function enviarRecordatorio(email) {
   const u = USR.lista.find(x => x.email === email); if (!u) return;
@@ -7657,6 +7699,9 @@ document.addEventListener('click', async e => {
     case 'usr-recargar': cargarResumenes(); break;
     case 'usr-bloquear': if (admBloq !== t.dataset.e) { admBloq = t.dataset.e; render(); break; } bloquearUsuario(t.dataset.e, true); break;
     case 'usr-desbloquear': bloquearUsuario(t.dataset.e, false); break;
+    case 'ant-ir': cerrarMenu(); cfgAbierta = true; if (modoAdmin) ponerModoAdmin(false); abrirAdmin('anticipos'); break;
+    case 'ant-filtro': ANTV.f = t.dataset.f; render(); break;
+    case 'ant-excel': antExcel().catch(e => toast('No se pudo hacer el Excel: ' + (e.message || e))); break;
     case 'ant-usr': admAbierto = admAbierto === t.dataset.e ? '' : t.dataset.e; render(); break;
     case 'rec-guardar': { const n = Math.round(Number(($('#rec-dias')?.value || '').replace(/\D/g, ''))); if (!(n >= 0 && n <= 365)) { toast('Escriba un número de días entre 0 y 365'); break; } admGuardar({ recordatorioDias: n }, n ? `Guardado: se avisa a los ${n} días.` : 'Guardado: no se avisa.'); break; }
     case 'rec-enviar': enviarRecordatorio(t.dataset.e); break;
@@ -7749,6 +7794,7 @@ document.addEventListener('change', async e => {
   if (el.dataset.perfil) { guardarPerfil(el.dataset.perfil, el.value); return; }
   if (el.dataset.areaLider) { const A = JSON.parse(JSON.stringify(areasCfg())); if (!A[el.dataset.areaLider]) return; A[el.dataset.areaLider].lider = el.value; guardarAreas({ areas: A }, el.value ? `${nombreCorto(el.value)} es líder de ${A[el.dataset.areaLider].nombre}.` : `${A[el.dataset.areaLider].nombre} quedó sin líder.`); return; }
   if (el.dataset.liderPerfil) { const LP = { ...(central().liderPerfil || {}) }; if (el.value) LP[el.dataset.liderPerfil] = el.value; else delete LP[el.dataset.liderPerfil]; guardarAreas({ liderPerfil: LP }, el.value ? `${nombreCorto(el.value)} aprueba las solicitudes del perfil ${nombrePerfil(el.dataset.liderPerfil)}.` : `Las solicitudes del perfil ${nombrePerfil(el.dataset.liderPerfil)} le llegan solo a usted.`); return; }
+  if (el.id === 'ant-per') { ANTV.per = el.value; admAbierto = ''; render(); return; }
   if (el.dataset.revLeg) { const R = { ...(central().revLeg || {}), [el.dataset.revLeg]: el.value }; guardarAreas({ revLeg: R }, `${nombreCorto(el.value)} revisará las legalizaciones con ${el.dataset.revLeg === 'ing' ? 'anticipo a la tarjeta de ingeniería' : 'anticipo a la cuenta del empleado o sin anticipo'}.`); return; }
   if (el.dataset.areaDe) { const D = { ...(central().areaDe || {}) }; if (el.value) D[el.dataset.areaDe] = el.value; else delete D[el.dataset.areaDe]; guardarAreas({ areaDe: D }, `${nombreCorto(el.dataset.areaDe)}: ${el.value ? (areasCfg()[el.value] || {}).nombre : 'sin área'}.`); return; }
   if (el.dataset.revAgregar) { if (!el.value) return; guardarAreas({ revisores: [...revisoresLista(), el.value] }, `${nombreCorto(el.value)} hace la revisión final.`); return; }
