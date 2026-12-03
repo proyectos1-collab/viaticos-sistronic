@@ -3158,6 +3158,20 @@ const GW = {
     return this._gis = new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'https://accounts.google.com/gsi/client'; sc.async = true; sc.onload = res; sc.onerror = () => { this._gis = null; rej(new Error('No se pudo conectar con Google. Revise su conexión a internet.')); }; document.head.appendChild(sc); });
   },
   valido() { return this.tok && Date.now() < this.exp - 120000; },
+  /* 1.29: el permiso de Google dura 1 hora y los navegadores solo dejan abrir la ventana de Google dentro de un toque.
+     Por eso, en cualquier toque, si al permiso le quedan menos de 10 minutos (o ya venció) se pide uno nuevo sin preguntar nada
+     (prompt vacío + la cuenta conocida): la ventana de Google se abre y se cierra sola. Si falla, se espera antes de volver a intentar. */
+  _renov: 0,
+  renovarAlTocar() {
+    if (!this.ls('email') || !GOOGLE_CLIENT_ID || !navigator.onLine || this.pendiente) return;
+    if (this.tok && Date.now() < this.exp - 600000) return;
+    if (!(window.google && google.accounts && google.accounts.oauth2)) { this.cargarGIS().catch(() => {}); return; } // sin la librería la ventana no abriría dentro del toque
+    if (Date.now() < this._renov) return;
+    this._renov = Date.now() + 60000;
+    const antes = this.tok, exp0 = this.exp; this.tok = ''; this.exp = 0; // para que pedir() no devuelva el permiso que está por vencer
+    this.pedir().then(() => { this._renov = 0; if (modoAdmin && ADM.error === 'auth') { ADM.error = ''; admCargar(); } })
+      .catch(() => { if (!this.tok && antes && Date.now() < exp0) { this.tok = antes; this.exp = exp0; } this._renov = Date.now() + 5 * 60000; });
+  },
   /* Pide un token. Llamar dentro de un toque del usuario para que Google pueda abrir su ventana. */
   pedir(forzarCuenta) {
     if (this.valido()) return Promise.resolve(this.tok);
@@ -3286,6 +3300,9 @@ async function zipCrcFix(bytes) {
 }
 function instalarGoogleWeb() {
   if (window.Android || inIframe) return;
+  // 1.29: renovar el permiso de Google en cualquier toque, antes de que venza (ver GW.renovarAlTocar)
+  document.addEventListener('click', ev => { try { const b = ev.target && ev.target.closest && ev.target.closest('[data-act]'); if (b && /^(login|adm-login)$/.test(b.dataset.act)) return; GW.renovarAlTocar(); } catch {} }, true);
+  if (GW.ls('email')) GW.cargarGIS().catch(() => {});
   const err = e => (e && e.message) || 'Error desconocido.';
   window.Android = {
     web: true,
@@ -4368,7 +4385,11 @@ let ADM = { fichas: [], cargando: false, error: '', fecha: 0, filtro: 'pendiente
 const admCache = new Map();
 async function admCargar() {
   if (!tienePanel() || ADM.cargando) return;
-  if (!GW.valido()) { ADM.error = 'auth'; render(); return; }
+  if (!GW.valido()) {
+    // 1.29: sin permiso de Drive la lista sale igual de la base central (no se vence); el aviso solo sale si tampoco hay base central
+    if (fbListo()) { admUnir(); ADM.error = ''; ADM.fecha = Date.now(); } else ADM.error = 'auth';
+    if (modoAdmin) render(); else pintarAdmSwitch(); return;
+  }
   ADM.cargando = true; ADM.error = ''; if (modoAdmin) render();
   try {
     const q = "appProperties has { key='viaticosFicha' and value='1' } and trashed = false";
@@ -4450,7 +4471,7 @@ function vAprobacionesLeg() {
   const lista = ADM.fichas.filter(f => pasa(f, ADM.filtro));
   let h = `<div class="seg adm-seg" role="group">${(!puede('apL') ? (esConta() ? ['aprobado', 'sinnc', 'pendiente'] : ['aprobado', 'pendiente', 'devuelto']) : ['pendiente', 'aprobado', 'devuelto', ...(esConta() ? ['sinnc'] : [])]).map(e => `<button aria-pressed="${ADM.filtro === e}" data-act="adm-filtro" data-f="${e}">${e === 'pendiente' ? (puede('apL') ? 'Por revisar' : 'Pendientes') : e === 'aprobado' ? 'Revisadas' : e === 'sinnc' ? 'Sin nota contable' : 'Devueltas'} <b>${cuenta(e)}</b></button>`).join('')}</div>
   <div class="adm-bar"><span class="hint" style="margin:0">${ADM.cargando ? '<span class="spin"></span> Actualizando…' : ADM.fecha ? 'Actualizado ' + fmtFH(new Date(ADM.fecha).toISOString()).slice(-5) : ''}</span><button class="btn" data-act="adm-recargar" ${ADM.cargando ? 'disabled' : ''}>↻ Actualizar</button></div>`;
-  if (ADM.error === 'auth') h += `<div class="note">La sesión de Google venció. <button class="btn primary" data-act="adm-login" style="margin-top:6px">Volver a entrar</button></div>`;
+  if (ADM.error === 'auth') h += `<div class="note">Hay que volver a conectar su cuenta de Google. <button class="btn primary" data-act="adm-login" style="margin-top:6px">Volver a entrar</button></div>`;
   else if (ADM.error) h += `<div class="note">⚠ ${esc(ADM.error)}</div>`;
   if (!lista.length && !ADM.cargando) h += `<div class="empty">${ADM.filtro === 'sinnc' ? 'Todas las legalizaciones aprobadas tienen nota contable. 🎉' : ADM.filtro === 'pendiente' ? 'No tiene legalizaciones por revisar. 🎉<br><small>Aquí aparecen las que le tocan: las que tienen el anticipo en ' + (Object.entries(revLegDe()).filter(([, e]) => e === correoActual()).map(([k]) => k === 'ing' ? 'la tarjeta de ingeniería' : 'la cuenta del empleado (o sin anticipo)').join(' y ') || 'la ruta que le asignen') + '.</small>' : 'No hay legalizaciones en esta lista.'}</div>`;
   h += `<div class="list adm-list">${lista.map(f => { const d = f.d, p = f.p; return `<button class="item adm-item" data-act="adm-abrir" data-id="${esc(f.id)}">
@@ -4619,7 +4640,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.27 (03/12/2026)';
+const APP_VERSION = '1.29 (03/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
