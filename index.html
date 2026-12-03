@@ -2319,7 +2319,8 @@ async function leerFacturaIA(dataUrl, textoPDF) {
   El proveedor es SIEMPRE quien VENDE y emite la factura, NUNCA el cliente/comprador. El comprador casi siempre es la empresa del trabajador: SISTRONIC (razón social ${empresaCfg().razon || 'SISTEMAS ELECTRONICOS S.A.S.'})${soloDig(empresaCfg().nit) ? ', NIT ' + soloDig(empresaCfg().nit) : ''}; si ve ese nombre o ese NIT, es el CLIENTE, no el proveedor. En facturas electrónicas el emisor está en el encabezado (logo, su NIT, resolución DIAN, "Responsable de IVA") y el cliente aparece como "Cliente", "Señor(es)", "Adquiriente", "Facturar a" o "Comprador".
   Si el nombre NO está escrito como texto y solo aparece en el LOGO (imagen, marca o dibujo), identifique la empresa por su logo (ej. el logo de Rappi, Crepes & Waffles, Éxito, D1, Terpel, Uber, Avianca). Si hay NIT, el proveedor debe corresponder a ese NIT.
 - nit: NIT o documento del proveedor si aparece, si no "".
-- fecha: fecha del documento en formato AAAA-MM-DD, si no aparece "".
+- fecha_impresa: la fecha del documento copiada EXACTAMENTE como está impresa, sin cambiar el orden (ej. "04/11/26", "2026-11-04", "4 NOV 2026"), si no aparece "".
+- fecha: esa misma fecha en formato AAAA-MM-DD, si no aparece "". En Colombia las fechas se escriben DÍA/MES/AÑO: "04/11/26" es el 4 de noviembre de 2026 (2026-11-04), NO el 11 de abril. Un año de 2 dígitos es 20xx. Hoy es ${todayISO()}: la fecha del documento no puede ser posterior a hoy.
 - factura: número de factura, recibo, comprobante o ticket (incluya prefijo si lo hay), si no "".
 - valor: valor TOTAL pagado en pesos colombianos como número entero sin puntos ni símbolos (incluye impuestos y propina si está en el total).
 - concepto: uno de: ${conceptos.join(', ')}.
@@ -2351,7 +2352,7 @@ Si un dato no se puede leer, deje "" (o 0 en valor). No invente datos.`;
   const schema = {
     type: 'OBJECT',
     properties: {
-      proveedor: { type: 'STRING' }, nit: { type: 'STRING' }, orden_servicio: { type: 'STRING' }, fecha: { type: 'STRING' }, factura: { type: 'STRING' },
+      proveedor: { type: 'STRING' }, nit: { type: 'STRING' }, orden_servicio: { type: 'STRING' }, fecha_impresa: { type: 'STRING' }, fecha: { type: 'STRING' }, factura: { type: 'STRING' },
       valor: { type: 'NUMBER' }, concepto: { type: 'STRING', enum: conceptos }, subconcepto: { type: 'STRING' }, descripcion: { type: 'STRING' },
       tipo_documento_factura: { type: 'STRING' }, hora: { type: 'STRING' }, cufe: { type: 'STRING' }, comprador_nombre: { type: 'STRING' }, comprador_nit: { type: 'STRING' },
       subtotal: { type: 'NUMBER' }, iva_porcentaje: { type: 'NUMBER' }, iva_valor: { type: 'NUMBER' }, inc_porcentaje: { type: 'NUMBER' }, inc_valor: { type: 'NUMBER' },
@@ -2376,14 +2377,37 @@ Si un dato no se puede leer, deje "" (o 0 en valor). No invente datos.`;
   if (!m) throw new Error('Gemini no devolvió datos de la factura');
   return normalizarIA(JSON.parse(m[0]));
 }
+// Fecha de una factura colombiana: se escribe día/mes/año ("04/11/26" = 4 de noviembre de 2026).
+// Se lee la fecha tal como está impresa; si se puede leer de dos formas, gana día/mes, salvo que quede en el futuro
+// o lejos de las fechas del viaje y la otra lectura sí encaje.
+const MESES_FECHA = { ene: 1, jan: 1, feb: 2, mar: 3, abr: 4, apr: 4, may: 5, jun: 6, jul: 7, ago: 8, aug: 8, sep: 9, set: 9, oct: 10, nov: 11, dic: 12, dec: 12 };
+function candidatasFecha(t) {
+  t = String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
+  if (!t) return [];
+  const anio = y => (String(y).length <= 2 ? 2000 + Number(y) : Number(y)), mes = x => MESES_FECHA[String(x).slice(0, 3)] || 0;
+  let m; const c = [];
+  if ((m = t.match(/(\d{4})\s*[-\/.]\s*(\d{1,2})\s*[-\/.]\s*(\d{1,2})/))) c.push([+m[1], +m[2], +m[3]], [+m[1], +m[3], +m[2]]);
+  else if ((m = t.match(/(\d{1,2})\s*[-\/.]\s*(\d{1,2})\s*[-\/.]\s*(\d{4}|\d{2})(?!\d)/))) c.push([anio(m[3]), +m[2], +m[1]], [anio(m[3]), +m[1], +m[2]]);
+  else if ((m = t.match(/(\d{1,2})\s*(?:de\s+|[-\/.\s])\s*([a-z]{3,})\.?\s*(?:de(?:l)?\s+|[-\/.\s,])\s*(\d{4}|\d{2})(?!\d)/)) && mes(m[2])) c.push([anio(m[3]), mes(m[2]), +m[1]]);
+  else if ((m = t.match(/([a-z]{3,})\.?\s*[-\/.\s]\s*(\d{1,2}),?\s*[-\/.\s]\s*(\d{4})/)) && mes(m[1])) c.push([+m[3], mes(m[1]), +m[2]]);
+  const vale = ([y, mo, d]) => { if (y < 2000 || y > 2099 || mo < 1 || mo > 12 || d < 1) return ''; const f = new Date(y, mo - 1, d); return f.getMonth() === mo - 1 && f.getDate() === d ? `${y}-${pad(mo)}-${pad(d)}` : ''; };
+  return [...new Set(c.map(vale).filter(Boolean))];
+}
+function fechaFactura(impresa, iso, ref = {}) {
+  let c = candidatasFecha(impresa); if (!c.length) c = candidatasFecha(iso);
+  if (!c.length) return '';
+  const hoy = parseISO(todayISO()), dia = 864e5, f = x => parseISO(x);
+  const futura = x => f(x) - hoy > dia;
+  const ini = parseISO(ref.inicio || ''), fin = parseISO(ref.fin || '') || hoy;
+  const enViaje = x => !ini || (f(x) >= ini - 45 * dia && f(x) <= fin.getTime() + 15 * dia);
+  return c.find(x => !futura(x) && enViaje(x)) || c.find(x => !futura(x)) || c[0];
+}
 function normalizarIA(d) {
   const out = {};
   const s = x => (x == null ? '' : String(x)).trim();
   out.proveedor = s(d.proveedor); out.nit = s(d.nit); out.os = s(d.orden_servicio).replace(/^os\s*/i, ''); out.factura = s(d.factura); out.descripcion = s(d.descripcion);
-  const f = s(d.fecha); let iso = '';
-  let mm = f.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/); if (mm) iso = `${mm[1]}-${pad(mm[2])}-${pad(mm[3])}`;
-  else if ((mm = f.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})/))) iso = `${mm[3].length === 2 ? '20' + mm[3] : mm[3]}-${pad(mm[2])}-${pad(mm[1])}`;
-  out.fecha = /^\d{4}-\d{2}-\d{2}$/.test(iso) && !isNaN(parseISO(iso)) ? iso : '';
+  let ref = {}; try { const v = vEd(); ref = { inicio: v && v.inicio, fin: v && v.fin }; } catch {}
+  out.fecha = fechaFactura(d.fecha_impresa, d.fecha, ref);
   const v = typeof d.valor === 'number' ? d.valor : parseValor(d.valor);
   out.valor = v > 0 ? Math.round(v) : '';
   const conceptos = Object.keys(S.listas);
@@ -3241,30 +3265,165 @@ function otsu(hist, total) {
   for (let i = 0; i < 256; i++) { wB += hist[i]; if (!wB) continue; const wF = total - wB; if (!wF) break; sB += i * hist[i]; const mB = sB / wB, mF = (sum - sB) / wF, v = wB * wF * (mB - mF) ** 2; if (v > mejor) { mejor = v; t = i; } }
   return t;
 }
-// Busca el papel (zona clara y poco saturada más grande) y devuelve sus 4 esquinas en coordenadas 0..1
+// Busca la factura en la foto y devuelve sus 4 esquinas en coordenadas 0..1 (arriba-izq, arriba-der, abajo-der, abajo-izq).
+// Prueba varias formas de separar el papel de la mesa (claridad, color distinto al fondo y bordes cerrados),
+// ajusta un cuadrilátero a cada una y se queda con la que mejor parece una hoja.
 function detectarBordes(im) {
-  const k = 320 / Math.max(im.width, im.height), w = Math.max(8, Math.round(im.width * k)), h = Math.max(8, Math.round(im.height * k));
+  const completo = [[0, 0], [1, 0], [1, 1], [0, 1]];
+  const k = 360 / Math.max(im.width, im.height), w = Math.max(16, Math.round(im.width * k)), h = Math.max(16, Math.round(im.height * k)), n = w * h;
   const c = lienzo(w, h), x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0, w, h);
-  const d = x.getImageData(0, 0, w, h).data, n = w * h, s = new Uint8Array(n), hist = new Array(256).fill(0);
-  for (let i = 0; i < n; i++) { const r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b), v = Math.max(0, Math.min(255, Math.round((r + g + b) / 3 - (mx - mn) * 0.8))); s[i] = v; hist[v]++; }
-  const t = otsu(hist, n), m = new Uint8Array(n); for (let i = 0; i < n; i++) m[i] = s[i] > t ? 1 : 0;
-  // Componente conexa más grande
-  const lab = new Int32Array(n), pila = new Int32Array(n); let mejor = 0, mejorTam = 0, id = 0;
+  const d = x.getImageData(0, 0, w, h).data;
+  const L = new Float32Array(n), P = new Uint8Array(n), R = new Uint8Array(n), G = new Uint8Array(n), B = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+    R[i] = r; G[i] = g; B[i] = b; L[i] = 0.299 * r + 0.587 * g + 0.114 * b;
+    P[i] = Math.max(0, Math.min(255, Math.round((r + g + b) / 3 - (mx - mn) * 0.8)));
+  }
+  const umbral = A => { const hi = new Array(256).fill(0); for (let i = 0; i < n; i++) hi[A[i]]++; return otsu(hi, n); };
+  const mascaras = [];
+  // 1) Papel: zona clara y poco saturada
+  { const t = umbral(P), m = new Uint8Array(n); for (let i = 0; i < n; i++) m[i] = P[i] > t ? 1 : 0; mascaras.push([m, 1, 0]); }
+  // 2) Distinto al color de la mesa (se toma el color de la orilla de la foto)
+  {
+    const orilla = [[], [], []], g = Math.max(2, Math.round(Math.min(w, h) * 0.02));
+    for (let y = 0; y < h; y++) for (let xx = 0; xx < w; xx++) if (y < g || y >= h - g || xx < g || xx >= w - g) { const i = y * w + xx; orilla[0].push(R[i]); orilla[1].push(G[i]); orilla[2].push(B[i]); }
+    const med = orilla.map(a => { a.sort((p, q) => p - q); return a[a.length >> 1]; });
+    const D = new Uint8Array(n); for (let i = 0; i < n; i++) D[i] = Math.min(255, Math.round(Math.hypot(R[i] - med[0], G[i] - med[1], B[i] - med[2])));
+    const t = Math.max(18, umbral(D)), m = new Uint8Array(n); for (let i = 0; i < n; i++) m[i] = D[i] > t ? 1 : 0; mascaras.push([m, 1, 0]);
+  }
+  // 3) y 4) Zona encerrada por bordes (sirve para papel blanco sobre mesa clara: la orilla del papel deja una línea)
+  {
+    const Lb = suavizar(suavizar(L, w, h), w, h), M = new Uint8Array(n);
+    for (let y = 1; y < h - 1; y++) for (let xx = 1; xx < w - 1; xx++) {
+      const i = y * w + xx;
+      const gx = Lb[i - w + 1] + 2 * Lb[i + 1] + Lb[i + w + 1] - Lb[i - w - 1] - 2 * Lb[i - 1] - Lb[i + w - 1];
+      const gy = Lb[i + w - 1] + 2 * Lb[i + w] + Lb[i + w + 1] - Lb[i - w - 1] - 2 * Lb[i - w] - Lb[i - w + 1];
+      M[i] = Math.min(255, Math.round(Math.hypot(gx, gy)));
+    }
+    const t = Math.max(10, umbral(M));
+    for (const [f, rr] of [[1, 1], [0.5, 1]]) {
+      const e = new Uint8Array(n); for (let i = 0; i < n; i++) e[i] = M[i] > t * f ? 1 : 0;
+      const ed = morfo(e, w, h, rr, true), fuera = desdeOrilla(ed, w, h), m = new Uint8Array(n), libre = new Uint8Array(n);
+      for (let i = 0; i < n; i++) { m[i] = fuera[i] ? 0 : 1; libre[i] = ed[i] ? 0 : 1; }
+      mascaras.push([m, 1, 0]);
+      // Si la hoja se sale de la foto, el relleno desde la orilla se mete en ella: se prueban también las zonas sin bordes
+      if (f === 1) mascaras.push([libre, 3, rr + 1]);
+    }
+  }
+  let mejor = null;
+  for (const [m, cuantas, crecer] of mascaras) for (const r of cuadDeMascara(m, w, h, cuantas, crecer)) { if (r && (!mejor || r.puntaje > mejor.puntaje)) mejor = r; }
+  if (!mejor || mejor.puntaje <= 0) return completo;
+  const q = mejor.q, cx = q.reduce((s, p) => s + p[0], 0) / 4, cy = q.reduce((s, p) => s + p[1], 0) / 4;
+  // Correr las esquinas un poquito hacia adentro para no arrastrar la mesa en los bordes
+  const res = q.map(([px, py]) => { const dx = cx - px, dy = cy - py, l = Math.hypot(dx, dy) || 1; px += dx / l * 0.9; py += dy / l * 0.9; return [Math.min(1, Math.max(0, px / w)), Math.min(1, Math.max(0, py / h))]; });
+  if (areaQuad(res) > 0.95) return completo;
+  return res;
+}
+function suavizar(A, w, h) {
+  const T = new Float32Array(A.length), O = new Float32Array(A.length);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; T[i] = (A[i - (x > 0 ? 1 : 0)] + A[i] + A[i + (x < w - 1 ? 1 : 0)]) / 3; }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; O[i] = (T[i - (y > 0 ? w : 0)] + T[i] + T[i + (y < h - 1 ? w : 0)]) / 3; }
+  return O;
+}
+// Dilatar (crecer=true) o erosionar una máscara con un cuadrado de radio r
+function morfo(m, w, h, r, crecer) {
+  const T = new Uint8Array(m.length), O = new Uint8Array(m.length), v = crecer ? 1 : 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let s = 1 - v; for (let k = Math.max(0, x - r); k <= Math.min(w - 1, x + r); k++) if (m[y * w + k] === v) { s = v; break; } T[y * w + x] = s; }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let s = 1 - v; for (let k = Math.max(0, y - r); k <= Math.min(h - 1, y + r); k++) if (T[k * w + x] === v) { s = v; break; } O[y * w + x] = s; }
+  return O;
+}
+// Marca los píxeles libres (máscara en 0) que se alcanzan desde la orilla de la foto
+function desdeOrilla(m, w, h) {
+  const n = w * h, f = new Uint8Array(n), pila = new Int32Array(n); let p = 0;
+  const meter = i => { if (!m[i] && !f[i]) { f[i] = 1; pila[p++] = i; } };
+  for (let x = 0; x < w; x++) { meter(x); meter((h - 1) * w + x); }
+  for (let y = 0; y < h; y++) { meter(y * w); meter(y * w + w - 1); }
+  while (p) { const j = pila[--p], jx = j % w; if (j >= w) meter(j - w); if (j < n - w) meter(j + w); if (jx) meter(j - 1); if (jx < w - 1) meter(j + 1); }
+  return f;
+}
+// Toma la mancha más grande de la máscara, le ajusta un cuadrilátero y le pone un puntaje según qué tan "hoja" parece
+function cuadDeMascara(m0, w, h, cuantas = 1, crecer = 0) {
+  const n = w * h, r = Math.max(1, Math.round(Math.min(w, h) / 120));
+  const m = morfo(morfo(m0, w, h, r, false), w, h, r, true); // abrir: corta puentes finos con otras cosas
+  const lab = new Int32Array(n), pila = new Int32Array(n), tams = [0]; let id = 0;
   for (let i = 0; i < n; i++) {
     if (!m[i] || lab[i]) continue; id++; let p = 0, tam = 0; pila[p++] = i; lab[i] = id;
     while (p) { const j = pila[--p]; tam++; const jx = j % w; for (const q of [j - w, j + w, jx ? j - 1 : -1, jx < w - 1 ? j + 1 : -1]) if (q >= 0 && q < n && m[q] && !lab[q]) { lab[q] = id; pila[p++] = q; } }
-    if (tam > mejorTam) { mejorTam = tam; mejor = id; }
+    tams.push(tam);
   }
-  const completo = [[0, 0], [1, 0], [1, 1], [0, 1]];
-  if (mejorTam < n * 0.12) return completo;
-  let tl = [0, 0, 1e9], tr = [0, 0, -1e9], br = [0, 0, -1e9], bl = [0, 0, 1e9];
-  for (let i = 0; i < n; i++) if (lab[i] === mejor) { const px = i % w, py = (i / w) | 0, a = px + py, b = px - py; if (a < tl[2]) tl = [px, py, a]; if (a > br[2]) br = [px, py, a]; if (b > tr[2]) tr = [px, py, b]; if (b < bl[2]) bl = [px, py, b]; }
-  // Correr las esquinas un poco hacia adentro para no arrastrar la mesa en los bordes
-  const cx = (tl[0] + tr[0] + br[0] + bl[0]) / 4, cy = (tl[1] + tr[1] + br[1] + bl[1]) / 4;
-  const q = [tl, tr, br, bl].map(([px, py]) => { px += Math.sign(cx - px) * 0.8; py += Math.sign(cy - py) * 0.8; return [Math.min(1, Math.max(0, (px + 0.5) / w)), Math.min(1, Math.max(0, (py + 0.5) / h))]; });
-  // Si el papel ocupa casi toda la foto, no recortar
-  if (areaQuad(q) > 0.93) return completo;
-  return q;
+  const ids = tams.map((t, i) => [t, i]).slice(1).filter(([t]) => t >= n * 0.05).sort((a, b) => b[0] - a[0]).slice(0, cuantas).map(([, i]) => i);
+  return ids.map(idm => { let o = new Uint8Array(n); for (let i = 0; i < n; i++) o[i] = lab[i] === idm ? 1 : 0; if (crecer) o = morfo(o, w, h, crecer, true); return cuadDeMancha(o, w, h); }).filter(Boolean);
+}
+function cuadDeMancha(otro, w, h) {
+  const n = w * h;
+  // Rellenar huecos (letras, logos) de la mancha
+  const fuera = desdeOrilla(otro, w, h); let area = 0; for (let i = 0; i < n; i++) if (!fuera[i]) area++;
+  // Puntos de la orilla de la mancha
+  const borde = []; let enMarco = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x; if (fuera[i]) continue;
+    if (x === 0 || y === 0 || x === w - 1 || y === h - 1) { borde.push([x + 0.5, y + 0.5]); enMarco++; }
+    else if (fuera[i - 1] || fuera[i + 1] || fuera[i - w] || fuera[i + w]) borde.push([x + 0.5, y + 0.5]);
+  }
+  if (borde.length < 20) return null;
+  let casco = cascoConvexo(borde);
+  if (casco.length < 4) return null;
+  // Menos vértices para buscar rápido el cuadrilátero más grande dentro del casco
+  if (casco.length > 40) { const paso = casco.length / 40; casco = Array.from({ length: 40 }, (_, i) => casco[Math.floor(i * paso)]); }
+  const N = casco.length; let mq = null, ma = -1;
+  const ar = (a, b, c) => Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])) / 2;
+  for (let i = 0; i < N; i++) for (let j = i + 1; j < N; j++) for (let k = j + 1; k < N; k++) {
+    const t1 = ar(casco[i], casco[j], casco[k]);
+    for (let l = k + 1; l < N; l++) { const a = t1 + ar(casco[i], casco[k], casco[l]); if (a > ma) { ma = a; mq = [casco[i], casco[j], casco[k], casco[l]]; } }
+  }
+  if (!mq) return null;
+  const q = afinarLados(mq, borde, w, h);
+  const aq = areaQuad(q.map(([x, y]) => [x / w, y / h]));
+  const llen = area / Math.max(1, aq * n); // qué tanto de la mancha llena el cuadrilátero (una hoja ≈ 1)
+  const marco = enMarco / borde.length; // qué tanto toca la orilla de la foto
+  if (aq < 0.06 || aq > 0.97 || llen < 0.75 || llen > 1.15) return { q, puntaje: 0 };
+  let puntaje = Math.pow(Math.min(llen, 2 - llen), 8) * Math.pow(aq, 0.25) * (1 - Math.min(0.9, marco * 2));
+  // Lados muy torcidos entre sí (no parece hoja)
+  const ang = [0, 1, 2, 3].map(i => { const a = q[i], b = q[(i + 1) % 4], c2 = q[(i + 3) % 4], v1 = [b[0] - a[0], b[1] - a[1]], v2 = [c2[0] - a[0], c2[1] - a[1]]; return Math.acos(Math.max(-1, Math.min(1, (v1[0] * v2[0] + v1[1] * v2[1]) / (Math.hypot(...v1) * Math.hypot(...v2) || 1)))) * 180 / Math.PI; });
+  if (ang.some(a => a < 45 || a > 135)) puntaje *= 0.3;
+  return { q, puntaje };
+}
+function cascoConvexo(pts) {
+  const p = pts.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]), cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lo = [], up = [];
+  for (const q of p) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
+  for (let i = p.length - 1; i >= 0; i--) { const q = p[i]; while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q); }
+  return lo.slice(0, -1).concat(up.slice(0, -1));
+}
+// Ajusta cada lado a los puntos de la orilla cercanos (recta por mínimos cuadrados) y corta las rectas para sacar esquinas precisas.
+// Deja las esquinas ordenadas: arriba-izq, arriba-der, abajo-der, abajo-izq.
+function afinarLados(q, borde, w, h) {
+  // Orden en sentido horario (y hacia abajo) empezando por la esquina de arriba a la izquierda
+  let s = 0; for (let i = 0; i < 4; i++) { const [x1, y1] = q[i], [x2, y2] = q[(i + 1) % 4]; s += x1 * y2 - x2 * y1; }
+  if (s < 0) q = q.slice().reverse();
+  let i0 = 0; for (let i = 1; i < 4; i++) if (q[i][0] + q[i][1] < q[i0][0] + q[i0][1]) i0 = i;
+  q = [0, 1, 2, 3].map(i => q[(i0 + i) % 4]);
+  const diag = Math.hypot(w, h), tol = diag * 0.015, rectas = [];
+  for (let i = 0; i < 4; i++) {
+    const a = q[i], b = q[(i + 1) % 4], dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1, ux = dx / len, uy = dy / len;
+    let sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0, c = 0;
+    for (const [px, py] of borde) {
+      const t = ((px - a[0]) * ux + (py - a[1]) * uy) / len; if (t < 0.12 || t > 0.88) continue;
+      if (Math.abs((px - a[0]) * uy - (py - a[1]) * ux) > tol) continue;
+      sx += px; sy += py; sxx += px * px; syy += py * py; sxy += px * py; c++;
+    }
+    if (c < 8) { rectas.push({ p: a, u: [ux, uy] }); continue; }
+    const mx = sx / c, my = sy / c, cxx = sxx / c - mx * mx, cyy = syy / c - my * my, cxy = sxy / c - mx * my;
+    const th = 0.5 * Math.atan2(2 * cxy, cxx - cyy); let u = [Math.cos(th), Math.sin(th)];
+    if (u[0] * ux + u[1] * uy < 0) u = [-u[0], -u[1]];
+    rectas.push(Math.abs(u[0] * ux + u[1] * uy) > 0.96 ? { p: [mx, my], u } : { p: a, u: [ux, uy] });
+  }
+  return [0, 1, 2, 3].map(i => {
+    const r1 = rectas[(i + 3) % 4], r2 = rectas[i], det = r1.u[0] * r2.u[1] - r1.u[1] * r2.u[0];
+    if (Math.abs(det) < 1e-6) return q[i];
+    const t = ((r2.p[0] - r1.p[0]) * r2.u[1] - (r2.p[1] - r1.p[1]) * r2.u[0]) / det, p = [r1.p[0] + r1.u[0] * t, r1.p[1] + r1.u[1] * t];
+    return Math.hypot(p[0] - q[i][0], p[1] - q[i][1]) > diag * 0.06 ? q[i] : [Math.min(w, Math.max(0, p[0])), Math.min(h, Math.max(0, p[1]))];
+  });
 }
 function areaQuad(q) { let a = 0; for (let i = 0; i < 4; i++) { const [x1, y1] = q[i], [x2, y2] = q[(i + 1) % 4]; a += x1 * y2 - x2 * y1; } return Math.abs(a) / 2; }
 // Homografía que lleva el rectángulo (0..W,0..H) al cuadrilátero q (en píxeles)
@@ -3326,7 +3485,7 @@ function abrirEscaner(file) {
     let src, im;
     try { src = await leerArchivo(file); im = await cargarImagen(src); } catch (e) { return falla(e); }
     let modo = 'doc'; try { modo = localStorage.getItem('scan:modo') || 'doc'; } catch {}
-    const auto = detectarBordes(im); let quad = auto.map(p => [...p]), vista = 'res', resultado = null;
+    let auto; try { auto = detectarBordes(im); } catch { auto = [[0, 0], [1, 0], [1, 1], [0, 1]]; } let quad = auto.map(p => [...p]), vista = 'res', resultado = null;
     const cont = document.createElement('div'); cont.className = 'scan-back'; document.body.appendChild(cont);
     const cerrar = v => { cont.remove(); fin(v); };
     const exportar = () => {
@@ -5330,7 +5489,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.24 (03/12/2026)';
+const APP_VERSION = '1.25 (03/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
