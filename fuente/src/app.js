@@ -79,8 +79,8 @@ const SERV = 'Servicios diarios';
 const esServ = v => !!v && v.tipo === 'servicios';
 const osClientes = () => (S.osClientes = S.osClientes || {});
 const osTxt = g => g.os ? `OS ${g.os}${g.osCliente ? ' (' + g.osCliente + ')' : ''}` : 'Sin OS';
-function tituloViaje(v) { return esServ(v) ? `🧰 ${SERV}${v.trabajador ? ' · ' + v.trabajador.split(' ')[0] : ''}` : [v.cliente || 'Viaje sin nombre', v.cot ? 'COT ' + v.cot : ''].filter(Boolean).join(' · '); }
-function subViaje(v) { return esServ(v) ? `${v.servicio && v.servicio !== SERV ? v.servicio + ' · ' : ''}${fmtFecha(v.inicio)} a ${fmtFecha(v.fin)}` : `${v.servicio || ''}${v.ciudad ? ' — ' + v.ciudad : ''} · ${fmtFecha(v.inicio)} a ${fmtFecha(v.fin)}`; }
+function tituloViaje(v) { if (!v) return 'Mis viáticos'; return esServ(v) ? `🧰 ${SERV}${v.trabajador ? ' · ' + v.trabajador.split(' ')[0] : ''}` : [v.cliente || 'Viaje sin nombre', v.cot ? 'COT ' + v.cot : ''].filter(Boolean).join(' · '); }
+function subViaje(v) { if (!v) return 'Todavía no tiene viajes'; return esServ(v) ? `${v.servicio && v.servicio !== SERV ? v.servicio + ' · ' : ''}${fmtFecha(v.inicio)} a ${fmtFecha(v.fin)}` : `${v.servicio || ''}${v.ciudad ? ' — ' + v.ciudad : ''} · ${fmtFecha(v.inicio)} a ${fmtFecha(v.fin)}`; }
 function hacerServicios(v, si) {
   if (si) { v.tipo = 'servicios'; v.cot = SERV; v.os = SERV; if (!v.cliente) v.cliente = 'Varios (ver OS)'; if (!v.servicio) v.servicio = SERV; }
   else { delete v.tipo; if (v.cot === SERV) v.cot = ''; if (v.os === SERV) v.os = ''; if (v.cliente === 'Varios (ver OS)') v.cliente = ''; if (v.servicio === SERV) v.servicio = ''; }
@@ -180,11 +180,11 @@ function nuevoViaje(base = {}) {
 async function cargar() {
   S = await DB.get('state');
   if (!S || !Array.isArray(S.viajes)) {
-    S = { viajes: [], activo: '', listas: JSON.parse(JSON.stringify(LISTAS_DEF)), perfil: { trabajador: '', cedula: '', lugar: 'Yumbo' } };
-    const v = nuevoViaje(); S.viajes.push(v); S.activo = v.id;
+    S = { viajes: [], activo: '', listas: JSON.parse(JSON.stringify(LISTAS_DEF)), perfil: { trabajador: '', cedula: '', lugar: 'Yumbo' } }; // 1.39: sin "Viaje sin nombre"; el primero lo crea la persona
     await guardar();
   }
   if (!S.listas) S.listas = JSON.parse(JSON.stringify(LISTAS_DEF));
+  if (quitarViajesVacios()) await guardar();
   try { sincronizarProveedores(); } catch (e) { console.error(e); }
 }
 let saveTimer = null;
@@ -199,7 +199,17 @@ async function guardarYa() {
   try { const va = viaje(); programarVivo(va && !va.driveVivo && vivoCandidato(va) ? 4000 : VIVO_MS); } catch (e) { console.error(e); }
   rs.forEach(r => r());
 }
-const viaje = () => S.viajes.find(v => v.id === S.activo) || S.viajes[0];
+const viaje = () => S.viajes.find(v => v.id === S.activo) || S.viajes[0]; // 1.39: undefined si la persona aún no ha creado viajes
+/* 1.39: el "Viaje sin nombre" que antes se creaba solo (en blanco, sin gastos, sin anticipo, sin solicitud ni envío) se quita */
+function viajeVacio(v) {
+  return !!v && viajeDeRelleno(v) && !esServ(v) && !v.solicitud && !v.revision && !(v.cortes && v.cortes.length) && !(v.colab && v.colab.length) && !(v.anticipos || []).some(a => Number(a.valor) > 0);
+}
+function quitarViajesVacios() {
+  const antes = S.viajes.length; S.viajes = S.viajes.filter(v => !viajeVacio(v));
+  if (S.viajes.length && !S.viajes.some(v => v.id === S.activo)) S.activo = (S.viajes.find(x => !legAprobada(x)) || S.viajes[0]).id;
+  if (!S.viajes.length) S.activo = '';
+  return S.viajes.length !== antes;
+}
 // v114: colaboradores. CO.activo = la hoja de gasto está abierta sobre el viaje de otra persona (CO.v, que no está en S.viajes)
 const CO = { activo: false, v: null, k: '', lista: {}, mias: {}, subsMias: {}, own: {}, sal: {}, pubH: {}, imp: {}, vistos: 0 };
 const vEd = () => (CO.activo && CO.v) || viaje();
@@ -419,6 +429,15 @@ function render0() {
     $('#main').innerHTML = vVolverOS() + vAprobaciones();
     pintarAvatar(); pintarAvisosBtn(); return;
   }
+  const VIAJE_TABS = ['inicio', 'gastos', 'resumen', 'facturas', 'legal', 'viaje'];
+  if (!v && VIAJE_TABS.includes(tab)) { // 1.39: aún no hay viajes: no se muestra ninguno hasta que la persona cree uno
+    $('#trip-name').textContent = 'Mis viáticos'; $('#trip-sub').textContent = 'Todavía no tiene viajes';
+    const bt0 = ([k, l, i]) => `<button role="tab" aria-selected="${tab === k}" data-tab="${k}">${i}<span>${l}</span></button>`;
+    $('#tabs').innerHTML = TABS.slice(0, 2).map(bt0).join('') + `<button class="tab-nuevo" data-act="new-trip" aria-label="Nuevo viaje"><i>${ICON.plus}</i><span>Nuevo viaje</span></button>` + TABS.slice(2).map(bt0).join('');
+    $('#fab').hidden = true;
+    $('#main').innerHTML = vVolverOS() + vSinViaje();
+    pintarAvatar(); pintarAvisosBtn(); $('#main').focus({ preventScroll: true }); return;
+  }
   $('#trip-name').textContent = tab === 'admin' && admVista === 'usuarios' ? '👥 Usuarios y perfiles' : tab === 'admin' && admVista === 'anticipos' ? '💰 Anticipos por persona' : tab === 'admin' && admVista === 'pagos' ? '💸 Saldos a favor por pagar' : tituloViaje(v);
   $('#trip-sub').textContent = tab === 'admin' && admVista === 'usuarios' ? `${USR.lista.filter(u => usrActivo(u, 10)).length} en línea · ${USR.lista.length} personas` : tab === 'admin' && admVista === 'anticipos' ? 'Cuánto tiene cada persona sin legalizar' : tab === 'admin' && admVista === 'pagos' ? 'Reintegros de las legalizaciones' : subViaje(v);
   const tb = tabBarra(tab), bt = ([k, l, i]) => `<button role="tab" aria-selected="${tb === k}" data-tab="${k}">${i}<span>${l}</span></button>`;
@@ -433,6 +452,18 @@ function render0() {
 
 
 /* ---------- Navegación (v71): Inicio, menú lateral, avisos en la campana y vistas deslizables ---------- */
+function hojaNuevoViaje() {
+  $('#sheet').innerHTML = `<div class="sheet-back" data-close="1"><div class="sheet anim"><div class="sheet-head"><h3>¿Qué va a legalizar?</h3><button class="x" data-close="1" aria-label="Cerrar">×</button></div>
+        <div class="tipo-opc"><button class="item" data-act="new-trip-tipo" data-v="proyecto"><span class="t">📁 Un proyecto</span><span class="s">Un cliente, una COT y una OS. Como siempre.</span></button>
+        <button class="item" data-act="new-trip-tipo" data-v="servicios"><span class="t">🧰 Servicios diarios</span><span class="s">Varias órdenes de servicio en la misma legalización. Cada gasto lleva su OS y su cliente.</span></button></div></div></div>`;
+}
+function vSinViaje() {
+  const p = perfil();
+  return `${vMigCard()}<div class="hola">${p ? `Hola, ${esc(p.corto)} 👋` : 'Hola 👋'}<span id="sync-dot">${puede('sync') ? syncDotHTML() : ''}</span></div>
+  ${vEncuestaCard()}${vTqBanner()}${vColabInicio()}
+  <div class="empty sin-viaje"><div style="font-size:34px">🧳</div><b>Todavía no tiene viajes</b><p>Cree un viaje nuevo para empezar a registrar sus gastos.</p>
+  <button class="btn primary" data-act="new-trip">${ICON.plus}<span>Nuevo viaje</span></button></div>`;
+}
 function vVistasG() {
   return `<div class="vistas-g no-print" role="tablist">${vistasG().map(([k, l]) => `<button role="tab" data-tab="${k}" aria-selected="${tab === k}">${l}</button>`).join('')}</div>`;
 }
@@ -1231,7 +1262,7 @@ function vCpPublicar() {
     <button class="btn ${ok ? '' : 'primary'}" data-act="cp-publicar" ${ok || ocup ? 'disabled' : ''}>Publicar para todos</button>${central().conceptos ? '<button class="btn" data-act="cp-despublicar" ' + (ocup ? 'disabled' : '') + '>Dejar que cada uno use la suya</button>' : ''}${vAdmEstado()}</div>`;
 }
 function vConceptos() {
-  if (!cfgAbierta) { tab = 'gastos'; return vGastos(viaje()); }
+  if (!cfgAbierta) { tab = 'gastos'; return viaje() ? vGastos(viaje()) : vSinViaje(); }
   if (conceptosFijos()) return vConceptosFijos();
   const q = normFact(cpBuscar), off = S.conceptosOff || {};
   const coincide = (c, subs) => !q || normFact(c).includes(q) || subs.some(x => normFact(x).includes(q));
@@ -1312,30 +1343,19 @@ function vOSResumen(v) {
   return `<div class="field"><span>Órdenes de servicio en esta legalización</span><div class="os-res">${R.map(o => `<div><b>${o.os ? 'OS ' + esc(o.os) : 'Sin OS'}</b>${o.cliente ? ' · ' + esc(o.cliente) : ''}<span class="num">${fmtCOP(o.emp + o.sis)}</span></div>`).join('')}</div></div>`;
 }
 function vViaje(v) {
-  if (viajeBloqueado(v)) { // datos y anticipos de solo lectura
+  if (viajeBloqueado(v)) { // anticipos de solo lectura
     const h = vViajeBase(v), i = h.indexOf('<h2>Archivos</h2>');
-    return vAvisoBloqueo(v) + h.slice(0, i).replace(/<input /g, '<input disabled ').replace(/<select /g, '<select disabled ').replace(/<button /g, '<button disabled ') + h.slice(i).replace(/<div class="card form" id="danger">[\s\S]*?<\/div>/, `<div class="card form" id="danger"><p class="hint" style="margin:0">🔒 ${msgSinBorrar(v)}</p></div>`);
+    return vAvisoBloqueo(v) + h.slice(0, i).replace(/<input /g, '<input disabled ').replace(/<select /g, '<select disabled ').replace(/<button /g, '<button disabled ') + h.slice(i);
   }
-  if (viajeSinBorrar(v)) return vViajeBase(v).replace(/<div class="card form" id="danger">[\s\S]*?<\/div>/, `<div class="card form" id="danger"><p class="hint" style="margin:0">🔒 ${msgSinBorrar(v)}</p></div>`);
   return vViajeBase(v);
 }
 function vViajeBase(v) {
-  const f = (k, l, t = 'text', extra = '') => `<label class="field"><span>${l}</span><input id="vj-${k}" type="${t}" data-vf="${k}" value="${esc(v[k])}" ${extra}></label>`;
   const sv = esServ(v);
-  return `<h2>Datos ${sv ? 'de la legalización' : 'del viaje'}</h2>
+  // 1.39: los datos del viaje ya no van aquí: se editan y se eliminan desde la lista de viajes
+  return `<h2>Anticipos</h2>
   <div class="form card">
-    <div class="field"><span>Tipo de legalización</span><div class="tipo-fijo">${sv ? '🧰 Servicios diarios' : '📁 Proyecto'}<small>No se puede cambiar después de crear el viaje</small></div>
-      ${sv ? '<p class="hint" style="margin:4px 0 0">Varias órdenes de servicio en una sola legalización: cada gasto lleva su OS y su cliente.</p>' : ''}</div>
-    ${f('trabajador', 'Trabajador')}
-    <div class="grid2">${f('cedula', 'Cédula', 'text', 'inputmode="numeric"')}${f('ciudad', 'Ciudad')}</div>
-    ${f('cliente', sv ? 'Cliente (general)' : 'Cliente / Empresa', 'text', 'list="dl-clientes" autocomplete="off"')}
-    ${f('servicio', sv ? 'Descripción' : 'Servicio / Proyecto', 'text', 'list="dl-proyectos" autocomplete="off"')}${vListasSug()}
-    ${centrosCosto().length || v.centroCosto ? `<label class="field"><span>Centro de costo</span><select data-vf="centroCosto"><option value="">— Elija el centro de costo —</option>${[...new Set([...centrosCosto(), ...(v.centroCosto ? [v.centroCosto] : [])])].map(c => `<option ${c === v.centroCosto ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>` : ''}
-    <div class="grid2">${sv ? f('cot', 'COT / Orden de compra', 'text', 'readonly') + f('os', 'OS No.', 'text', 'readonly') : f('cot', 'COT / Orden de compra') + f('os', 'OS No.')}</div>
     ${sv ? vOSResumen(v) : ''}
-    <div class="grid2">${f('inicio', 'Fecha inicio', 'date')}${f('fin', 'Fecha fin', 'date')}</div>
     ${vAnticipos(v)}
-    <div class="field"><span>Días del servicio</span><div class="num" style="padding:4px 2px;font-weight:700">${diasServicio(v)}</div></div>
   </div>
   ${sv ? '' : vColabCard(v)}
   <h2>Archivos</h2>
@@ -1347,11 +1367,10 @@ function vViajeBase(v) {
     <p class="hint">Importar Excel lee un archivo con el mismo formato (hoja "Control de Gastos") y lo agrega como viaje nuevo. La copia de seguridad guarda todos los viajes en un archivo .json.</p>
   </div>
   <h2>Viajes</h2>
-  <div class="row"><button class="btn" data-act="trips">Cambiar de viaje / nuevo viaje</button></div>
+  <div class="row"><button class="btn" data-act="trips">Cambiar, editar o eliminar viajes / nuevo viaje</button></div>
   <h2>Conceptos de gasto</h2>
   <div class="card form"><p class="hint" style="margin:0">${Object.keys(S.listas).map(c => cpIcono(c) + ' ' + esc(c)).join(' · ')}</p><div class="row"><button class="btn" data-act="cp-abrir">${conceptosFijos() ? 'Ver conceptos' : 'Administrar conceptos'}</button></div></div>
-  <h2>Zona de cuidado</h2>
-  <div class="card form" id="danger"><button class="btn danger" data-act="del-trip">Eliminar este viaje</button></div>`;
+`;
 }
 
 /* ---------- Lectura de facturas con Gemini ---------- */
@@ -2668,10 +2687,10 @@ function comprimirFoto(file) {
 /* ---------- Viajes ---------- */
 
 /* ---------- Datos del viaje: se piden al crear un viaje y se avisa si faltan ---------- */
-const NV_CAMPOS = { trabajador: 'Trabajador', cedula: 'Cédula', cliente: 'Cliente', servicio: 'Proyecto / servicio', cot: 'COT', ciudad: 'Ciudad', inicio: 'Fecha de inicio', fin: 'Fecha de fin', centroCosto: 'Centro de costo' };
-function camposObligatorios(sv) { const l = sv ? ['trabajador', 'cedula', 'inicio'] : ['trabajador', 'cedula', 'cliente', 'servicio', 'ciudad', 'inicio']; if (centrosCosto().length) l.push('centroCosto'); return l; }
-function faltanDatos(v, sv = esServ(v)) {
-  const f = camposObligatorios(sv).filter(k => !String(v[k] || '').trim()).map(k => NV_CAMPOS[k]);
+const NV_CAMPOS = { trabajador: 'Trabajador', cedula: 'Cédula', cliente: 'Cliente', servicio: 'Proyecto / servicio', cot: 'COT', os: 'OS', ciudad: 'Ciudad', inicio: 'Fecha de inicio', fin: 'Fecha de fin', centroCosto: 'Centro de costo' };
+function camposObligatorios(sv, form) { const l = sv ? ['trabajador', 'cedula', 'inicio'] : ['trabajador', 'cedula', 'cliente', 'servicio', ...(form ? ['cot', 'os'] : []), 'ciudad', 'inicio']; if (centrosCosto().length) l.push('centroCosto'); return l; }
+function faltanDatos(v, sv = esServ(v), form = false) {
+  const f = camposObligatorios(sv, form).filter(k => !String(v[k] || '').trim()).map(k => NV_CAMPOS[k]);
   if (v.inicio && v.fin && v.fin < v.inicio) f.push('la fecha de fin es antes del inicio');
   return f;
 }
@@ -2679,19 +2698,20 @@ let NV = null;
 function abrirFormViaje(tipo, v) {
   const P = S.perfil || {}, ult = [...S.viajes].reverse().find(x => x.trabajador) || {};
   NV = v ? { editar: v.id, tipo: esServ(v) ? 'servicios' : 'proyecto', ...Object.fromEntries(Object.keys(NV_CAMPOS).map(k => [k, v[k] || ''])), os: esServ(v) ? '' : v.os || '' }
-    : { editar: '', tipo, trabajador: P.trabajador || ult.trabajador || '', cedula: P.cedula || ult.cedula || '', cliente: '', servicio: '', cot: '', os: '', ciudad: '', inicio: todayISO(), fin: todayISO(), centroCosto: '', antValor: '', antDestino: 'empleado', antFecha: todayISO() };
+    : { editar: '', tipo, trabajador: P.trabajador || ult.trabajador || (perfil() || {}).nombre || '', cedula: P.cedula || ult.cedula || '', cliente: '', servicio: '', cot: '', os: '', ciudad: '', inicio: todayISO(), fin: todayISO(), centroCosto: '', antValor: '', antDestino: 'empleado', antFecha: todayISO() };
+  NV.pideFijos = ['trabajador', 'cedula'].filter(k => !String(NV[k] || '').trim()); // 1.39: nombre y cédula son fijos (del perfil); solo se piden si faltan
   pintarFormViaje(true);
 }
 function pintarFormViaje(anim) {
-  const n = NV, sv = n.tipo === 'servicios', req = camposObligatorios(sv);
+  const n = NV, sv = n.tipo === 'servicios', req = camposObligatorios(sv, true), pf = n.pideFijos || [];
   const f = (k, l, t = 'text', extra = '') => `<label class="field"><span>${l}${req.includes(k) ? ' *' : ''}</span><input type="${t}" data-nv="${k}" value="${esc(n[k] || '')}" ${extra}></label>`;
   $('#sheet').innerHTML = `<div class="sheet-back" data-close="1"><form class="sheet ${anim ? 'anim' : ''}" id="nv-form" autocomplete="off">
     <div class="sheet-head"><h3>${n.editar ? 'Datos del viaje' : sv ? 'Nueva legalización de servicios' : 'Nuevo viaje'}</h3><button type="button" class="x" data-close="1" aria-label="Cerrar">×</button></div>
     <div class="form">
-      <p class="hint" style="margin:0">${n.editar ? 'Complete los datos que faltan. Los campos con * son obligatorios.' : 'Llene los datos antes de registrar gastos. Los campos con * son obligatorios.'}</p>
-      <div class="grid2">${f('trabajador', 'Trabajador')}${f('cedula', 'Cédula', 'text', 'inputmode="numeric"')}</div>
+      <p class="hint" style="margin:0">${n.editar ? 'Cambie los datos del viaje. Los campos con * son obligatorios.' : 'Llene los datos antes de registrar gastos. Los campos con * son obligatorios.'}</p>
+      ${pf.length ? `<div class="grid2">${pf.includes('trabajador') ? f('trabajador', 'Su nombre') : ''}${pf.includes('cedula') ? f('cedula', 'Su cédula', 'text', 'inputmode="numeric"') : ''}</div>` : `<div class="hint" style="margin:0">👤 ${esc(n.trabajador)} · C.C. ${esc(n.cedula)}</div>`}
       ${sv ? '' : f('cliente', 'Cliente / Empresa', 'text', 'list="dl-clientes"') + f('servicio', 'Proyecto / servicio', 'text', 'list="dl-proyectos"')}
-      ${sv ? '' : `<div class="grid2">${f('cot', 'COT / Orden de compra (opcional)')}${f('os', 'OS No. (opcional)')}</div>`}
+      ${sv ? '' : `<div class="grid2">${f('cot', 'COT / Orden de compra')}${f('os', 'OS No.')}</div>`}
       ${f('ciudad', 'Ciudad')}
       <div class="grid2">${f('inicio', 'Fecha inicio', 'date')}${f('fin', 'Fecha fin (opcional)', 'date')}</div>
       ${centrosCosto().length ? `<label class="field"><span>Centro de costo *</span><select data-nv="centroCosto"><option value="">— Elija el centro de costo —</option>${[...new Set([...centrosCosto(), ...(n.centroCosto ? [n.centroCosto] : [])])].map(c => `<option ${c === n.centroCosto ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>` : ''}
@@ -2699,13 +2719,13 @@ function pintarFormViaje(anim) {
         <div class="grid2"><label class="field"><span>Valor</span><input inputmode="numeric" data-money data-nv="antValor" value="${n.antValor ? Number(n.antValor).toLocaleString('es-CO') : ''}" placeholder="$ 0"></label><label class="field"><span>Fecha</span><input type="date" data-nv="antFecha" value="${esc(n.antFecha)}"></label></div>
         <div class="seg" role="group">${Object.entries(DEST_ANT).map(([k, [ic, tx]]) => `<button type="button" data-act="nv-destino" data-d="${k}" aria-pressed="${n.antDestino === k}">${ic} ${tx}</button>`).join('')}</div></div>`}
       ${vListasSug()}
-      <div class="note" id="nv-falta" ${faltanDatos(n, sv).length ? '' : 'hidden'}>Falta: ${esc(faltanDatos(n, sv).join(', '))}</div>
-      <button class="btn primary block" type="submit" id="nv-ok" ${faltanDatos(n, sv).length ? 'disabled' : ''}>${n.editar ? 'Guardar datos' : sv ? 'Crear legalización' : 'Crear viaje'}</button>
+      <div class="note" id="nv-falta" ${faltanDatos(n, sv, true).length ? '' : 'hidden'}>Falta: ${esc(faltanDatos(n, sv, true).join(', '))}</div>
+      <button class="btn primary block" type="submit" id="nv-ok" ${faltanDatos(n, sv, true).length ? 'disabled' : ''}>${n.editar ? 'Guardar datos' : sv ? 'Crear legalización' : 'Crear viaje'}</button>
     </div></form></div>`;
 }
-function nvRevisar() { const l = faltanDatos(NV, NV.tipo === 'servicios'), b = $('#nv-ok'), m = $('#nv-falta'); if (b) b.disabled = !!l.length; if (m) { m.hidden = !l.length; m.textContent = 'Falta: ' + l.join(', '); } }
+function nvRevisar() { const l = faltanDatos(NV, NV.tipo === 'servicios', true), b = $('#nv-ok'), m = $('#nv-falta'); if (b) b.disabled = !!l.length; if (m) { m.hidden = !l.length; m.textContent = 'Falta: ' + l.join(', '); } }
 async function guardarFormViaje() {
-  const n = NV; if (!n || faltanDatos(n, n.tipo === 'servicios').length) return;
+  const n = NV; if (!n || faltanDatos(n, n.tipo === 'servicios', true).length) return;
   const datos = {}; for (const k of [...Object.keys(NV_CAMPOS), 'os']) if (k in n) datos[k] = String(n[k] || '').trim();
   if (n.tipo === 'servicios') { delete datos.cliente; delete datos.servicio; delete datos.cot; delete datos.os; }
   let v;
@@ -2725,8 +2745,17 @@ function vFaltanDatos(v) {
 }
 /* v97: Viajes en curso y Legalizaciones aprobadas en listas separadas */
 let viajesVista = 'curso';
-function filaViaje(x) { const I = indicadores(x), ap = legAprobada(x); return `<button class="item ${x.id === S.activo ? 'on' : ''}" data-trip="${x.id}"><span class="t">${esServ(x) ? '🧰 ' + SERV + (x.trabajador ? ' · ' + esc(x.trabajador.split(' ')[0]) : '') + ' · ' + fmtFecha(x.inicio) + '</span><span hidden>' : ''}${esc(x.cliente || 'Sin nombre')}${x.cot ? ' · COT ' + esc(x.cot) : ''}</span><span class="a num">${fmtCOP(I.gastado)}</span><span class="s">${esc(x.servicio)} · ${fmtFecha(x.inicio)}–${fmtFecha(x.fin)}</span><span class="s" style="text-align:right">${x.gastos.length} gastos</span><span class="s" style="grid-column:1/-1;margin-top:3px">${ap ? `<span class="chip ${REV.aprobado[1]}">✔ APROBADA</span> <span style="margin-left:4px">el ${fmtFH(fechaAprob(x)).slice(0, 10)}</span>${x.revision && x.revision.nc && x.revision.nc.num ? ' · 🧾 Nota contable ' + esc(x.revision.nc.num) : ''}${(x.cortes || []).length ? ` · ${x.cortes.length} cortes` : ''}` : chipRev(x) + (x.revision ? ' <span style="margin-left:4px">' + fmtFH(x.revision.fecha) + '</span>' : '')}</span></button>`; }
+let vjBorrando = '';
+function filaViaje(x) { const I = indicadores(x), ap = legAprobada(x); return `<div class="vj-fila">${filaViajeBtn(x, I, ap)}${vjAcciones(x)}</div>`; }
+function vjAcciones(x) {
+  if (vjBorrando === x.id) return `<div class="vj-acc conf"><div class="note" style="margin:0">Se borrará <b>${esc(nomViaje(x))}</b> y sus ${x.gastos.length} gastos en todos sus celulares. Su carpeta en Drive se manda a la papelera (se puede recuperar durante 30 días).</div><div class="row"><button class="btn danger" data-act="del-trip-ok" data-id="${x.id}">Sí, eliminar viaje</button><button class="btn" data-act="vj-borrar-no">Cancelar</button></div></div>`;
+  const ed = !viajeBloqueado(x), bo = !viajeSinBorrar(x);
+  if (!ed && !bo) return '';
+  return `<div class="vj-acc">${ed ? `<button class="btn" data-act="vj-editar" data-id="${x.id}">✏️ Editar</button>` : ''}${bo ? `<button class="btn danger" data-act="vj-borrar" data-id="${x.id}">🗑 Eliminar</button>` : ''}</div>`;
+}
+function filaViajeBtn(x, I, ap) { return `<button class="item ${x.id === S.activo ? 'on' : ''}" data-trip="${x.id}"><span class="t">${esServ(x) ? '🧰 ' + SERV + (x.trabajador ? ' · ' + esc(x.trabajador.split(' ')[0]) : '') + ' · ' + fmtFecha(x.inicio) + '</span><span hidden>' : ''}${esc(x.cliente || 'Sin nombre')}${x.cot ? ' · COT ' + esc(x.cot) : ''}</span><span class="a num">${fmtCOP(I.gastado)}</span><span class="s">${esc(x.servicio)} · ${fmtFecha(x.inicio)}–${fmtFecha(x.fin)}</span><span class="s" style="text-align:right">${x.gastos.length} gastos</span><span class="s" style="grid-column:1/-1;margin-top:3px">${ap ? `<span class="chip ${REV.aprobado[1]}">✔ APROBADA</span> <span style="margin-left:4px">el ${fmtFH(fechaAprob(x)).slice(0, 10)}</span>${x.revision && x.revision.nc && x.revision.nc.num ? ' · 🧾 Nota contable ' + esc(x.revision.nc.num) : ''}${(x.cortes || []).length ? ` · ${x.cortes.length} cortes` : ''}` : chipRev(x) + (x.revision ? ' <span style="margin-left:4px">' + fmtFH(x.revision.fecha) + '</span>' : '')}</span></button>`; }
 function abrirViajes(vista) {
+  if (vista) vjBorrando = '';
   if (modoAdmin) { ponerModoAdmin(false); render(); return; }
   if (vista) viajesVista = vista;
   const ord = (a, b) => (b.inicio || '').localeCompare(a.inicio || '');
@@ -2896,7 +2925,7 @@ async function exportarExcel(soloGenerar, vx) {
   const resp = await fetch('vendor/plantilla.xlsx');
   if (!resp.ok) throw new Error('No se encontró la plantilla de Excel');
   const zip = await JSZip.loadAsync(await resp.arrayBuffer());
-  const v0 = viaje(), v = vx || vistaAbierta(v0);
+  const v0 = viaje() || vx, v = vx || vistaAbierta(v0); // 1.39: puede no haber viaje activo
   if (empCentral().logo && zip.file('xl/media/image1.tmp')) { try { zip.file('xl/media/image1.tmp', await logoExcelPNG(empCentral().logo)); } catch (e) { console.error(e); } }
   const FILAS = 499; // tblGastos va de la fila 14 a la 512
   if (v.gastos.length > FILAS) toast(`Solo caben ${FILAS} gastos en la plantilla; se exportan los primeros ${FILAS}`);
@@ -3480,8 +3509,8 @@ function aplicarRegistros(F) {
     if (p) S.perfil = p; if (d) S.drive = d;
     try { aplicarConceptosCentral(); } catch {}
   }
-  if (!S.viajes.length) S.viajes.push(nuevoViaje());
-  if (!S.viajes.some(v => v.id === S.activo)) S.activo = S.viajes[0].id;
+  quitarViajesVacios();
+  if (S.viajes.length && !S.viajes.some(v => v.id === S.activo)) S.activo = S.viajes[0].id;
 }
 const escribiendo = () => { const a = document.activeElement; return !!(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.closest('#main')); };
 const hojaAbierta = () => !!($('#sheet') && $('#sheet').innerHTML.trim()) || !!corteForm;
@@ -3509,8 +3538,7 @@ async function limpiarEjemplo() {
     if (p.trabajador && await sha256Hex(String(p.trabajador).trim().toLowerCase().replace(/\s+/g, ' ')) === E.nom) p.trabajador = '';
     const usados = new Set(); for (const v of S.viajes) for (const g of v.gastos) { usados.add(claveProv(g.nit, g.proveedor)); usados.add(claveProv('', g.proveedor)); }
     for (const k of Object.keys(S.proveedores || {})) if (E.prov.includes(await sha256Hex(k)) && !usados.has(k)) delete S.proveedores[k];
-    if (!S.viajes.length) S.viajes.push(nuevoViaje());
-    if (!S.viajes.some(v => v.id === S.activo)) S.activo = S.viajes[0].id;
+    if (S.viajes.length && !S.viajes.some(v => v.id === S.activo)) S.activo = S.viajes[0].id;
     await guardar();
   }
   if (cambio || (SM && SM.ultima)) { try { localStorage.setItem(hecho, '1'); } catch {} }
@@ -3535,7 +3563,7 @@ async function sincronizar(manual) {
       await DB.set('respaldo:' + M.cuenta, JSON.parse(JSON.stringify(S)));
       // v89: la clave de IA es de cada cuenta. Se guarda la de la cuenta anterior y se toma la de la nueva (o ninguna), nunca se hereda
       await DB.set('ia:' + M.cuenta, { ...IA }); IA = Object.assign({ key: '', modelo: IA.modelo || 'gemini-flash-latest', auto: true, propia: false, borrada: 0 }, (await DB.get('ia:' + email)) || {}); await DB.set('ia', IA);
-      const v = nuevoViaje({ trabajador: '', cedula: '', lugar: 'Yumbo' }); S = { viajes: [v], activo: v.id, listas: JSON.parse(JSON.stringify(LISTAS_DEF)), perfil: {} }; // v101: sin el nombre de la cuenta anterior
+      S = { viajes: [], activo: '', listas: JSON.parse(JSON.stringify(LISTAS_DEF)), perfil: {} }; // v101: sin el nombre de la cuenta anterior
       await DB.set('state', S);
       SM = { recs: {}, del: {}, fv: {}, primera: true, cuenta: email, ultima: 0, nuevo: true }; M = SM;
     }
@@ -4645,7 +4673,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.38 (04/12/2026)';
+const APP_VERSION = '1.39 (04/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -6314,7 +6342,7 @@ function vAdminCfg() {
   </div>`;
 }
 function vAdmin() {
-  if (!cfgAbierta || !vistaAdmOk(admVista)) { tab = 'gastos'; return vGastos(viaje()); }
+  if (!cfgAbierta || !vistaAdmOk(admVista)) { tab = 'gastos'; return viaje() ? vGastos(viaje()) : vSinViaje(); }
   const volver = admVista === 'usuarios' || admVista === 'anticipos' || admVista === 'pagos' ? '' : `<div class="row" style="margin:0 0 6px"><button class="btn" data-act="cp-volver">‹ Configuración</button></div>`;
   return volver + ({ empresa: vAdmEmpresa, proyectos: vAdmProyectos, usuarios: vAdmUsuarios, anticipos: vAdmAnticipos, pagos: vAdmPagos }[admVista] || (() => vAdminCfg()))();
 }
@@ -7167,7 +7195,7 @@ async function solAplicarAprobada(x) {
       if (!ants.some(a => a.sol === x._id)) ants.push({ id: 'a' + solViajeId(x), fecha: String(x.decididoEn || '').slice(0, 10) || todayISO(), valor: total, destino: d.destino === 'tarjeta' ? 'tarjeta' : 'empleado', nota: 'Solicitud de viáticos ' + (x.consecutivo || ''), sol: x._id });
       v.solicitud = { id: x._id, consecutivo: x.consecutivo || '', lineas: lin.map(a => ({ c: a.c, det: a.det || '', v: Number(a.v) || 0, n: Number(a.n) || 0 })), total, aprobada: x.decididoEn || '', por: x.decididoPor || '' };
       if (!v.consecutivo && x.consecutivo) v.consecutivo = x.consecutivo;
-      if (nuevo && !viajeBloqueado(viaje())) S.activo = S.activo || v.id;
+      if (nuevo && (!S.activo || !S.viajes.some(y => y.id === S.activo && y !== v) || !viajeBloqueado(viaje()))) S.activo = S.viajes.some(y => y.id === S.activo && y !== v) ? S.activo : v.id;
       sincAnticipo(v); await guardar();
       toast(`Solicitud ${x.consecutivo} aprobada: ${nuevo ? 'se creó el viaje con' : 'se agregó'} el anticipo de ${fmtCOP(total)}`, 4500);
     }
@@ -7725,7 +7753,7 @@ document.addEventListener('click', async e => {
     case 'tq-recuperar': tqEstado(t.dataset.id, 'pendiente'); break;
     case 'tq-correo': { const x = (S.tiquetes || {})[t.dataset.id]; if (x) window.open(`https://mail.google.com/mail/?authuser=${encodeURIComponent(correoActual())}#all/${encodeURIComponent(x.hilo || x.msg)}`, '_blank', 'noopener'); break; }
     case 'tq-ver-todos': tqVerTodos = !tqVerTodos; render(); break;
-    case 'nuevo-gasto': cerrarMenu(); abrirGasto(); break;
+    case 'nuevo-gasto': cerrarMenu(); if (!vEd()) { hojaNuevoViaje(); toast('Primero cree un viaje'); break; } abrirGasto(); break;
     case 'co-gestion': cerrarMenu(); abrirColabGestion(); break;
     case 'co-lista': cerrarMenu(); if (modoAdmin) ponerModoAdmin(false); abrirColabLista(); break;
     case 'co-abrir': cerrarMenu(); abrirColab(t.dataset.k); break;
@@ -7734,7 +7762,7 @@ document.addEventListener('click', async e => {
     case 'co-agregar': await colabAgregar(); break;
     case 'co-quitar': await colabQuitar(t.dataset.e); break;
     case 'co-salir': if (t.dataset.ok !== '1') { t.dataset.ok = '1'; t.textContent = '¿Seguro? Toque otra vez para salir'; t.classList.add('danger'); break; } await colabSalir(t.dataset.k); break;
-    case 'escanear': { const v = viaje(); if (viajeBloqueado(v)) { abrirGasto(); break; } abrirGasto(); const f = $('#g-file'); if (f) f.click(); break; }
+    case 'escanear': { const v = viaje(); if (!v) { hojaNuevoViaje(); toast('Primero cree un viaje'); break; } if (viajeBloqueado(v)) { abrirGasto(); break; } abrirGasto(); const f = $('#g-file'); if (f) f.click(); break; }
     case 'ir-enviar': tab = 'legal'; render(); window.scrollTo(0, 0); setTimeout(() => { const b = document.querySelector('[data-act="drive-xlsx"]'); if (b) b.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 120); break;
     case 'filtro-g': filtroG = t.dataset.v; render(); break;
     case 'res-pag': RES.pag = t.dataset.v; RES.cat = ''; render(); break;
@@ -7818,10 +7846,8 @@ document.addEventListener('click', async e => {
       pintarCarpetas(); if (id) Android.listFolders(id); break;
     }
     case 'restore': restaurar(); break;
-    case 'trips': abrirViajes(legAprobada(viaje()) ? 'aprob' : 'curso'); break;
-    case 'new-trip': $('#sheet').innerHTML = `<div class="sheet-back" data-close="1"><div class="sheet anim"><div class="sheet-head"><h3>¿Qué va a legalizar?</h3><button class="x" data-close="1" aria-label="Cerrar">×</button></div>
-        <div class="tipo-opc"><button class="item" data-act="new-trip-tipo" data-v="proyecto"><span class="t">📁 Un proyecto</span><span class="s">Un cliente, una COT y una OS. Como siempre.</span></button>
-        <button class="item" data-act="new-trip-tipo" data-v="servicios"><span class="t">🧰 Servicios diarios</span><span class="s">Varias órdenes de servicio en la misma legalización. Cada gasto lleva su OS y su cliente.</span></button></div></div></div>`; break;
+    case 'trips': abrirViajes(viaje() && legAprobada(viaje()) ? 'aprob' : 'curso'); break;
+    case 'new-trip': cerrarMenu(); hojaNuevoViaje(); break;
     case 'new-trip-tipo': abrirFormViaje(t.dataset.v === 'servicios' ? 'servicios' : 'proyecto'); break;
     case 'nv-destino': NV.antDestino = t.dataset.d; document.querySelectorAll('[data-act="nv-destino"]').forEach(b => b.setAttribute('aria-pressed', b.dataset.d === NV.antDestino)); break;
     case 'nv-completar': if (viajeBloqueado(viaje())) { toast('La legalización está enviada: no se puede modificar'); break; } abrirFormViaje(null, viaje()); break;
@@ -7883,15 +7909,17 @@ document.addEventListener('click', async e => {
     case 'reset-listas': S.listas = JSON.parse(JSON.stringify(LISTAS_DEF)); S.conceptosOff = {}; S.conceptosCfg = {}; await guardar(); render(); toast('Lista original restaurada'); break;
     case 'del-trip': if (viajeSinBorrar(viaje())) { toast(msgSinBorrar(viaje())); break; } $('#danger').innerHTML = `<div class="note">Se borrará el viaje y sus ${viaje().gastos.length} gastos en todos sus celulares. Su carpeta <b>${esc(carpetaProyecto(viaje()))}</b> en Drive se manda a la papelera (se puede recuperar durante 30 días). No se puede deshacer desde la app.</div><div class="row"><button class="btn danger" data-act="del-trip-ok">Sí, eliminar viaje</button><button class="btn" data-act="del-trip-no">Cancelar</button></div>`; break;
     case 'del-trip-no': render(); break;
-    case 'del-trip-ok': if (viajeSinBorrar(viaje())) { toast(msgSinBorrar(viaje())); break; } {
-      const v = viaje();
+    case 'vj-editar': { const x = S.viajes.find(y => y.id === t.dataset.id); if (!x || viajeBloqueado(x)) break; vjBorrando = ''; abrirFormViaje(null, x); break; }
+    case 'vj-borrar': { const x = S.viajes.find(y => y.id === t.dataset.id); if (!x) break; if (viajeSinBorrar(x)) { toast(msgSinBorrar(x)); break; } vjBorrando = x.id; abrirViajes(); break; }
+    case 'vj-borrar-no': vjBorrando = ''; abrirViajes(); break;
+    case 'del-trip-ok': { const v = (t.dataset.id && S.viajes.find(y => y.id === t.dataset.id)) || viaje(); vjBorrando = ''; if (!v) break; if (viajeSinBorrar(v)) { toast(msgSinBorrar(v)); break; }
       if (S.viajes.some(x => x.gastos.some(g => g.antDe === v.id && viajeSinBorrar(x)))) { toast('Su anticipo cubrió gastos de una legalización ya enviada: no se puede eliminar'); break; }
       for (const g of v.gastos) if (g.foto) await DB.del('foto:' + g.id);
       papeleraAgregar(v);
       S.viajes = S.viajes.filter(x => x.id !== v.id);
       for (const x of S.viajes) for (const g of x.gastos) if (g.antDe === v.id) { delete g.antDe; delete g.antMonto; }
-      if (!S.viajes.length) S.viajes.push(nuevoViaje());
-      S.activo = (S.viajes.find(x => !legAprobada(x)) || S.viajes[0]).id; await guardar(); tab = 'gastos'; render(); toast('Viaje eliminado'); papeleraProcesar(true); break;
+      if (S.activo === v.id || !S.viajes.some(x => x.id === S.activo)) S.activo = S.viajes.length ? (S.viajes.find(x => !legAprobada(x)) || S.viajes[0]).id : '';
+      await guardar(); const enLista = !!document.querySelector('.trip-list'); render(); if (enLista && S.viajes.length) abrirViajes(); else cerrarSheet(); toast('Viaje eliminado'); papeleraProcesar(true); break;
     }
   }
 });
@@ -8399,7 +8427,7 @@ function tqAviso() {
   try { pintarLogin(); } catch {}
   try { const p = perfil(); if (p && !p.name && Android.refreshProfile) Android.refreshProfile(); } catch {}
   setTimeout(() => { const sp = $('#splash'); if (sp) { sp.classList.add('out'); setTimeout(() => sp.remove(), 400); } }, Math.max(0, 700 - (Date.now() - t0)));
-  $('#trip-btn').addEventListener('click', () => { if (document.body.classList.contains('modo-admin')) abrirMenu(); else abrirViajes(legAprobada(viaje()) ? 'aprob' : 'curso'); }); // en el panel, el título abre el menú con las secciones
+  $('#trip-btn').addEventListener('click', () => { if (document.body.classList.contains('modo-admin')) abrirMenu(); else abrirViajes(viaje() && legAprobada(viaje()) ? 'aprob' : 'curso'); }); // en el panel, el título abre el menú con las secciones
   { const ti = $('#trip-ic'); if (ti) ti.innerHTML = ICON.viaje; }
   $('#fab').addEventListener('click', () => abrirGasto());
   $('#fab').innerHTML = ICON.plus + '<span>Registrar gasto</span>';
@@ -8416,6 +8444,7 @@ function tqAviso() {
       const cliQ = (q.get('cliente') || '').trim().slice(0, 60), cotQ = (q.get('cot') || '').trim().slice(0, 30), vv = viaje();
       try { sessionStorage.setItem('origenOS', osQ); } catch {}
       if (modoAdmin) { modoAdmin = false; render(); } // quien aprueba también puede registrar gastos: entra a sus viáticos
+      if (!vv) { history.replaceState(history.state, '', location.pathname + location.hash); setTimeout(() => { abrirFormViaje('proyecto'); Object.assign(NV, { os: osQ, cliente: cliQ, cot: cotQ }); pintarFormViaje(false); toast('Primero cree el viaje para la OS ' + osQ, 5000); }, 400); throw 0; } // 1.39: aún no hay viajes
       let otraOS = '';
       if (viajeBloqueado(vv)) { history.replaceState(history.state, '', location.pathname + location.hash); setTimeout(() => toast('Este viaje ya se envió a aprobación: cree un viaje nuevo para la OS ' + osQ, 6000), 400); throw 0; }
       if (!esServ(vv)) { // viaje normal: la OS va en la cabecera (solo si está vacía)
