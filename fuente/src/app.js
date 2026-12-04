@@ -201,7 +201,7 @@ async function guardarYa() {
 }
 const viaje = () => S.viajes.find(v => v.id === S.activo) || S.viajes[0];
 // v114: colaboradores. CO.activo = la hoja de gasto está abierta sobre el viaje de otra persona (CO.v, que no está en S.viajes)
-const CO = { activo: false, v: null, k: '', lista: {}, mias: {}, subsMias: {}, own: {}, pubH: {}, imp: {}, vistos: 0 };
+const CO = { activo: false, v: null, k: '', lista: {}, mias: {}, subsMias: {}, own: {}, sal: {}, pubH: {}, imp: {}, vistos: 0 };
 const vEd = () => (CO.activo && CO.v) || viaje();
 
 /* ---------- Cálculos (equivalentes a las fórmulas del Excel) ---------- */
@@ -4645,7 +4645,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.37 (04/12/2026)';
+const APP_VERSION = '1.38 (04/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -5768,8 +5768,8 @@ function colabDeViaje(v) {
   return { correos: [...new Set([...(v.colab || []), ...Object.keys(m)])].slice(0, 60), res: Object.values(m).map(x => ({ ...x, total: Math.round(x.total) })) };
 }
 function colabParar() {
-  for (const f of [...Object.values(CO.subsMias), ...Object.values(CO.own)]) { try { f(); } catch {} }
-  CO.subsMias = {}; CO.own = {}; CO.mias = {}; CO.lista = {}; CO.pubH = {}; CO.imp = {};
+  for (const f of [...Object.values(CO.subsMias), ...Object.values(CO.own), ...Object.values(CO.sal)]) { try { f(); } catch {} }
+  CO.subsMias = {}; CO.own = {}; CO.sal = {}; CO.mias = {}; CO.lista = {}; CO.pubH = {}; CO.imp = {};
 }
 // Colaborador: viajes de otras personas donde lo agregaron, y sus propios gastos en cada uno
 function colabEscuchar() {
@@ -5795,13 +5795,16 @@ function colabRefrescar(k) {
 setInterval(() => { try { colabRevisar(); } catch (e) { console.error(e); } }, 5000);
 function colabRevisar() {
   if (!fbListo() || !S || !FBX.email || FBX.email !== correoActual()) return;
-  const M = FBX.M, quiero = new Set();
+  const M = FBX.M, quiero = new Set(), sal = new Set();
   for (const v of S.viajes) {
     if (!Array.isArray(v.colab) || esServ(v)) continue;
     const k = FBX.email + '__' + v.id;
     colabPublicar(v, k);
     if (!legAprobada(v)) quiero.add(k);
+    if (v.colab.length) sal.add(k);
   }
+  for (const k of Object.keys(CO.sal)) if (!sal.has(k)) { try { CO.sal[k](); } catch {} delete CO.sal[k]; }
+  for (const k of sal) if (!CO.sal[k]) CO.sal[k] = M.onSnapshot(M.collection(FBX.db, 'colab', k, 'salidas'), sn => colabSalidas(k, sn), e => console.warn('salidas de colaboradores', e));
   for (const k of Object.keys(CO.own)) if (!quiero.has(k)) { try { CO.own[k](); } catch {} delete CO.own[k]; }
   for (const k of quiero) if (!CO.own[k]) CO.own[k] = M.onSnapshot(M.collection(FBX.db, 'colab', k, 'gastos'), sn => { CO.imp[k] = (CO.imp[k] || Promise.resolve()).then(() => colabImportar(k, sn)).catch(console.error); }, e => console.warn('gastos de colaboradores', e));
 }
@@ -5925,6 +5928,29 @@ async function colabQuitar(e) {
   await guardar(); render(); colabRevisar(); if (colabGestionAbierta()) abrirColabGestion();
   toast(v.gastos.some(g => g.por === e) ? 'Quitado. Los gastos que ya registró siguen en el viaje (puede eliminarlos uno por uno)' : 'Quitado', 4000);
 }
+/* 1.38: el colaborador puede salir del viaje de otra persona. Se quita de la lista del viaje (colab/{k}.colab; el servidor solo le deja
+   quitarse a sí mismo) y deja constancia en colab/{k}/salidas/{correo} para que la app del responsable lo saque de v.colab y no lo vuelva a poner.
+   Los gastos que ya registró siguen en el viaje del responsable. */
+async function colabSalir(k) {
+  const d = CO.lista[k], yo = correoActual(); if (!d) { toast('Ya no es colaborador de ese viaje'); return; }
+  if (!fbListo()) { toast('Necesita conexión para salir del viaje'); return; }
+  const M = FBX.M;
+  try {
+    await conTope(M.setDoc(M.doc(FBX.db, 'colab', k, 'salidas', yo), { t: Date.now(), nombre: (perfil() || {}).nombre || '' }), 12000);
+    await conTope(M.setDoc(M.doc(FBX.db, 'colab', k), { colab: (d.colab || []).filter(e => e !== yo) }, { merge: true }), 12000);
+  } catch (e) { console.error(e); toast('No se pudo salir del viaje: ' + ((e && e.message) || e), 4500); return; }
+  delete CO.lista[k]; if (CO.k === k) { CO.k = ''; CO.activo = false; CO.v = null; }
+  $('#sheet').innerHTML = ''; render(); toast('Listo: salió del viaje ' + colabTitulo(d), 3500);
+}
+// Responsable: quienes salieron de sus viajes (si después los vuelve a agregar, cuenta la fecha en que los agregó)
+function colabSalidas(k, sn) {
+  const vid = k.split('__')[1], v = S && S.viajes.find(x => x.id === vid); if (!v || !Array.isArray(v.colab)) return;
+  const fuera = []; sn.forEach(x => { const e = x.id, s = x.data() || {}; if (v.colab.includes(e) && (Number(s.t) || 0) > (Number((v.colabF || {})[e]) || 0)) fuera.push([e, s.nombre || e.split('@')[0]]); });
+  if (!fuera.length) return;
+  v.colab = v.colab.filter(e => !fuera.some(f => f[0] === e)); if (v.colabF) { v.colabF = { ...v.colabF }; for (const [e] of fuera) delete v.colabF[e]; }
+  guardar().then(() => { render(); colabRevisar(); if (colabGestionAbierta()) abrirColabGestion(); }).catch(console.error);
+  toast(`${fuera.map(f => sinSistronic(f[1]) || f[1]).join(', ')} salió del viaje ${nomViaje(v)}`, 4500);
+}
 function vColabCard(v) {
   const l = v.colab || [], cuenta = e => v.gastos.filter(g => g.por === e).length;
   const nom = e => { const g = v.gastos.find(x => x.por === e && x.porNombre); return g ? porNombre(g) : nombreCorto(e); };
@@ -5964,6 +5990,7 @@ function abrirColab(k, refresco) {
     ${mias.length ? `<div class="list">${mias.map(g => fila(g, true)).join('')}</div>${bloq ? '' : '<p class="hint">Puede corregirlos o eliminarlos hasta que el responsable envíe la legalización.</p>'}` : '<p class="hint">Todavía no ha registrado gastos en este viaje.</p>'}
     ${borr ? `<div class="note">${borr === 1 ? 'El responsable eliminó uno de sus gastos.' : `El responsable eliminó ${borr} de sus gastos.`}</div>` : ''}
     ${otros.length ? `<h2>Otros gastos del viaje (${otros.length})</h2><p class="hint" style="margin:0 0 6px">Para no registrar dos veces lo mismo. Solo los cambia quien los registró o el responsable.</p><div class="list">${otros.map(g => fila(g, false)).join('')}</div>` : ''}
+    <div class="co-salir"><button type="button" class="btn block" data-act="co-salir" data-k="${esc(k)}">🚪 Salir de este viaje</button><p class="hint" style="margin:6px 0 0">Deja de aparecerle y ya no podrá registrar gastos aquí.${mias.length ? ' Los gastos que ya registró siguen en el viaje de ' + esc(nombreDe(d)) + '.' : ''}</p></div>
   </div></div>`;
 }
 /* Viajes de todos (para "En curso" y "Reportes"): datos/{correo}/recs de cada persona, solo viajes y gastos */
@@ -6669,7 +6696,7 @@ async function pagAnular(id) {
   const motivo = String(($('#pag-motivo') || {}).value || '').trim().slice(0, 300);
   if (!motivo) return toast('Escriba el motivo para anular el pago');
   PAGV.guardando = true; render();
-  try { await FBX.M.updateDoc(FBX.M.doc(FBX.db, 'pagosSaldo', id), { anulado: { por: correoActual(), en: new Date().toISOString(), motivo } }); PAGV.anulando = ''; toast('Pago anulado. Sigue en el historial.'); }
+  try { await FBX.M.setDoc(FBX.M.doc(FBX.db, 'pagosSaldo', id), { anulado: { por: correoActual(), en: new Date().toISOString(), motivo } }, { merge: true }); PAGV.anulando = ''; toast('Pago anulado. Sigue en el historial.'); }
   catch (e) { toast('No se pudo anular: ' + (e.message || e)); }
   PAGV.guardando = false; render();
 }
@@ -7706,6 +7733,7 @@ document.addEventListener('click', async e => {
     case 'co-edit': if (colabPreparar(CO.k)) { abrirGasto(t.dataset.id); colabFotoLocal(CO.k, t.dataset.id); } break;
     case 'co-agregar': await colabAgregar(); break;
     case 'co-quitar': await colabQuitar(t.dataset.e); break;
+    case 'co-salir': if (t.dataset.ok !== '1') { t.dataset.ok = '1'; t.textContent = '¿Seguro? Toque otra vez para salir'; t.classList.add('danger'); break; } await colabSalir(t.dataset.k); break;
     case 'escanear': { const v = viaje(); if (viajeBloqueado(v)) { abrirGasto(); break; } abrirGasto(); const f = $('#g-file'); if (f) f.click(); break; }
     case 'ir-enviar': tab = 'legal'; render(); window.scrollTo(0, 0); setTimeout(() => { const b = document.querySelector('[data-act="drive-xlsx"]'); if (b) b.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 120); break;
     case 'filtro-g': filtroG = t.dataset.v; render(); break;

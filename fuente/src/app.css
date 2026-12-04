@@ -780,6 +780,7 @@ main:focus { outline: none; }
 .co-nota { margin: 0 0 10px; }
 .co-ajeno { cursor: default; opacity: .8; }
 .co-sheet h2 { margin-top: 16px; }
+.co-salir { margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--line); }
 .co-ini { margin: 0 0 12px; display: grid; gap: 6px; }
 .co-ini-b { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; text-align: left; border: 1px solid var(--line); border-radius: var(--radius); padding: 9px 12px; background: var(--surface); cursor: pointer; font: inherit; color: inherit; }
 .co-ini-b span { display: grid; min-width: 0; font-weight: 600; }
