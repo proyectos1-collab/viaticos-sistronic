@@ -51,7 +51,9 @@ t('Inicio de Luis muestra "Viajes donde colaboro"', await pl.evaluate(() => /Via
 await pl.evaluate(k => abrirColab(k), K); await pl.waitForTimeout(400); await shot(pl, '3-luis-viaje');
 t('ve el gasto de Ana (para no repetir)', await pl.evaluate(() => /Hotel Cali/.test($('#sheet').innerText)));
 // 1.34: el viaje propio de Luis que está seleccionado ya se envió; igual debe poder registrar en el de Ana
-await pl.evaluate(() => { if (!viaje()) { const n = nuevoViaje({ cliente: 'Propio de Luis', servicio: 'S', ciudad: 'Cali' }); S.viajes.push(n); S.activo = n.id; } viaje().revision = { estado: 'enviado', fecha: new Date().toISOString() }; });
+await pl.evaluate(async () => { if (!viaje()) { const n = nuevoViaje({ cliente: 'Propio de Luis', servicio: 'S', ciudad: 'Cali' }); S.viajes.push(n); S.activo = n.id; await guardarYa(); } }); // 1.39: ya no hay viaje en blanco: se crea uno propio y se guarda
+await pl.waitForTimeout(1500);
+await pl.evaluate(() => { viaje().revision = { estado: 'enviado', fecha: new Date().toISOString() }; });
 await pl.evaluate(k => { colabPreparar(k); abrirGasto(); }, K);
 t('con su propio viaje enviado, el formulario del viaje de Ana sigue abierto', await pl.evaluate(() => !$('#g-valor').disabled && !/Legalización enviada/.test($('#sheet').innerText)));
 await pl.fill('#g-valor', '38000'); await pl.fill('#g-prov', 'Restaurante El Paso'); await pl.fill('#g-factura', 'FE-991');

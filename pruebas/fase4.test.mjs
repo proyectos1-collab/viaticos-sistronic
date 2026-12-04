@@ -43,7 +43,7 @@ await p.goto('http://localhost:8782/');
 await p.waitForFunction(() => window.fsDatosListos && fsDatosListos(), null, { timeout: 30000 }).catch(() => {});
 t('la app abre con los datos en la base central', await p.evaluate(() => fsDatosListos() && soloBase()));
 const sync = () => p.evaluate(async () => { await sincronizar(false); for (let i = 0; i < 40 && (syncCorriendo || syncTimer); i++) await new Promise(r => setTimeout(r, 150)); return syncEstado.estado; });
-const nuevoGasto = (id, valor) => p.evaluate(async ([id, valor]) => { if (!viaje()) { const n = nuevoViaje({ cliente: 'Prueba', servicio: 'S', ciudad: 'Cali' }); S.viajes.push(n); S.activo = n.id; } viaje().gastos.push({ id, fecha: todayISO(), concepto: 'ALIMENTACION', valor, pagadoPor: 'Empleado', soporte: 'Sí' }); await guardarYa(); }, [id, valor]);
+const nuevoGasto = (id, valor) => p.evaluate(async ([id, valor]) => { if (!viaje()) { const n = nuevoViaje({ cliente: 'Prueba', servicio: 'S', ciudad: 'Cali' }); S.viajes.push(n); S.activo = n.id; await guardarYa(); } viaje().gastos.push({ id, fecha: todayISO(), concepto: 'ALIMENTACION', valor, pagadoPor: 'Empleado', soporte: 'Sí' }); await guardarYa(); }, [id, valor]);
 const enBase = async id => { let x = false; await env.withSecurityRulesDisabled(async c => { const s = await c.firestore().collection('datos').doc(YO).collection('recs').doc('g%3A' + id).get(); x = s.exists; }); return x; };
 const esperar = async (f, ms = 8000) => { for (let i = 0; i < ms / 200; i++) { if (await f()) return true; await new Promise(r => setTimeout(r, 200)); } return false; };
 
