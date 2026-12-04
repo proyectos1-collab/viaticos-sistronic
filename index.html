@@ -1384,13 +1384,14 @@ function activarCarrusel() {
   c.addEventListener('scroll', () => { const w = c.firstElementChild ? c.firstElementChild.offsetWidth + 10 : 1, i = Math.round(c.scrollLeft / w); d.querySelectorAll('i').forEach((x, j) => x.classList.toggle('on', j === i)); }, { passive: true });
 }
 // Estado de sincronización en una línea (el detalle está en el menú y en los avisos)
+// 1.36: un viaje aprobado o enviado (bloqueado) ya no sube su Excel a Drive, así que no cuenta como "Cambios por subir"
 function syncDotHTML() {
   if (!(window.Android && Android.web && GW.ls('email'))) return '';
   const v = S && viaje(), e = syncActivo() ? syncEstado.estado : 'ok', vv = v && vivoActivo() ? (VIVO[v.id] || {}) : {};
   if (!navigator.onLine || e === 'offline') return '<span class="sdot off"><i></i>Sin conexión · se guarda al volver</span>';
   if (e === 'error' || vv.estado === 'error') return '<span class="sdot err"><i></i>Hay un problema al guardar · vea 🔔</span>';
   if (e === 'sync' || vv.estado === 'subiendo') return '<span class="sdot sync"><i></i>Guardando…</span>';
-  if (e === 'auth' || e === 'espera' || (v && vivoActivo() && vivoPendiente(v))) return '<span class="sdot pend"><i></i>Cambios por subir</span>';
+  if (e === 'auth' || e === 'espera' || (v && vivoActivo() && vivoCandidato(v) && vivoPendiente(v))) return '<span class="sdot pend"><i></i>Cambios por subir</span>';
   return '<span class="sdot ok"><i></i>Todo guardado</span>';
 }
 
@@ -5556,7 +5557,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.35 (04/12/2026)';
+const APP_VERSION = '1.36 (04/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
