@@ -492,6 +492,8 @@ function notiCargar() {
   if (NOTI.email === correoActual()) return; NOTI.email = correoActual();
   try { NOTI.mapa = JSON.parse(localStorage.getItem(notiK('noti:visto')) || 'null'); } catch { NOTI.mapa = null; }
   try { NOTI.lista = JSON.parse(localStorage.getItem(notiK('noti:lista')) || '[]') || []; } catch { NOTI.lista = []; }
+  // 1.35: la notificación abierta desaparece; se limpian las que ya estaban leídas (no vuelven: lo visto queda en NOTI.mapa)
+  if (NOTI.lista.some(x => x.leido)) { NOTI.lista = NOTI.lista.filter(x => !x.leido); notiGuardar(); }
 }
 function notiGuardar() { try { localStorage.setItem(notiK('noti:visto'), JSON.stringify(NOTI.mapa || {})); localStorage.setItem(notiK('noti:lista'), JSON.stringify(NOTI.lista.slice(0, 40))); } catch {} }
 const notiSoporta = () => 'Notification' in window && 'serviceWorker' in navigator;
@@ -525,7 +527,7 @@ async function notiActivar() {
 }
 function notiAbrir(id) {
   notiCargar(); const it = NOTI.lista.find(x => x.id === id); if (!it) return;
-  it.leido = true; notiGuardar(); cerrarSheet(); cerrarMenu();
+  NOTI.lista = NOTI.lista.filter(x => x.id !== id); notiGuardar(); cerrarSheet(); cerrarMenu(); pintarAvisosBtn();
   const ir = it.ir || {};
   if (ir.encuesta) { encAbrir(); render(); return; }
   if (ir.colab) { if (modoAdmin) ponerModoAdmin(false); render(); abrirColab(ir.colab); return; }
@@ -536,7 +538,7 @@ function notiAbrir(id) {
   else if (ir.viaje) { if (modoAdmin) ponerModoAdmin(false); if (S.viajes.some(v => v.id === ir.viaje)) S.activo = ir.viaje; tab = 'legal'; }
   render(); window.scrollTo(0, 0);
 }
-function notiLeerTodas() { notiCargar(); NOTI.lista.forEach(x => { x.leido = true; }); notiGuardar(); pintarAvisosBtn(); }
+function notiLeerTodas() { notiCargar(); NOTI.lista = []; notiGuardar(); pintarAvisosBtn(); }
 const notiNombre = x => String(x.nombre || String(x.email || '').split('@')[0]);
 const notiLegTitulo = x => { try { return tituloFicha(JSON.parse(x.d)); } catch { return ''; } };
 const notiSolTitulo = x => { try { const d = JSON.parse(x.d); return [d.cliente, d.cot ? 'COT ' + d.cot : '', d.ciudad].filter(Boolean).join(' · '); } catch { return ''; } };
@@ -583,7 +585,7 @@ function encAbrir() {
 }
 function encMarcar() {
   const e = encActual(); if (!e) return; try { localStorage.setItem(encK(e), '1'); } catch {}
-  notiCargar(); const n = NOTI.lista.find(x => x.id === 'E' + e.id); if (n) { n.leido = true; notiGuardar(); }
+  notiCargar(); if (NOTI.lista.some(x => x.id === 'E' + e.id)) { NOTI.lista = NOTI.lista.filter(x => x.id !== 'E' + e.id); notiGuardar(); }
   toast('¡Gracias por responder la encuesta!'); cerrarSheet(); render();
 }
 /* v112: carpeta común de Drive (solo el administrador principal) */
@@ -678,7 +680,6 @@ function abrirAvisos() {
   $('#sheet').innerHTML = `<div class="sheet-back" data-close="1"><div class="sheet anim avisos-sheet">
     <div class="sheet-head"><h3>Avisos${l.length ? ` (${l.length})` : ''}</h3><button class="x" data-close="1" aria-label="Cerrar">×</button></div>
     ${l.length ? `<div class="avisos-l">${l.map(a => a.h).join('')}</div>${notiNoLeidas().length ? '<div class="row" style="margin:-4px 0 10px"><button class="btn" data-act="noti-leidas">Marcar notificaciones como leídas</button></div>' : ''}` : '<div class="empty" style="margin-bottom:12px">🎉 No tiene avisos pendientes.</div>'}
-    ${(() => { const r = NOTI.lista.filter(x => x.leido).slice(0, 5); return r.length ? `<h2>Notificaciones anteriores</h2><div class="avisos-l">${r.map(n => `<button class="note noti-it leido" data-act="noti-ir" data-id="${esc(n.id)}"><b>${esc(n.titulo)}</b>${n.cuerpo ? `<small>${esc(n.cuerpo)}</small>` : ''}<small class="noti-f">${esc(haceCuanto(n.f))}</small></button>`).join('')}</div>` : ''; })()}
     ${!puede('sync') ? '' : `<h2>Estado</h2><div class="avisos-l"><div>${syncDotHTML() || '<span class="hint">Sus gastos se guardan en este equipo.</span>'}</div>${vivoActivo() && /vivo ok/.test(vivoChipHTML(v)) ? vivoChipHTML(v) : ''}</div>`}
   </div></div>`;
 }
@@ -4644,7 +4645,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.34 (03/12/2026)';
+const APP_VERSION = '1.35 (04/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
