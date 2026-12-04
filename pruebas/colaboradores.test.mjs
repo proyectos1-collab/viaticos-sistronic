@@ -1,6 +1,6 @@
 // v114: colaboradores. Luis y Administración registran gastos en el viaje de Ana; todo llega al viaje de Ana,
 // el servidor bloquea cuando Ana envía la legalización y quien colaboró no la puede aprobar. Correr con npm run todo.
-import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
+import { initializeTestEnvironment, assertFails } from '@firebase/rules-unit-testing';
 import { doc, setDoc, getDoc } from 'firebase/firestore';
 import { chromium } from 'playwright';
 import fs from 'fs'; import http from 'http'; import path from 'path';
@@ -107,6 +107,36 @@ await pa.click('[data-act="co-gestion"]'); await pa.waitForTimeout(400);
 await pa.fill('#sheet #co-correo', APR); await pa.click('#sheet [data-act="co-agregar"]'); await pa.waitForTimeout(800);
 if (SHOT) await pa.screenshot({ path: path.join(SHOT, '9-ana-colaboradores-desde-inicio.png') });
 t('desde Inicio se agrega un colaborador y la hoja se actualiza', await pa.evaluate(e => viaje().colab.includes(e) && /administracion@/.test($('#sheet').innerText), APR));
+
+// 8. 1.38: Luis sale del viaje de Abbott; el servidor solo le deja quitarse a sí mismo
+const V8 = await pa.evaluate(() => viaje().id), K8 = ANA + '__' + V8;
+await pl.waitForFunction(k => CO.lista[k], K8, { timeout: 20000 }).catch(() => {});
+const dbL = env.authenticatedContext('u-luis', { email: LUIS, email_verified: true }).firestore();
+let fallo = false; try { await assertFails(setDoc(doc(dbL, 'colab', K8), { colab: [LUIS] }, { merge: true })); } catch { fallo = true; }
+t('Luis no puede quitar a otro colaborador', !fallo);
+fallo = false; try { await assertFails(setDoc(doc(dbL, 'colab', K8), { colab: [], cliente: 'Otro' }, { merge: true })); } catch { fallo = true; }
+t('…ni cambiar otros datos del viaje al salir', !fallo);
+await pl.evaluate(k => { tab = 'inicio'; render(); abrirColab(k); }, K8); await pl.waitForTimeout(400);
+await pl.evaluate(() => document.querySelector('[data-act="co-salir"]').scrollIntoView()); if (SHOT) await pl.screenshot({ path: path.join(SHOT, '10-luis-salir.png') });
+await pl.click('#sheet [data-act="co-salir"]'); await pl.waitForTimeout(200);
+if (SHOT) await pl.screenshot({ path: path.join(SHOT, '11-luis-seguro.png') });
+await pl.click('#sheet [data-act="co-salir"]'); await pl.waitForTimeout(1500);
+const cd8 = await leer('colab/' + K8);
+t('Luis salió: ya no está en la lista del viaje en la base', cd8 && !cd8.colab.includes(LUIS) && cd8.colab.includes(APR), JSON.stringify(cd8 && cd8.colab));
+t('…y ya no le aparece el viaje', await pl.evaluate(k => !CO.lista[k] && !$('#sheet').innerHTML, K8));
+await pa.waitForFunction(e => !viaje().colab.includes(e), LUIS, { timeout: 15000 }).catch(() => {});
+t('la app de Ana lo quitó de sus colaboradores', await pa.evaluate(e => !viaje().colab.includes(e), LUIS));
+await pa.waitForTimeout(6000);
+t('…y no lo vuelve a poner al publicar', !(await leer('colab/' + K8)).colab.includes(LUIS));
+fallo = false; try { await assertFails(setDoc(doc(dbL, 'colab', K8), { colab: [APR, LUIS] }, { merge: true })); } catch { fallo = true; }
+t('Luis no puede volver a agregarse solo', !fallo);
+t('sigue viendo el viaje de Empacor', await pl.evaluate(k => !!CO.lista[k], K));
+// Ana lo vuelve a agregar: queda
+await pa.evaluate(() => cerrarSheet()); await pa.evaluate(() => { tab = 'viaje'; render(); });
+await pa.fill('#co-correo', LUIS); await pa.evaluate(() => colabAgregar());
+await pl.waitForFunction(k => CO.lista[k], K8, { timeout: 20000 }).catch(() => {});
+await pa.waitForTimeout(2000);
+t('si Ana lo vuelve a agregar, queda agregado', await pa.evaluate(e => viaje().colab.includes(e), LUIS) && await pl.evaluate(k => !!CO.lista[k], K8));
 
 console.log('errores:', errs);
 await b.close(); srv.close(); await env.cleanup();

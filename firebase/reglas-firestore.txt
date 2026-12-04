@@ -18,6 +18,7 @@ rules_version = '2';
 // + v1.22: las solicitudes las aprueba quien se eligió para el perfil de quien pide (ya no hay áreas).
 // + v1.31: pagos de saldos a favor (pagosSaldo): quien tiene el permiso "Registrar pagos" (config/acceso pagadores) registra el pago
 //   de la legalización de otra persona; un pago no se edita ni se borra: se anula con motivo y queda en el historial.
+// + v1.38: un colaborador puede salir del viaje de otra persona (se quita él mismo; deja constancia en colab/{k}/salidas).
 // Se pegan en Firebase › Firestore Database › Reglas y se tocan "Publicar".
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -231,7 +232,18 @@ service cloud.firestore {
       allow create, update: if permitido() && duenoColab(k) == correo() && request.resource.data.email == correo()
         && request.resource.data.vid is string && k == correo() + '__' + request.resource.data.vid
         && request.resource.data.colab is list && request.resource.data.colab.size() <= 30;
+      // 1.38: un colaborador puede salir del viaje: solo se quita a sí mismo de la lista
+      allow update: if permitido() && correo() in resource.data.colab
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['colab'])
+        && request.resource.data.colab is list
+        && request.resource.data.colab.toSet() == resource.data.colab.toSet().difference([correo()].toSet());
       allow delete: if esAdmin();
+      // 1.38: constancia de que el colaborador salió (la app del responsable lo quita de su viaje)
+      match /salidas/{e} {
+        allow read: if lector() || (permitido() && (duenoColab(k) == correo() || e == correo()));
+        allow create, update: if permitido() && e == correo() && request.resource.data.t is number
+          && request.resource.data.keys().hasOnly(['t', 'nombre']);
+      }
       match /gastos/{g} {
         allow read: if lector() || (permitido() && (duenoColab(k) == correo() || esColab(k)));
         allow create: if permitido() && esColab(k) && request.resource.data.por == correo() && request.resource.data.mod is number && colabAbierto(k);
