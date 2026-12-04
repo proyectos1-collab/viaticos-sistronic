@@ -881,3 +881,9 @@ button.rs-row { cursor: pointer; }
 .pag-prev-r small { display: block; color: var(--muted); }
 .pag-prev-r .btn { padding: 4px 10px; font-size: 13px; flex: 0 0 auto; }
 .pag-h .s, .item.pag-h .s { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+/* 1.39: sin viajes todavía */
+.empty.sin-viaje { display: grid; gap: 8px; justify-items: center; margin-top: 14px; }
+.empty.sin-viaje b { color: var(--fg); font-size: 17px; }
+.empty.sin-viaje p { margin: 0 0 6px; }
+.empty.sin-viaje .btn { display: inline-flex; align-items: center; gap: 6px; }
+.empty.sin-viaje .btn svg { width: 18px; height: 18px; }
