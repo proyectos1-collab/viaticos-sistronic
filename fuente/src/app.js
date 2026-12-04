@@ -4645,7 +4645,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.36 (04/12/2026)';
+const APP_VERSION = '1.37 (04/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -6765,7 +6765,7 @@ function pintarLogin() {
     <button class="btn primary block login-btn" data-act="login" ${loginEstado.cargando ? 'disabled' : ''}>${loginEstado.cargando ? '<span class="spin"></span> Conectando…' : '<span class="g">G</span> Iniciar sesión con Google'}</button>
     ${loginEstado.msg ? `<div class="note">⚠ ${esc(loginEstado.msg)}</div>` : ''}
     ${loginEstado.config ? '<button class="btn block" data-act="login-saltar">Usar sin cuenta por ahora</button>' : ''}
-    <p class="hint">Sus gastos se guardan en este equipo y en una carpeta privada de la app en su Google Drive, para verlos desde cualquier equipo con la misma cuenta.</p>
+    <p class="hint">Registre sus gastos de viaje, tome foto a las facturas y legalice sus viáticos desde el celular.</p>
   </div>`;
 }
 window.onLoginOk = email => { tab = 'inicio'; cfgAbierta = false; cerrarMenu(); ADM.abierta = ''; SOL.abierta = ''; // v91: al iniciar sesión siempre abre Inicio (o el panel, si el perfil no lleva viáticos)
