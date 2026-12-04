@@ -7,6 +7,7 @@ Revisan, antes de publicar, lo que no puede fallar:
 - `app.test.mjs`: la app en un navegador contra una base de prueba: estado de cada gasto, saldos, el Excel FO-AD-03, Reportes, la copia de seguridad y la recuperación.
 - `drive.test.mjs`: la carpeta común de Drive (v112) con un Drive simulado: que todo pase a la carpeta del año (viajes de todos juntos) con los mismos enlaces y que sin permiso siga subiendo a su Drive.
 - `fase4.test.mjs`: v1.18, la copia oculta en Drive pasa a ser una copia de seguridad diaria (con botón "Hacer copia ahora"); si Drive falla los datos siguen por la base central, y quien no pasó a la base central sigue como antes.
+- `pagos.test.mjs`: 1.40, en "Saldo a favor" cada persona ve solo lo que la empresa le debe a ella; quien tiene "Registrar pagos" o "Ver saldos a favor" ve el de todos.
 
 Corren solas en GitHub en cada cambio que se propone para publicar (pestaña "Actions"). Para correrlas a mano: `cd pruebas && npm install && npm run todo` (necesita Java).
 
