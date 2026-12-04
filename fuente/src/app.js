@@ -4673,7 +4673,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.39 (04/12/2026)';
+const APP_VERSION = '1.41 (04/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -5292,7 +5292,17 @@ function limpiarCentral(d) {
   // v111: áreas con su líder, área de cada persona y quién hace la revisión final de las solicitudes (más liderDe/lideres para las reglas del servidor)
   if (d.areas && typeof d.areas === 'object') { o.areas = {}; for (const [id, a] of Object.entries(d.areas).slice(0, 40)) { if (!/^[a-z0-9_]{2,24}$/.test(id) || !a || typeof a !== 'object') continue; const l = String(a.lider || '').trim().toLowerCase(); o.areas[id] = { nombre: txt(a.nombre, 40) || 'Área', lider: correoValido(l) ? l : '' }; } }
   if (d.areaDe && typeof d.areaDe === 'object') { o.areaDe = {}; for (const [e, a] of Object.entries(d.areaDe).slice(0, 1000)) { const c = String(e).trim().toLowerCase(); if (correoValido(c) && /^[a-z0-9_]{2,24}$/.test(String(a))) o.areaDe[c] = String(a); } }
-  if (Array.isArray(d.revisores)) o.revisores = [...new Set(d.revisores.map(x => String(x).trim().toLowerCase()).filter(correoValido))].slice(0, 20);
+  // v1.41: la revisión final la puede hacer cualquiera con los perfiles elegidos (revPerfiles), además de las personas elegidas (revFijos).
+  // revisores (lo que leen las reglas del servidor) = revFijos + todas las personas con esos perfiles
+  { const limpia = l => [...new Set(l.map(x => String(x).trim().toLowerCase()).filter(correoValido))].slice(0, 20);
+    const fj = Array.isArray(d.revFijos) ? d.revFijos : Array.isArray(d.revisores) ? d.revisores : null;
+    if (Array.isArray(d.revPerfiles)) {
+      o.revPerfiles = [...new Set(d.revPerfiles.map(String).filter(x => /^[a-z0-9_]{2,24}$/.test(x)))].slice(0, 20);
+      o.revFijos = limpia(fj || (o.revPerfiles.length ? [] : [REVISOR_BASE]));
+      const P = o.perfiles || {};
+      o.revisores = [...new Set([...o.revFijos, ...Object.keys(P).filter(e => o.revPerfiles.includes(P[e]))])].slice(0, 300);
+    } else if (fj) o.revisores = limpia(fj);
+  }
   // v1.21: quién aprueba las solicitudes de cada perfil (reemplaza las áreas). liderDe tiene a cada persona con perfil asignado
   // (vacío si su perfil no tiene quién la apruebe); liderBase es para quien no tiene perfil asignado (queda como Ingeniería)
   if (d.liderPerfil && typeof d.liderPerfil === 'object') {
@@ -6417,9 +6427,12 @@ function vAdmAreas() {
       <label class="field"><span>Lo aprueba</span><select data-lider-perfil="${esc(id)}" ${dis}><option value="">— Nadie: solo usted —</option>${optPersona(l, [...new Set([l, ...todos])].filter(Boolean))}</select></label>
       ${l && l !== ADMIN_CORREO && !permisosDe(l).apS ? `<p class="hint" style="margin:0;color:#b42318">⚠ ${esc(nombreCorto(l))} no tiene un perfil que apruebe solicitudes. Al guardar se le pone el perfil Líder.</p>` : ''}${pide ? '' : '<p class="hint" style="margin:0">Hoy este perfil no tiene activado pedir viáticos (se activa en Perfiles).</p>'}</div>`;
   }
-  const R = revisoresLista();
+  const R = revFijosLista(), RP = revPerfilesLista(), P = perfilesMapa();
   h += `<div class="card form"><b>Revisión final (Administración)</b><p class="hint" style="margin:0">Revisa todas las solicitudes después del líder y firma en REVISÓ. Usted también puede hacer cualquiera de los dos pasos.</p>
-    <div class="list">${R.map(e => `<div class="item"><span class="t">${esc(nombreCorto(e))}</span><span class="a">${R.length > 1 ? `<button class="btn" data-act="rev-quitar" data-e="${esc(e)}" ${dis}>Quitar</button>` : ''}</span><span class="s" style="grid-column:1/-1">${esc(e)}${permisosDe(e).apS ? '' : ' · <b style="color:#b42318">⚠ su perfil no aprueba solicitudes</b>'}</span></div>`).join('')}</div>
+    <p class="hint" style="margin:8px 0 2px"><b>Por perfil:</b> cualquier persona con el perfil marcado puede dar el REVISÓ, también quien reciba ese perfil más adelante.</p>
+    ${Object.entries(D).filter(([id]) => id !== 'admin').map(([id, x]) => { const quien = Object.keys(P).filter(e => P[e] === id); return `<label class="limp-item"><input type="checkbox" data-rev-perfil="${esc(id)}" ${RP.includes(id) ? 'checked' : ''} ${dis}><span><b>${esc(x.nombre)}</b>${RP.includes(id) ? `<br><small>${quien.length ? esc(quien.map(nombreCorto).join(', ')) : 'Todavía nadie tiene este perfil'}${(x.p || {}).apS ? '' : ' · <b style="color:#b42318">⚠ este perfil no tiene activado aprobar solicitudes (se activa en Perfiles)</b>'}</small>` : ''}</span></label>`; }).join('')}
+    <p class="hint" style="margin:8px 0 2px"><b>Personas</b>${RP.length ? ' (además de los perfiles marcados)' : ''}:</p>
+    <div class="list">${R.length ? '' : '<div class="item"><span class="s">Ninguna fuera de los perfiles marcados.</span></div>'}${R.map(e => `<div class="item"><span class="t">${esc(nombreCorto(e))}</span><span class="a">${R.length > 1 || RP.length ? `<button class="btn" data-act="rev-quitar" data-e="${esc(e)}" ${dis}>Quitar</button>` : ''}</span><span class="s" style="grid-column:1/-1">${esc(e)}${permisosDe(e).apS ? '' : ' · <b style="color:#b42318">⚠ su perfil no aprueba solicitudes</b>'}</span></div>`).join('')}</div>
     <label class="field"><span>Agregar a la revisión final</span><select data-rev-agregar="1" ${dis}><option value="">Elegir persona…</option>${optPersona('', todos.filter(e => !R.includes(e)))}</select></label></div>`;
   // v1.20: quién revisa las legalizaciones según el anticipo
   { const RL = revLegDe(), sel = (k, t, sub) => `<label class="field"><span>${t}</span><select data-rev-leg="${k}" ${dis}>${optPersona(RL[k], [...new Set([RL[k], ...todos])].filter(Boolean))}</select></label><p class="hint" style="margin:-4px 0 6px">${sub}${RL[k] && RL[k] !== ADMIN_CORREO && !permisosDe(RL[k]).apL ? ' <b style="color:#b42318">⚠ Esta persona no tiene un perfil que revise legalizaciones.</b>' : ''}</p>`;
@@ -6436,10 +6449,10 @@ async function guardarAreas(parcial, msg) {
   if (!puede('usr')) return;
   areaEstado = { estado: 'guardando' }; render();
   try {
-    const base = { areas: areasCfg(), areaDe: central().areaDe || {}, revisores: revisoresLista() };
+    const base = { areas: areasCfg(), areaDe: central().areaDe || {}, revisores: revFijosLista() };
     await guardarCentral({ ...base, ...parcial });
     // Quien queda de líder o en la revisión final necesita un perfil que apruebe solicitudes
-    const nuevos = [...(porPerfil() ? Object.values(central().liderPerfil || {}) : Object.values(areasCfg()).map(a => a.lider)), ...revisoresLista()].filter(e => e && e !== ADMIN_CORREO && !permisosDe(e).apS);
+    const nuevos = [...(porPerfil() ? Object.values(central().liderPerfil || {}) : Object.values(areasCfg()).map(a => a.lider)), ...revFijosLista()].filter(e => e && e !== ADMIN_CORREO && !permisosDe(e).apS);
     for (const e of Object.values(revLegDe())) if (e && e !== ADMIN_CORREO && !permisosDe(e).apL && !nuevos.includes(e)) nuevos.push(e);
     if (nuevos.length) { const mapa = { ...perfilesMapa() }; for (const e of nuevos) if (rolDeCorreo(e) === 'ing') mapa[e] = 'lider'; await guardarCentral({ perfiles: mapa }); if (esAdminPrincipal()) await guardarAprobadores(aprobadoresDePerfiles()); fbSubirAcceso(); }
     areaEstado = { estado: 'ok', msg: msg + (nuevos.some(e => rolDeCorreo(e) === 'lider') ? ' Se le puso el perfil Líder a quien no podía aprobar.' : '') }; toast('Guardado');
@@ -7116,6 +7129,8 @@ const liderDe = e => { e = String(e || '').toLowerCase(); const C = central(), m
 const porPerfil = () => !!central().liderPerfil; // v1.21: ya no hay áreas: aprueba quien se eligió para el perfil
 const lideresLista = () => central().lideres || [];
 const revisoresLista = () => central().revisores || [REVISOR_BASE];
+const revPerfilesLista = () => central().revPerfiles || [];
+const revFijosLista = () => Array.isArray(central().revFijos) ? central().revFijos : revisoresLista();
 const esRevisor = e => String(e || '').toLowerCase() === ADMIN_CORREO || revisoresLista().includes(String(e || '').toLowerCase());
 const solPaso = x => x.estado === 'pendiente' ? (Number(x.paso) === 2 ? 2 : 1) : 0;
 const solLider = x => typeof x.lider === 'string' ? x.lider : liderDe(x.email);
@@ -7686,7 +7701,7 @@ document.addEventListener('click', async e => {
     case 'aprob-quitar': guardarAprobadores(listaAprob().filter(c => c !== t.dataset.c)); break;
     case 'area-agregar': { const n = ($('#area-nueva')?.value || '').trim().slice(0, 40); if (!n) { toast('Escriba el nombre del área'); break; } const A = JSON.parse(JSON.stringify(areasCfg())); if (Object.values(A).some(a => a.nombre.toLowerCase() === n.toLowerCase())) { toast('Esa área ya existe'); break; } let id = n.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 20) || 'area'; if (id.length < 2) id += '_a'; while (A[id]) id = id.slice(0, 18) + '_' + Math.floor(Math.random() * 9); A[id] = { nombre: n, lider: '' }; guardarAreas({ areas: A }, `Área ${n} agregada. Elija su líder.`); break; }
     case 'area-quitar': { const A = JSON.parse(JSON.stringify(areasCfg())); delete A[t.dataset.id]; guardarAreas({ areas: A }, 'Área quitada.'); break; }
-    case 'rev-quitar': { const l = revisoresLista().filter(e => e !== t.dataset.e); if (!l.length) break; guardarAreas({ revisores: l }, `${nombreCorto(t.dataset.e)} ya no hace la revisión final.`); break; }
+    case 'rev-quitar': { const l = revFijosLista().filter(e => e !== t.dataset.e); if (!l.length && !revPerfilesLista().length) break; guardarAreas({ revisores: l, revFijos: l }, `${nombreCorto(t.dataset.e)} ya no hace la revisión final.`); break; }
     case 'perfil-agregar': { const c = ($('#perfil-nuevo')?.value || '').trim().toLowerCase(); if (!correoValido(c)) { toast('Escriba un correo válido'); break; } if (c === ADMIN_CORREO) { toast('Esa cuenta es el administrador principal'); break; } guardarPerfil(c, $('#perfil-nuevo-r').value); break; }
     case 'panel-ir': cerrarMenu(); ponerModoAdmin(true); tab = 'inicio'; ADM.vista = t.dataset.v || 'leg'; if (t.dataset.t) ADM.tipo = t.dataset.t; if (t.dataset.f) { ADM.filtro = t.dataset.f; SOL.filtro = t.dataset.f; } ADM.abierta = ''; SOL.admAbierta = ''; CURSO.abierto = ''; ADM.devolviendo = false; if (ADM.vista !== 'leg') cursoIniciar(); render(); window.scrollTo(0, 0); break;
     case 'nc-guardar': ncGuardar(); break;
@@ -7986,7 +8001,10 @@ document.addEventListener('change', async e => {
   if (el.id === 'pag-per') { PAGV.per = el.value; PAGV.abierta = ''; render(); return; }
   if (el.dataset.revLeg) { const R = { ...(central().revLeg || {}), [el.dataset.revLeg]: el.value }; guardarAreas({ revLeg: R }, `${nombreCorto(el.value)} revisará las legalizaciones con ${el.dataset.revLeg === 'ing' ? 'anticipo a la tarjeta de ingeniería' : 'anticipo a la cuenta del empleado o sin anticipo'}.`); return; }
   if (el.dataset.areaDe) { const D = { ...(central().areaDe || {}) }; if (el.value) D[el.dataset.areaDe] = el.value; else delete D[el.dataset.areaDe]; guardarAreas({ areaDe: D }, `${nombreCorto(el.dataset.areaDe)}: ${el.value ? (areasCfg()[el.value] || {}).nombre : 'sin área'}.`); return; }
-  if (el.dataset.revAgregar) { if (!el.value) return; guardarAreas({ revisores: [...revisoresLista(), el.value] }, `${nombreCorto(el.value)} hace la revisión final.`); return; }
+  if (el.dataset.revPerfil) { const id = el.dataset.revPerfil, l = revPerfilesLista().filter(x => x !== id).concat(el.checked ? [id] : []), f = revFijosLista();
+    if (!l.length && !f.length) { el.checked = true; toast('Deje al menos una persona o un perfil en la revisión final'); return; }
+    guardarAreas({ revPerfiles: l, revFijos: f }, el.checked ? `Todas las personas con el perfil ${nombrePerfil(id)} pueden hacer la revisión final.` : `El perfil ${nombrePerfil(id)} ya no hace la revisión final.`); return; }
+  if (el.dataset.revAgregar) { if (!el.value) return; { const l = [...revFijosLista(), el.value]; guardarAreas({ revisores: l, revFijos: l }, `${nombreCorto(el.value)} hace la revisión final.`); return; } }
   if (el.dataset.perm && PERFED) { perfLeerForm(); if (el.dataset.perm === 'via') render(); return; }
   if (el.dataset.sf === 'viajeId' && SOL.form) { const v = S.viajes.find(x => x.id === el.value); if (v) Object.assign(SOL.form, { cliente: v.cliente || '', cot: v.cot || '', servicio: v.servicio || '', os: v.os || '', ciudad: v.ciudad || SOL.form.ciudad, inicio: v.inicio || SOL.form.inicio, fin: v.fin || SOL.form.fin, centroCosto: v.centroCosto || SOL.form.centroCosto }); const y = window.scrollY; render(); window.scrollTo(0, y); }
   if ((el.dataset.sf === 'inicio' || el.dataset.sf === 'fin') && SOL.form) { const f = SOL.form; if (f.inicio && (!f.fin || f.fin < f.inicio)) f.fin = f.inicio; const n = solDias(f.inicio, f.fin); f.lineas.forEach(a => { if (a.auto) a.n = solDiasDe(a.c, n); }); const y = window.scrollY; render(); window.scrollTo(0, y); }
