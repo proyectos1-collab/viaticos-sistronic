@@ -1435,6 +1435,7 @@ async function notiActivar() {
   else if (p === 'denied') toast('Las notificaciones están bloqueadas. Actívelas en los ajustes del navegador para este sitio.', 4500);
   render(); try { const sh = $('.avisos-sheet'); if (sh) abrirAvisos(); } catch {}
 }
+// 1.35: al abrir una notificación queda leída y sale de la campana (ya no hay "Notificaciones anteriores")
 function notiAbrir(id) {
   notiCargar(); const it = NOTI.lista.find(x => x.id === id); if (!it) return;
   it.leido = true; notiGuardar(); cerrarSheet(); cerrarMenu();
@@ -1590,7 +1591,6 @@ function abrirAvisos() {
   $('#sheet').innerHTML = `<div class="sheet-back" data-close="1"><div class="sheet anim avisos-sheet">
     <div class="sheet-head"><h3>Avisos${l.length ? ` (${l.length})` : ''}</h3><button class="x" data-close="1" aria-label="Cerrar">×</button></div>
     ${l.length ? `<div class="avisos-l">${l.map(a => a.h).join('')}</div>${notiNoLeidas().length ? '<div class="row" style="margin:-4px 0 10px"><button class="btn" data-act="noti-leidas">Marcar notificaciones como leídas</button></div>' : ''}` : '<div class="empty" style="margin-bottom:12px">🎉 No tiene avisos pendientes.</div>'}
-    ${(() => { const r = NOTI.lista.filter(x => x.leido).slice(0, 5); return r.length ? `<h2>Notificaciones anteriores</h2><div class="avisos-l">${r.map(n => `<button class="note noti-it leido" data-act="noti-ir" data-id="${esc(n.id)}"><b>${esc(n.titulo)}</b>${n.cuerpo ? `<small>${esc(n.cuerpo)}</small>` : ''}<small class="noti-f">${esc(haceCuanto(n.f))}</small></button>`).join('')}</div>` : ''; })()}
     ${!puede('sync') ? '' : `<h2>Estado</h2><div class="avisos-l"><div>${syncDotHTML() || '<span class="hint">Sus gastos se guardan en este equipo.</span>'}</div>${vivoActivo() && /vivo ok/.test(vivoChipHTML(v)) ? vivoChipHTML(v) : ''}</div>`}
   </div></div>`;
 }
@@ -5556,7 +5556,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.34 (03/12/2026)';
+const APP_VERSION = '1.35 (04/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
