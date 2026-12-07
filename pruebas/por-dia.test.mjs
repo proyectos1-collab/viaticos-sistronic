@@ -37,6 +37,13 @@ const R = await p.evaluate(async () => {
   out.nuevoSinCambio = await porDiaCompactar(await JSZip.loadAsync(nuevo));
   // un libro sin la tabla (Resumen de cortes u otro Excel) no se toca
   const otro = new JSZip(); otro.file('xl/worksheets/sheet2.xml', '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData/></worksheet>'); out.otro = await porDiaCompactar(otro);
+  // 1.43: viaje largo (5 de agosto a 3 de diciembre) con gastos el 2 de diciembre: la tabla vieja (31 días desde el inicio) quedaba vacía
+  const vl = { ...v, id: 'pdl', inicio: '2026-08-05', fin: '2026-12-03', gastos: [g('l1', '2026-12-02', 14000), g('l2', '2026-12-02', 16000), g('l3', '2026-12-02', 62500)] };
+  const largo = new Uint8Array(await (await exportarExcel(true, vl)).blob.arrayBuffer()); out.largo = await leer(largo);
+  const zl = await JSZip.loadAsync(largo), hl = hojaXML(await zl.file('xl/worksheets/sheet2.xml').async('string'));
+  for (let i = 0; i < 31; i++) ['K', 'L', 'M', 'N'].forEach(c => hl.set(c + (5 + i), '')); hl.set('L36', 0); hl.set('M36', 0); hl.set('L37', 92500); hl.set('M38', 0); hl.set('L38', '');
+  zl.file('xl/worksheets/sheet2.xml', hl.xml()); out.largoVacio = await leer(await zl.generateAsync({ type: 'uint8array' }));
+  out.largoCambio = await porDiaCompactar(zl); out.largoArreglado = await leer(await zl.generateAsync({ type: 'uint8array' }));
   const b64 = u => { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); };
   out.b64 = { nuevo: b64(nuevo), viejo: b64(viejo), arreglado: b64(arreglado) };
   return out;
@@ -58,6 +65,9 @@ t('no cambia la legalización FO-AD-03 ni el detalle de gastos', R.otrasIguales)
 t('pasarlo dos veces no cambia nada', R.segunda === false);
 t('un Excel ya nuevo no se vuelve a subir', R.nuevoSinCambio === false);
 t('un Excel sin esa tabla no se toca', R.otro === false);
+console.log('Viaje de más de 31 días');
+t('Excel nuevo: sale el 2 de diciembre con 92.500 en 3 gastos', fechas(R.largo) === String(S(32)) && R.largo.filas[0][1] === 92500 && R.largo.filas[0][2] === 3 && R.largo.fuera === 0, JSON.stringify(R.largo));
+t('el Excel de Drive que quedó vacío se arregla desde los gastos', R.largoVacio.filas.length === 0 && R.largoCambio === true && fechas(R.largoArreglado) === String(S(32)) && R.largoArreglado.tot === 92500 && R.largoArreglado.fuera === 0, JSON.stringify(R.largoArreglado));
 t('sin errores en la página', !errs.length, errs.join(' | '));
 if (OUT) for (const [k, x] of Object.entries(R.b64)) fs.writeFileSync(path.join(OUT, `por-dia-${k}.xlsx`), Buffer.from(x, 'base64'));
 await b.close(); srv.close();
