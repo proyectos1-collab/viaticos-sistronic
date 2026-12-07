@@ -4604,22 +4604,32 @@ async function editarExcelDrive(id, fn, mantener) {
 /* 1.42: los Excel que ya están en Drive (en curso, enviados, revisados y aprobados) pasan a mostrar en "Gastos por día" solo los días
    con gastos. Solo se reacomoda esa tabla de la hoja Resumen: no cambian los gastos, las firmas, el consecutivo, la nota contable ni el estado. */
 async function porDiaCompactar(zip) {
-  const p = 'xl/worksheets/sheet2.xml'; if (!zip.file(p)) return false;
-  const xml = await zip.file(p).async('string');
+  const p = 'xl/worksheets/sheet2.xml', p1 = 'xl/worksheets/sheet1.xml'; if (!zip.file(p) || !zip.file(p1)) return false;
   let ss = []; if (zip.file('xl/sharedStrings.xml')) { const d = new DOMParser().parseFromString(await zip.file('xl/sharedStrings.xml').async('string'), 'application/xml'); ss = [...d.getElementsByTagNameNS(NS_MAIN, 'si')].map(x => x.textContent); }
-  const doc = new DOMParser().parseFromString(xml, 'application/xml'), cel = new Map();
-  for (const c of doc.getElementsByTagNameNS(NS_MAIN, 'c')) cel.set(c.getAttribute('r'), c);
-  const val = ref => { const c = cel.get(ref); if (!c) return ''; const t = c.getAttribute('t'), v = c.getElementsByTagNameNS(NS_MAIN, 'v')[0];
-    if (t === 'inlineStr') return c.textContent; if (!v || v.textContent === '') return ''; if (t === 's') return ss[+v.textContent] || ''; if (t === 'str' || t === 'e' || t === 'b') return v.textContent; return Number(v.textContent); };
-  if (!/GASTOS POR D/i.test(String(val('K3')))) return false; // no es el Resumen de la legalización
-  const filas = []; for (let r = 5; r <= 35; r++) { const k = val('K' + r); if (k !== '' && typeof k === 'number') filas.push({ k, l: Number(val('L' + r)) || 0, m: Number(val('M' + r)) || 0 }); }
-  const quedan = filas.filter(x => x.l || x.m);
-  if (quedan.length === filas.length && String(val('K39')) === NOTA_POR_DIA) return false; // ya estaba así
-  const h = hojaXML(xml), tot = sum(quedan, x => x.l);
-  for (let i = 0; i < 31; i++) { const r = 5 + i, x = quedan[i];
-    if (!x) { ['K', 'L', 'M', 'N'].forEach(c => h.set(c + r, '')); continue; }
-    h.set('K' + r, x.k); h.set('L' + r, x.l); h.set('M' + r, x.m); h.set('N' + r, tot ? x.l / tot : ''); }
-  h.set('K39', NOTA_POR_DIA);
+  const lector = xml => { const doc = new DOMParser().parseFromString(xml, 'application/xml'), cel = new Map();
+    for (const c of doc.getElementsByTagNameNS(NS_MAIN, 'c')) cel.set(c.getAttribute('r'), c);
+    const val = ref => { const c = cel.get(ref); if (!c) return ''; const t = c.getAttribute('t'), v = c.getElementsByTagNameNS(NS_MAIN, 'v')[0];
+      if (t === 'inlineStr') return c.textContent; if (!v || v.textContent === '') return ''; if (t === 's') return ss[+v.textContent] || ''; if (t === 'str' || t === 'e' || t === 'b') return v.textContent; return Number(v.textContent); };
+    return { val, filas: [...cel.keys()] }; };
+  const xml = await zip.file(p).async('string'), R2 = lector(xml);
+  if (!/GASTOS POR D/i.test(String(R2.val('K3')))) return false; // no es el Resumen de la legalización
+  // 1.42.1: se arma de nuevo desde los gastos de la hoja Control de Gastos (fecha en B, valor en G desde la fila 14),
+  // porque la tabla vieja solo cubría los primeros 31 días del viaje y en viajes largos quedaba vacía.
+  const R1 = lector(await zip.file(p1).async('string'));
+  const ini = typeof R1.val('I2') === 'number' ? Math.floor(R1.val('I2')) : null, fin = typeof R1.val('I3') === 'number' ? Math.floor(R1.val('I3')) : null;
+  const m = new Map(); let total = 0;
+  const filasG = [...new Set(R1.filas.map(r => +(r.match(/^[A-Z]+(\d+)$/) || [])[1]).filter(n => n >= 14))].sort((a, b) => a - b);
+  for (const r of filasG) { const f = R1.val('B' + r), x = Number(R1.val('G' + r)) || 0; if (typeof f !== 'number' || !f) continue; total += x;
+    const d = Math.floor(f); if ((ini != null && d < ini) || (ini != null && fin != null && d > fin) || (ini != null && fin == null && d !== ini)) continue;
+    const o = m.get(d) || { k: d, l: 0, m: 0 }; o.l += x; o.m++; m.set(d, o); }
+  const dias = [...m.values()].sort((a, b) => a.k - b.k).slice(0, 31), totD = sum(dias, x => x.l), nD = sum(dias, x => x.m);
+  const mayor = dias.reduce((a, x) => x.l > (a ? a.l : 0) ? x : a, null);
+  const quiere = {};
+  for (let i = 0; i < 31; i++) { const r = 5 + i, x = dias[i]; quiere['K' + r] = x ? x.k : ''; quiere['L' + r] = x ? x.l : ''; quiere['M' + r] = x ? x.m : ''; quiere['N' + r] = x ? (totD ? x.l / totD : '') : ''; }
+  Object.assign(quiere, { L36: totD, M36: nD, L37: total - totD, L38: mayor ? mayor.k : '', M38: mayor ? mayor.l : 0, K39: NOTA_POR_DIA });
+  const igual = (a, b) => typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) < 1e-9 : String(a) === String(b);
+  if (Object.entries(quiere).every(([r, x]) => igual(R2.val(r), x))) return false; // ya estaba bien
+  const h = hojaXML(xml); for (const [r, x] of Object.entries(quiere)) h.set(r, x);
   zip.file(p, h.xml()); return true;
 }
 // Lista (con páginas) lo que hay dentro de una carpeta de Drive
@@ -4744,7 +4754,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.42 (07/12/2026)';
+const APP_VERSION = '1.43 (07/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
