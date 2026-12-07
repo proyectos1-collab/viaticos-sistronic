@@ -275,6 +275,13 @@ function resumen(v) {
   const porProv = [...pm.values()].sort((x, y) => y.t - x.t);
   return { I, porConcepto, totalConc, porSub, dias, totDias, fuera, mayor, porProv, tiquetes };
 }
+// 1.42: días del viaje (inicio a fin) en que hubo gastos, en orden; si el viaje no tiene fechas, todos los días con gastos
+function diasConGastos(v, gs) {
+  const a = v.inicio || '', b = v.fin || '', m = new Map();
+  gs.forEach(g => { const f = g.fecha; if (!f || (a && f < a) || (a && b && f > b) || (a && !b && f !== a)) return; const o = m.get(f) || { f, t: 0, n: 0 }; o.t += Number(g.valor) || 0; o.n++; m.set(f, o); });
+  return [...m.values()].sort((x, y) => x.f.localeCompare(y.f));
+}
+const NOTA_POR_DIA = 'La tabla muestra solo los días del viaje en que hubo gastos (máx. 31). \'Fuera del rango\' muestra gastos con fechas fuera de las fechas del viaje.';
 function facturas(v) {
   const gs = conValor(v);
   const por = {};
@@ -2992,17 +2999,17 @@ async function exportarExcel(soloGenerar, vx) {
     if (!subs.length) h2.set('F6', 'Sin registros');
     subs.forEach((o, i) => { const r = 6 + i; h2.set('F' + r, o.c); h2.set('G' + r, o.s); h2.set('H' + r, o.n); h2.set('I' + r, o.t); });
     h2.set('H5', sum(subs, o => o.n)); h2.set('I5', sum(subs, o => o.t));
-    // Por día
-    const ini = parseISO(v.inicio), fin = parseISO(v.fin); let totD = 0, nD = 0, mayor = null;
+    // Por día — 1.42: solo los días del viaje en que hubo gastos (pedido de Andres); sin fechas de viaje, todos los días con gastos
+    const PD = diasConGastos(v, cv); let totD = 0, nD = 0, mayor = null;
     for (let i = 0; i < 31; i++) {
-      const r = 5 + i, d = ini ? new Date(ini.getFullYear(), ini.getMonth(), ini.getDate() + i) : null;
-      if (!d || (i > 0 && (!fin || d > fin))) { ['K', 'L', 'M', 'N'].forEach(c => h2.set(c + r, '')); continue; }
-      const iso = toISO(d), del = cv.filter(g => g.fecha === iso), t = sum(del, g => g.valor);
-      h2.set('K' + r, serial(iso)); h2.set('L' + r, t); h2.set('M' + r, del.length); totD += t; nD += del.length;
-      if (t > (mayor ? mayor.t : 0)) mayor = { iso, t };
+      const r = 5 + i, x = PD[i];
+      if (!x) { ['K', 'L', 'M', 'N'].forEach(c => h2.set(c + r, '')); continue; }
+      h2.set('K' + r, serial(x.f)); h2.set('L' + r, x.t); h2.set('M' + r, x.n); totD += x.t; nD += x.n;
+      if (x.t > (mayor ? mayor.t : 0)) mayor = { iso: x.f, t: x.t };
     }
-    for (let i = 0; i < 31; i++) { const r = 5 + i, c = ini ? new Date(ini.getFullYear(), ini.getMonth(), ini.getDate() + i) : null; if (c && (i === 0 || (fin && c <= fin))) { const t = sum(cv.filter(g => g.fecha === toISO(c)), g => g.valor); h2.set('N' + r, totD ? t / totD : ''); } }
+    PD.slice(0, 31).forEach((x, i) => h2.set('N' + (5 + i), totD ? x.t / totD : ''));
     h2.set('L36', totD); h2.set('M36', nD); h2.set('L37', tot - totD); h2.set('L38', mayor ? serial(mayor.iso) : ''); h2.set('M38', mayor ? mayor.t : 0);
+    h2.set('K39', NOTA_POR_DIA);
     // Por proveedor
     const mp = new Map(); cv.filter(g => g.proveedor).forEach(g => { const o = mp.get(g.proveedor) || { p: g.proveedor, t: 0, n: 0 }; o.t += Number(g.valor) || 0; o.n++; mp.set(g.proveedor, o); });
     const provs = [...mp.values()].sort((a, b) => b.t - a.t);
@@ -3810,7 +3817,7 @@ const vivoLS = (id, val) => { const k = 'vivo:' + id; return val === undefined ?
 const vivoCandidato = v => !viajeBloqueado(v) && (!!v.driveVivo || v.id === S.activo);
 function firmaVivo(v) {
   const { driveVivo, ...r } = v; let mov = []; try { mov = movimientosAnt(v); } catch {}
-  const { logo, ...emp } = empresaCfg(); return hashStr(JSON.stringify([r, mov, emp, String(logo || '').length, carpetaProyecto(v)]));
+  const { logo, ...emp } = empresaCfg(); return hashStr(JSON.stringify([r, mov, emp, String(logo || '').length, carpetaProyecto(v), 'pd142'])); // 1.42: 'pd142' hace que cada viaje en curso vuelva a subir su Excel una vez (gastos por día solo con días con gastos)
 }
 const firmaPDFVivo = v => hashStr(JSON.stringify(vistaAbierta(v).gastos.filter(g => g.foto).map(g => [g.id, g.fotoV, g.valor, g.proveedor, g.razon, g.concepto, g.fecha, g.detalle])));
 const vivoPendiente = v => { const st = vivoLS(v.id); return !v.driveVivo || st.firma !== firmaVivo(v) || st.pdf !== firmaPDFVivo(v); };
@@ -4578,8 +4585,10 @@ function vLegRecorrido(f) {
 }
 async function firmarExcelAprobado(id, texto) { await editarExcelDrive(id, zip => firmaAprobadoEnExcel(zip, S.firma, texto)); }
 // Abre un Excel FO-AD-03 de Drive, lo cambia con fn(zip) y lo vuelve a subir (quita y vuelve a poner el bloqueo de solo lectura)
-async function editarExcelDrive(id, fn) {
+async function editarExcelDrive(id, fn, mantener) {
   const t = await GW.pedir();
+  // 1.42: con "mantener" se deja la protección del archivo como estaba (no se le pone la de aprobada a uno en curso)
+  let antes = null; if (mantener) { try { antes = ((await GW.api('GET', `${DRIVE}/${id}?supportsAllDrives=true&fields=contentRestrictions`)).contentRestrictions || []).find(x => x.readOnly) || null; } catch {} }
   const r = await fetch(`${DRIVE}/${id}?alt=media&supportsAllDrives=true`, { headers: { Authorization: 'Bearer ' + t } });
   if (!r.ok) throw new Error('No se pudo abrir el Excel (' + r.status + ')');
   const JSZip = await cargarScript('vendor/jszip.min.js', 'JSZip'), zip = await JSZip.loadAsync(await r.arrayBuffer());
@@ -4589,7 +4598,69 @@ async function editarExcelDrive(id, fn) {
   const restr = ro => GW.api('PATCH', `${DRIVE}/${id}?supportsAllDrives=true&fields=id`, JSON.stringify({ contentRestrictions: [ro ? { readOnly: true, reason: 'Legalización aprobada desde la app Viáticos Sistronic. No modificar.' } : { readOnly: false }] }), 'application/json; charset=UTF-8');
   await restr(false).catch(() => {});
   await GW.api('PATCH', `https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=media&supportsAllDrives=true&fields=id`, new Blob([bytes], { type: mime }), mime);
-  await restr(true).catch(() => {});
+  if (!mantener) await restr(true).catch(() => {});
+  else if (antes) await GW.api('PATCH', `${DRIVE}/${id}?supportsAllDrives=true&fields=id`, JSON.stringify({ contentRestrictions: [{ readOnly: true, reason: antes.reason || 'Archivo de la app Viáticos Sistronic. No modificar.' }] }), 'application/json; charset=UTF-8').catch(() => {});
+}
+/* 1.42: los Excel que ya están en Drive (en curso, enviados, revisados y aprobados) pasan a mostrar en "Gastos por día" solo los días
+   con gastos. Solo se reacomoda esa tabla de la hoja Resumen: no cambian los gastos, las firmas, el consecutivo, la nota contable ni el estado. */
+async function porDiaCompactar(zip) {
+  const p = 'xl/worksheets/sheet2.xml'; if (!zip.file(p)) return false;
+  const xml = await zip.file(p).async('string');
+  let ss = []; if (zip.file('xl/sharedStrings.xml')) { const d = new DOMParser().parseFromString(await zip.file('xl/sharedStrings.xml').async('string'), 'application/xml'); ss = [...d.getElementsByTagNameNS(NS_MAIN, 'si')].map(x => x.textContent); }
+  const doc = new DOMParser().parseFromString(xml, 'application/xml'), cel = new Map();
+  for (const c of doc.getElementsByTagNameNS(NS_MAIN, 'c')) cel.set(c.getAttribute('r'), c);
+  const val = ref => { const c = cel.get(ref); if (!c) return ''; const t = c.getAttribute('t'), v = c.getElementsByTagNameNS(NS_MAIN, 'v')[0];
+    if (t === 'inlineStr') return c.textContent; if (!v || v.textContent === '') return ''; if (t === 's') return ss[+v.textContent] || ''; if (t === 'str' || t === 'e' || t === 'b') return v.textContent; return Number(v.textContent); };
+  if (!/GASTOS POR D/i.test(String(val('K3')))) return false; // no es el Resumen de la legalización
+  const filas = []; for (let r = 5; r <= 35; r++) { const k = val('K' + r); if (k !== '' && typeof k === 'number') filas.push({ k, l: Number(val('L' + r)) || 0, m: Number(val('M' + r)) || 0 }); }
+  const quedan = filas.filter(x => x.l || x.m);
+  if (quedan.length === filas.length && String(val('K39')) === NOTA_POR_DIA) return false; // ya estaba así
+  const h = hojaXML(xml), tot = sum(quedan, x => x.l);
+  for (let i = 0; i < 31; i++) { const r = 5 + i, x = quedan[i];
+    if (!x) { ['K', 'L', 'M', 'N'].forEach(c => h.set(c + r, '')); continue; }
+    h.set('K' + r, x.k); h.set('L' + r, x.l); h.set('M' + r, x.m); h.set('N' + r, tot ? x.l / tot : ''); }
+  h.set('K39', NOTA_POR_DIA);
+  zip.file(p, h.xml()); return true;
+}
+// Lista (con páginas) lo que hay dentro de una carpeta de Drive
+async function hijosTodos(id) {
+  const out = []; let pt = '';
+  do { const r = await GW.api('GET', `${DRIVE}?${GW.TODAS}&pageSize=200&fields=nextPageToken,files(id,name,mimeType)&q=${encodeURIComponent(`'${id}' in parents and trashed = false`)}${pt ? '&pageToken=' + encodeURIComponent(pt) : ''}`); out.push(...(r.files || [])); pt = r.nextPageToken || ''; } while (pt);
+  return out;
+}
+let XPD = null; // avance de "Actualizar los Excel que ya están en Drive"
+async function porDiaActualizarTodo() {
+  if (!esAdminPrincipal() || (XPD && XPD.estado === 'corriendo')) return;
+  XPD = { estado: 'corriendo', msg: 'Buscando los Excel…', hechos: 0, igual: 0, fallos: [], total: 0 }; render();
+  const esLeg = n => /\.xlsx$/i.test(n || '') && !/^Resumen de cortes/i.test(n || '');
+  const ids = new Map();
+  try {
+    await admCargar();
+    for (const f of ADM.fichas || []) for (const a of (f.d && f.d.archivos) || []) if (a.id && !a.pdf && esLeg(a.nombre)) ids.set(a.id, a.nombre);
+    for (const v of S.viajes) if (v.driveVivo && v.driveVivo.xlsxId) ids.set(v.driveVivo.xlsxId, v.driveVivo.xlsxNombre || 'Excel');
+    const cm = comunCfg();
+    if (cm) { const cola = [cm.id], vistas = new Set(); while (cola.length && vistas.size < 3000) { const id = cola.shift(); if (vistas.has(id)) continue; vistas.add(id);
+      for (const f of await hijosTodos(id)) { if (f.mimeType === 'application/vnd.google-apps.folder') cola.push(f.id); else if (esLeg(f.name)) ids.set(f.id, f.name); }
+      XPD.msg = `Buscando los Excel… (${ids.size} encontrados)`; render(); } }
+  } catch (e) { XPD = { estado: 'error', msg: e.message || 'No se pudo buscar en Drive' }; render(); return; }
+  XPD.total = ids.size;
+  for (const [id, nombre] of ids) {
+    XPD.msg = `Actualizando ${XPD.hechos + XPD.igual + XPD.fallos.length + 1} de ${XPD.total}: ${nombre}`; render();
+    try { if (await editarExcelDrive(id, porDiaCompactar, true) === false) XPD.igual++; else XPD.hechos++; }
+    catch (e) { if (/formato FO-AD-03/.test(e.message || '')) XPD.igual++; else XPD.fallos.push(nombre + ': ' + (e.message || 'error')); }
+  }
+  XPD.estado = 'listo'; XPD.msg = ''; render();
+  toast(`✔ ${XPD.hechos} Excel actualizados en Drive`);
+}
+function vPorDiaCfg() {
+  const x = XPD;
+  return `<h2>Excel de Drive: gastos por día</h2><div class="card form" id="xpd-cfg">
+    <p class="hint" style="margin:0">Desde la versión 1.42, la tabla "Gastos por día" de la hoja Resumen muestra solo los días en que hubo gastos. Este botón pone igual los Excel que ya están en Drive: los viajes en curso, las legalizaciones enviadas, las revisadas y las aprobadas. Solo cambia esa tabla: no toca los gastos, las firmas, el consecutivo, la nota contable ni el estado.</p>
+    ${x && x.estado === 'corriendo' ? `<div class="note"><span class="spin"></span> ${esc(x.msg)}</div>` : ''}
+    ${x && x.estado === 'error' ? `<div class="note">⚠ ${esc(x.msg)}</div>` : ''}
+    ${x && x.estado === 'listo' ? `<div class="note ok">✔ Listo: ${x.hechos} actualizados${x.igual ? ` · ${x.igual} ya estaban bien o no son de legalización` : ''}${x.fallos.length ? ` · ${x.fallos.length} no se pudieron actualizar` : ''}.${x.fallos.length ? '<br><small>' + x.fallos.slice(0, 10).map(esc).join('<br>') + '</small>' : ''}</div>` : ''}
+    <div class="row"><button class="btn primary" data-act="xpd-todo" ${x && x.estado === 'corriendo' ? 'disabled' : ''}>Actualizar los Excel que ya están en Drive</button></div>
+  </div>`;
 }
 /* Nota contable (v80): contabilidad la pone cuando la legalización ya está aprobada */
 function vNotaContable(f) {
@@ -4673,7 +4744,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.41 (04/12/2026)';
+const APP_VERSION = '1.42 (07/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -4751,6 +4822,7 @@ function vConfig() {
   if (esAdminPrincipal() && enAndroidGoogle()) h += vLimpCfg();
   if (esAdminPrincipal() && enAndroidGoogle()) h += vHistCfg();
   if (esAdminPrincipal()) h += vDriveComunCfg();
+  if (esAdminPrincipal()) h += vPorDiaCfg();
   if (puede('emp')) h += vAvisoCentralCfg() + vEncuestaCfg() + vKmCfg();
   if (puede('emp') || haceViaticos()) h += `<h2>Empresa</h2>
   <div class="card form">
@@ -7880,6 +7952,7 @@ document.addEventListener('click', async e => {
     case 'emp-cc-quitar': EMPED.centros.splice(+t.dataset.i, 1); render(); break;
     case 'enc-guardar': encGuardar(); break;
     case 'comun-guardar': await comunGuardar(); break;
+    case 'xpd-todo': porDiaActualizarTodo(); break;
     case 'comun-quitar': admGuardar({ driveComun: null }, 'Carpeta común quitada. Cada persona vuelve a subir a su propio Drive (lo que ya se movió se queda en la carpeta común).'); break;
     case 'migc-ok': MIGC.visto = true; render(); break;
     case 'comun-abrir': try { const [, id] = await destinoDrive(viaje()); Android.openUrl('https://drive.google.com/drive/folders/' + (id || comunCfg().id)); } catch (e) { toast(e.message || 'No se pudo abrir la carpeta'); } break;
