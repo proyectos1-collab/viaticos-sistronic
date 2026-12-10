@@ -4754,9 +4754,9 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.43 (07/12/2026)';
+const APP_VERSION = '1.44 (10/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
-function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; render(); window.scrollTo(0, 0); }
+function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
   const i = $('#cfg-clave'); if (!i) return;
   let ok = false; try { ok = (await sha256(i.value)) === CLAVE_CFG; } catch (e) { $('#cfg-err').innerHTML = `<div class="note">⚠ ${esc(e.message)}</div>`; return; }
@@ -4798,6 +4798,8 @@ function vConfig() {
       <div class="pc-txt"><b>${esc(p ? p.nombre : 'Sin sesión')}</b><span>${esc(p ? p.email : '')}</span><span class="pc-perfil">Perfil: <b>${esc(esAdminPrincipal() ? 'Administrador principal' : nombrePerfil(miRol()))}</b></span></div>
       <button class="btn" data-act="logout" style="flex:0 0 auto">Cerrar sesión</button>
     </div>
+    <h2>Sus datos personales</h2>
+    <div class="card form" id="datos-cfg">${vDatosCfg()}</div>
     ${puede('sync') ? `<div class="card" id="sync-cfg" style="margin-top:12px">${vSyncCfg()}</div>` : ''}
     ${vAdminCfg()}
     ${puede('emp') ? `<h2>Conceptos de gasto</h2>
@@ -4842,6 +4844,32 @@ function vConfig() {
   if (haceViaticos()) h += vIA();
   h += `<p class="hint" style="text-align:center">Versión de la app: ${APP_VERSION}</p>`;
   return h;
+}
+/* 1.44: cada persona (todos los perfiles) cambia en Configuración sus datos personales: nombre, cédula y ciudad donde firma.
+   Se usan en Nuevo viaje, en la solicitud de viáticos, en el Excel de la legalización y en Usuarios. Los viajes en curso se
+   actualizan; los enviados o aprobados no se tocan (ya están firmados). */
+let DPER = null;
+function vDatosCfg() {
+  const P = S.perfil || {}, ult = [...S.viajes].reverse().find(x => x.trabajador) || {};
+  if (!DPER) DPER = { trabajador: P.trabajador || ult.trabajador || (perfil() || {}).nombre || '', cedula: P.cedula || ult.cedula || '', lugar: P.lugar || 'Yumbo', msg: '' };
+  const f = (k, l, extra = '') => `<label class="field"><span>${l}</span><input data-pd="${k}" value="${esc(DPER[k] || '')}" ${extra}></label>`;
+  const cambio = ['trabajador', 'cedula', 'lugar'].some(k => String(DPER[k] || '').trim() !== String(P[k] || (k === 'lugar' ? 'Yumbo' : '')).trim());
+  return `${f('trabajador', 'Nombre completo', 'autocomplete="name" placeholder="Como sale en la cédula"')}
+    <div class="grid2">${f('cedula', 'Cédula', 'inputmode="numeric" placeholder="Solo números"')}${f('lugar', 'Ciudad donde firma', 'placeholder="Ej. Yumbo"')}</div>
+    <p class="hint" style="margin:0">✉️ Correo: <b>${esc(correoActual() || '')}</b> (es su cuenta de Google, no se cambia aquí)</p>
+    <p class="hint" style="margin:0">Se usan al crear un viaje, en la solicitud de viáticos, en el Excel de la legalización y en la lista de usuarios. Al guardar, también se cambian en sus viajes en curso. Las legalizaciones ya enviadas o aprobadas no cambian.</p>
+    ${DPER.msg ? `<div class="note ${DPER.msg[0] === '✔' ? 'ok' : ''}" style="margin:0">${esc(DPER.msg)}</div>` : ''}
+    <div class="row"><button class="btn primary" data-act="pd-guardar" ${cambio ? '' : 'disabled'} id="pd-ok">Guardar datos</button></div>`;
+}
+async function guardarDatosPersonales() {
+  const d = { trabajador: String(DPER.trabajador || '').trim().replace(/\s+/g, ' '), cedula: soloDig(DPER.cedula), lugar: String(DPER.lugar || '').trim() || 'Yumbo' };
+  if (!d.trabajador) { DPER.msg = '⚠ Escriba su nombre.'; $('#datos-cfg').innerHTML = vDatosCfg(); return; }
+  if (!d.cedula) { DPER.msg = '⚠ Escriba su número de cédula.'; $('#datos-cfg').innerHTML = vDatosCfg(); return; }
+  S.perfil = Object.assign(S.perfil || {}, d);
+  let n = 0;
+  for (const v of S.viajes) { if (viajeBloqueado(v)) continue; let c = false; for (const k of ['trabajador', 'cedula', 'lugar']) if (v[k] !== d[k]) { v[k] = d[k]; c = true; } if (c) n++; }
+  await guardar(); Object.assign(DPER, d, { msg: `✔ Datos guardados${n ? `. Se actualizaron ${n} viaje${n === 1 ? '' : 's'} en curso.` : '.'}` });
+  $('#datos-cfg').innerHTML = vDatosCfg(); if (typeof fbProgramar === 'function') fbProgramar();
 }
 /* v97: el administrador busca en la carpeta de viáticos las carpetas de viajes que ya no existen en la app (de nadie)
    y escoge cuáles mandar a la papelera. Nunca se borra nada sin que él lo confirme. */
@@ -7906,6 +7934,7 @@ document.addEventListener('click', async e => {
     case 'login': loginEstado = { cargando: true, msg: '', config: false }; pintarLogin(); Android.login(); break;
     case 'login-saltar': { const el = $('#login'); if (el) el.remove(); toast('Configure el acceso a Google para activar el inicio de sesión'); break; }
     case 'logout': Android.logout(); break;
+    case 'pd-guardar': guardarDatosPersonales(); break;
     case 'mig-visto': { const m = migDe(); if (m) { m.visto = true; try { localStorage.setItem('fb:mig:' + correoActual(), JSON.stringify(m)); } catch {} } render(); break; }
     case 'sync-ahora': sincronizar(true); break;
     case 'copia-drive-ahora': (GW.valido() ? Promise.resolve() : GW.pedir()).then(() => { copiaForzar = true; return sincronizar(true); }).then(() => render()).catch(e => toast(e.message || 'No se pudo conectar con Google')); break;
@@ -8028,6 +8057,7 @@ document.addEventListener('input', e => {
   if (el.dataset.sf && SOL.form) { SOL.form[el.dataset.sf] = el.value; if (el.dataset.sf !== 'viajeId') solPintarTotales(); }
   if (el.dataset.sl !== undefined && SOL.form) { const a = SOL.form.lineas[Number(el.dataset.sl)], k = el.dataset.k; if (a) { a[k] = k === 'v' ? (el.value === '' ? 0 : parseValor(el.value)) : k === 'n' ? Math.max(0, Number(String(el.value).replace(/[^\d]/g, '')) || 0) : el.value; if (k === 'n') a.auto = false; if (k === 'c' && a.auto) { a.n = solDiasDe(a.c, solDias(SOL.form.inicio, SOL.form.fin)); const ni = $(`[data-sl="${el.dataset.sl}"][data-k="n"]`); if (ni) ni.value = a.n; } solPintarTotales(); } }
   if (el.dataset.aj !== undefined && SOL.ajuste) { const a = SOL.ajuste[Number(el.dataset.aj)], k = el.dataset.k; if (a) { a[k] = k === 'v' ? (el.value === '' ? 0 : parseValor(el.value)) : Math.max(0, Number(String(el.value).replace(/[^\d]/g, '')) || 0); const c = $('#aj-t-' + el.dataset.aj); if (c) c.textContent = fmtCOP((Number(a.v) || 0) * (Number(a.n) || 0)); const tt = $('#aj-total'); if (tt) tt.textContent = fmtCOP(solTotalLin(SOL.ajuste)); } }
+  if (el.dataset.pd && DPER) { DPER[el.dataset.pd] = el.value; DPER.msg = ''; const b = $('#pd-ok'), P = S.perfil || {}; if (b) b.disabled = !['trabajador', 'cedula', 'lugar'].some(k => String(DPER[k] || '').trim() !== String(P[k] || (k === 'lugar' ? 'Yumbo' : '')).trim()); }
   if (el.dataset.nv && NV) { NV[el.dataset.nv] = el.dataset.nv === 'antValor' ? parseValor(el.value) : el.value; nvRevisar(); }
   if (el.dataset.emp && EMPED) EMPED[el.dataset.emp] = el.dataset.emp === 'nit' ? soloDig(el.value) : el.value;
   if ((el.dataset.ant || el.dataset.vf) && viajeBloqueado(viaje())) return;
