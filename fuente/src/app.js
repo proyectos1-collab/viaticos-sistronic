@@ -4754,7 +4754,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.45 (10/12/2026)';
+const APP_VERSION = '1.46 (10/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -6701,11 +6701,25 @@ function antViaje(email, v) {
   if ([...cortes.values()].some(f => f.p.estado === 'pendiente')) x.enRevision = true;
   return x;
 }
+/* 1.46: lo que la persona tiene a favor en legalizaciones revisadas (y no se le ha pagado) se descuenta de sus anticipos sin legalizar,
+   empezando por el más viejo. Ese valor cuenta como legalizado en ese viaje (v.cruzado) y ya no se le paga en Saldos a favor. */
+function antCruzar(email, vs) {
+  let cred = sum(pagFavores().filter(x => x.e === email), x => Math.max(0, x.favor - x.pagado)); if (!cred) return vs;
+  const orden = vs.map((v, i) => [v, i]).filter(([v]) => v.pendiente > 0).sort((a, b) => String(a[0].desde || a[0].inicio).localeCompare(String(b[0].desde || b[0].inicio)));
+  const out = [...vs];
+  for (const [v, i] of orden) {
+    if (cred <= 0) break; const c = Math.min(cred, v.pendiente); cred -= c;
+    const pendiente = v.pendiente - c;
+    out[i] = { ...v, cruzado: c, legalizado: v.legalizado + c, pendiente, dias: pendiente ? v.dias : 0 };
+  }
+  return out;
+}
 function antPersonas() {
   const X = diasRecordatorio();
   return USR.lista.map(u => {
-    const vs = (u.viajes || []).filter(v => v.total > 0).map(v => antViaje(u.email, v)), t = { empleado: 0, tarjeta: 0, total: 0, legalizado: 0, pendiente: 0, pEmp: 0, pTar: 0, revision: 0, dias: 0, desde: '' };
+    const vs = antCruzar(u.email, (u.viajes || []).filter(v => v.total > 0).map(v => antViaje(u.email, v))), t = { empleado: 0, tarjeta: 0, total: 0, legalizado: 0, pendiente: 0, pEmp: 0, pTar: 0, revision: 0, dias: 0, desde: '', cruzado: 0, cruces: [] };
     for (const v of vs) {
+      if (v.cruzado) { t.cruzado += v.cruzado; t.cruces.push({ titulo: v.titulo, valor: v.cruzado }); }
       const pp = antPend(v); t.empleado += v.empleado; t.tarjeta += v.tarjeta; t.total += v.total; t.legalizado += v.legalizado; t.pendiente += v.pendiente; t.pEmp += pp.empleado; t.pTar += pp.tarjeta;
       if (v.pendiente > 0 && v.enRevision) t.revision += v.pendiente;
       if (v.pendiente > 0 && v.dias >= t.dias) { t.dias = v.dias; t.desde = v.desde || t.desde; }
@@ -6735,7 +6749,7 @@ function vAdmAnticipos() {
     <span class="s ant-dias" style="grid-column:1/-1">${t.pendiente ? `⏱ Lleva <b>${dias(t.dias)}</b> con el dinero${t.desde ? ' (desde el ' + fechaCorta(t.desde) + ')' : ''}${t.revision ? ` · ${fmtCOP(t.revision)} en revisión` : ''}` : '✔ Todo legalizado'}</span>
     <span class="s" style="grid-column:1/-1">Legalizado ${fmtCOP(t.legalizado)} de ${fmtCOP(t.total)} entregados ${ab ? '▴' : '▾'}</span></button>
     ${ab ? `<div class="ant-det">${vs.map(v => { const pp = antPend(v); return `<div class="ant-vj ${X > 0 && v.pendiente > 0 && !v.enRevision && v.dias > X ? 'tarde' : ''}"><b>${esc(v.titulo)}</b><small>${fechaCorta(v.inicio)} a ${fechaCorta(v.fin)} · ${esc(v.estado)}${v.enRevision ? ' (en revisión)' : ''}${v.centro ? ' · CC ' + esc(v.centro) : ''}</small>
-      <div class="ant-vj-n"><span>Entregado ${fmtCOP(v.total)}</span><span>Legalizado ${fmtCOP(v.legalizado)}</span>${v.pendiente ? `<span>💳 ${fmtCOP(pp.empleado)}</span><span>🛠️ ${fmtCOP(pp.tarjeta)}</span>` : ''}<span><b>Sin legalizar ${fmtCOP(v.pendiente)}</b>${v.pendiente && v.dias ? ` · ${dias(v.dias)}` : ''}</span></div></div>`; }).join('')}
+      <div class="ant-vj-n"><span>Entregado ${fmtCOP(v.total)}</span><span>Legalizado ${fmtCOP(v.legalizado)}${v.cruzado ? ` <small>(🔁 ${fmtCOP(v.cruzado)} cruzado con su saldo a favor)</small>` : ''}</span>${v.pendiente ? `<span>💳 ${fmtCOP(pp.empleado)}</span><span>🛠️ ${fmtCOP(pp.tarjeta)}</span>` : ''}<span><b>Sin legalizar ${fmtCOP(v.pendiente)}</b>${v.pendiente && v.dias ? ` · ${dias(v.dias)}` : ''}</span></div></div>`; }).join('')}
       ${rec && t.pendiente > 0 && u.email !== ADMIN_CORREO ? `<div class="row" style="margin:8px 0 0"><button class="btn ${tarde ? 'primary' : ''}" data-act="rec-enviar" data-e="${esc(u.email)}" ${m === 'enviando' ? 'disabled' : ''}>✉ Enviar recordatorio</button></div>` : ''}
       ${m && m !== 'enviando' ? `<div class="hint" style="margin:6px 0 0">${esc(m)}</div>` : m === 'enviando' ? '<div class="hint"><span class="spin"></span> Enviando…</div>' : ''}</div>` : ''}
   </div>`; }).join('')}</div>
@@ -6771,9 +6785,8 @@ function fbEscucharPagos() {
 const pagosVivos = () => Object.values(PAGOS).filter(p => !p.anulado);
 const pagFecha = p => p.fecha || (p.creado && p.creado.toDate ? p.creado.toDate().toISOString() : '');
 // Lo que se le debe a cada persona, por legalización
-function pagLista() {
-  // 1.45: si la persona todavía tiene anticipos sin legalizar (en cualquier viaje), su saldo a favor queda "En espera" y no sale en Por pagar
-  const sinLeg = {}; for (const x of antPersonas()) if (x.t.pendiente > 0) sinLeg[x.u.email] = x.t.pendiente;
+// Saldos a favor de las legalizaciones revisadas (sin repetir los cortes que ya trae una final), con lo que ya se pagó
+function pagFavores() {
   const fichas = ADM.fichas.filter(f => f.fs && f.p.estado === 'aprobado'); // 1.33: solo las revisadas (y cerradas)
   const finales = new Set(fichas.filter(f => f.d.clase === 'final').map(f => duenoFicha(f) + '|' + f.d.viajeId));
   const out = [];
@@ -6785,7 +6798,20 @@ function pagLista() {
     const pagos = pagosVivos().filter(p => ids.includes(p.leg)).sort((a, b) => String(pagFecha(b)).localeCompare(String(pagFecha(a))));
     const pagado = sum(pagos, p => p.valor);
     if (!favor && !pagos.length) continue;
-    out.push({ f, e, nombre: f.d.trabajador || f.dueño.displayName || e, favor, pagado, debe: Math.max(0, favor - pagado), pagos, revisada: f.p.estado === 'aprobado', espera: sinLeg[e] || 0 });
+    out.push({ f, e, favor, pagado, pagos });
+  }
+  return out.sort((a, b) => String(a.f.p.enviado).localeCompare(String(b.f.p.enviado)));
+}
+function pagLista() {
+  /* 1.46: el saldo a favor se cruza con los anticipos que la persona aún no ha legalizado (cuenta y tarjeta, pedido de Andres):
+     lo cruzado ya no se le paga. Si después de cruzar le queda saldo a favor y todavía tiene anticipos sin legalizar, queda "En espera" (1.45). */
+  const P = {}; for (const x of antPersonas()) P[x.u.email] = x.t;
+  const resto = {}, out = [];
+  for (const x of pagFavores()) {
+    const t = P[x.e] || {}; if (!(x.e in resto)) resto[x.e] = t.cruzado || 0;
+    const cruzado = Math.min(resto[x.e], Math.max(0, x.favor - x.pagado)); resto[x.e] -= cruzado;
+    const debe = Math.max(0, x.favor - x.pagado - cruzado);
+    out.push({ ...x, nombre: x.f.d.trabajador || x.f.dueño.displayName || x.e, cruzado, debe, revisada: true, espera: debe ? t.pendiente || 0 : 0, cruces: t.cruces || [] });
   }
   return out.sort((a, b) => (b.debe > 0) - (a.debe > 0) || String(a.f.p.enviado).localeCompare(String(b.f.p.enviado)));
 }
@@ -6794,7 +6820,7 @@ function vAdmPagos() {
   const personas = [...new Map(todas.map(x => [x.e, x.nombre])).entries()].sort((a, b) => String(a[1]).localeCompare(String(b[1])));
   if (PAGV.per && !personas.some(([e]) => e === PAGV.per)) PAGV.per = '';
   const L = PAGV.per ? todas.filter(x => x.e === PAGV.per) : todas;
-  const pend = L.filter(x => x.debe > 0 && !x.espera), esp = L.filter(x => x.debe > 0 && x.espera), pag = L.filter(x => !x.debe && x.pagado > 0);
+  const pend = L.filter(x => x.debe > 0 && !x.espera), esp = L.filter(x => x.debe > 0 && x.espera), pag = L.filter(x => !x.debe && (x.pagado > 0 || x.cruzado > 0));
   const hist = Object.values(PAGOS).filter(p => !PAGV.per || p.email === PAGV.per).sort((a, b) => String(pagFecha(b)).localeCompare(String(pagFecha(a))) || ((b.creado && b.creado.seconds) || 0) - ((a.creado && a.creado.seconds) || 0));
   const debeTot = sum(pend, x => x.debe), mes = todayISO().slice(0, 7);
   const pagMes = sum(hist.filter(p => !p.anulado && String(p.fecha || '').slice(0, 7) === mes), p => p.valor);
@@ -6819,17 +6845,18 @@ function vAdmPagos() {
   }
   const us = PAGV.f === 'pag' ? pag : PAGV.f === 'esp' ? esp : pend;
   if (PAGV.f === 'esp') h += '<p class="hint" style="margin:0 0 6px">Estas personas tienen saldo a favor, pero todavía tienen anticipos sin legalizar. Pasan solas a "Por pagar" cuando legalicen todos sus anticipos.</p>';
-  if (!us.length) return h + `<div class="empty">${PAGV.f === 'pag' ? 'Todavía no hay legalizaciones pagadas.' : PAGV.f === 'esp' ? 'No hay saldos en espera.' : 'No hay saldos a favor por pagar. 🎉'}</div>`;
+  if (!us.length) return h + `<div class="empty">${PAGV.f === 'pag' ? 'Todavía no hay legalizaciones pagadas ni cruzadas.' : PAGV.f === 'esp' ? 'No hay saldos en espera.' : 'No hay saldos a favor por pagar. 🎉'}</div>`;
   h += `<div class="list">${us.map(x => { const f = x.f, d = f.d, ab = PAGV.abierta === f.fs, ult = x.pagos[0]; return `<div class="item pag-it ${x.debe ? '' : 'pagada'}">
-    <button class="pag-h" data-act="pag-abrir" data-id="${esc(f.fs)}"><span class="t">${esc(x.nombre)}</span><span class="a num">${fmtCOP(x.debe || x.pagado)}</span>
+    <button class="pag-h" data-act="pag-abrir" data-id="${esc(f.fs)}"><span class="t">${esc(x.nombre)}</span><span class="a num">${fmtCOP(x.debe || x.pagado || x.cruzado)}</span>
     <span class="s" style="grid-column:1/-1">${esc(tituloFicha(d))}${f.cons ? ' · <b>' + esc(f.cons) + '</b>' : ''}</span>
     <span class="s" style="grid-column:1/-1"><span class="chip ${legEst(f)[1]}">${f.p.estado === 'pendiente' ? 'POR REVISAR' : legEst(f)[0].toUpperCase()}</span> ${esc(d.tipoLeg)} · enviada ${fechaCorta(f.p.enviado)}</span>
     <span class="s" style="grid-column:1/-1">Legalizado ${fmtCOP(d.total)} − anticipo ${fmtCOP(d.anticipo)} = <b>a favor ${fmtCOP(x.favor)}</b>${x.pagado && x.debe ? ` · ya pagado ${fmtCOP(x.pagado)}` : ''}</span>
+    ${x.cruzado ? `<span class="s" style="grid-column:1/-1">🔁 <b>${fmtCOP(x.cruzado)}</b> cruzado con anticipos sin legalizar${x.cruces.length ? ' (' + esc(x.cruces.map(c => c.titulo).join(', ')) + ')' : ''}${x.debe ? ` · queda por pagar ${fmtCOP(x.debe)}` : ''}</span>` : ''}
     ${!x.debe && ult ? `<span class="s" style="grid-column:1/-1">✔ Pagada el <b>${fechaCorta(ult.fecha)}</b>${ult.obs ? ' · ' + esc(ult.obs) : ''}</span>` : ''}
     ${!x.revisada && x.debe ? '<span class="s pag-aviso" style="grid-column:1/-1">⏳ Aún no la han revisado: el valor puede cambiar si la devuelven.</span>' : ''}
     ${x.debe && x.espera ? `<span class="s pag-aviso" style="grid-column:1/-1">🕒 En espera: todavía tiene <b>${fmtCOP(x.espera)}</b> de anticipos sin legalizar (vea Anticipos por persona).</span>` : ''}</button>
     ${ab ? vPagForm(x) : ''}</div>`; }).join('')}</div>
-  <p class="hint">Saldo a favor = lo que la persona gastó de su bolsillo por encima del anticipo. Salen solo las legalizaciones ya revisadas (y las cerradas con nota contable). Puede registrar un pago parcial: la legalización sigue en "Por pagar" hasta completar el saldo.</p>`;
+  <p class="hint">Saldo a favor = lo que la persona gastó de su bolsillo por encima del anticipo. Salen solo las legalizaciones ya revisadas (y las cerradas con nota contable). Puede registrar un pago parcial: la legalización sigue en "Por pagar" hasta completar el saldo. Si la persona tiene anticipos sin legalizar, el saldo a favor se cruza primero con ellos (🔁) y solo se paga lo que sobre.</p>`;
   return h;
 }
 function vPagForm(x) {

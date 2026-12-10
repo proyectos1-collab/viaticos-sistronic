@@ -1,4 +1,4 @@
-// 1.45: Anticipos por persona usa las legalizaciones revisadas aunque la persona no haya abierto la app; un saldo a favor espera si quedan anticipos sin legalizar. Correr con el emulador (npm run todo).
+// 1.45/1.46: Anticipos por persona usa las legalizaciones revisadas aunque la persona no haya abierto la app; el saldo a favor se cruza con los anticipos sin legalizar. Correr con el emulador (npm run todo).
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import { chromium } from 'playwright';
 import { doc, setDoc } from 'firebase/firestore';
@@ -21,38 +21,43 @@ async function abrir(email, antes) {
   await p.waitForTimeout(2500);
   return { p, errs, ctx };
 }
-const JA = 'jaime@sistronic.com.co', ANA = 'ana@sistronic.com.co', hoy = new Date().toISOString().slice(0, 10);
+const JA = 'jaime@sistronic.com.co', ANA = 'ana@sistronic.com.co', PE = 'pedro@sistronic.com.co', hoy = new Date().toISOString().slice(0, 10);
 const vj = (id, titulo, total, est, rev) => ({ id, titulo, cliente: 'Bime', cot: titulo, inicio: '2026-11-17', fin: '2026-11-26', centro: '', anticipos: [{ fecha: '2026-11-17', valor: total, destino: 'empleado' }], empleado: total, tarjeta: 0, total, gastado: 0, legalizado: 0, pendiente: total, desde: '2026-11-17', dias: 23, enRevision: rev, estado: est });
 const leg = (e, nombre, viajeId, total, anticipo, cons) => ({ email: e, nombre, driveId: 'drv-' + viajeId, fichaId: viajeId + ':viaje', viajeId, corteId: '', clase: 'unica', estado: 'aprobado', enviado: hoy + 'T10:00:00.000Z', enviadoMs: Date.now(), envios: 1, nota: '', decididoPor: 'administracion@sistronic.com.co', decididoEn: hoy + 'T12:00:00.000Z', firmado: '', ruta: 'adm', num: 5, cons,
-  d: JSON.stringify({ app: 'viaticos-sistronic', viajeId, corteId: '', clase: 'unica', tipoLeg: 'Legalización de viáticos', trabajador: nombre, email: e, cliente: 'Bime', cot: viajeId === 'vA' ? '110426HS-18' : '9-1', inicio: '2026-11-17', fin: '2026-11-26', total, anticipo, saldo: anticipo - total, anticipos: [] }) });
+  d: JSON.stringify({ app: 'viaticos-sistronic', viajeId, corteId: '', clase: 'unica', tipoLeg: 'Legalización de viáticos', trabajador: nombre, email: e, cliente: 'Bime', cot: { vA: '110426HS-18', vC: '9-1', vD: '5-5' }[viajeId], inicio: '2026-11-17', fin: '2026-11-26', total, anticipo, saldo: anticipo - total, anticipos: [] }) });
 await env.withSecurityRulesDisabled(async c => { const d = c.firestore();
   // Jaime todavía no abre la app: su resumen dice que la legalización sigue enviada (en revisión)
   await setDoc(doc(d, 'usuarios', JA), { email: JA, nombre: 'Jaime Andres Vivas Mosquera', viajes: [vj('vA', 'Bime · COT 110426HS-18', 400000, 'enviada', true), { ...vj('vB', 'Bime · COT 120126HS-202 V1', 500000, 'sin enviar', false), inicio: hoy, fin: hoy, desde: hoy, dias: 0 }] });
   await setDoc(doc(d, 'usuarios', ANA), { email: ANA, nombre: 'Ana Prueba', viajes: [{ ...vj('vC', 'Imec · COT 9-1', 100000, 'aprobada', false), legalizado: 100000, pendiente: 0, dias: 0 }] });
   await setDoc(doc(d, 'legalizaciones', JA + '__vA'), leg(JA, 'Jaime Andres Vivas Mosquera', 'vA', 718002, 400000, 'LG-0005'));
   await setDoc(doc(d, 'legalizaciones', ANA + '__vC'), leg(ANA, 'Ana Prueba', 'vC', 163000, 100000, 'LG-0003'));
+  // Pedro: $100.000 a favor y solo $30.000 sin legalizar en otro viaje → se cruzan $30.000 y se le pagan $70.000
+  await setDoc(doc(d, 'usuarios', PE), { email: PE, nombre: 'Pedro Prueba', viajes: [{ ...vj('vD', 'Abbott · COT 5-5', 200000, 'aprobada', false), legalizado: 200000, pendiente: 0, dias: 0 }, { ...vj('vE', 'Abbott · COT 6-6', 30000, 'sin enviar', false), desde: hoy, dias: 0 }] });
+  await setDoc(doc(d, 'legalizaciones', PE + '__vD'), leg(PE, 'Pedro Prueba', 'vD', 300000, 200000, 'LG-0006'));
 });
-console.log('1.45: anticipos por persona toma las legalizaciones revisadas y los saldos a favor esperan');
+console.log('1.46: el saldo a favor se cruza con los anticipos sin legalizar (cuenta y tarjeta)');
 {
   const { p, errs, ctx } = await abrir('proyectos1@sistronic.com.co');
-  await p.waitForFunction(() => USR.lista.length >= 2 && ADM.fichas.length >= 2, null, { timeout: 20000 }).catch(() => {});
+  await p.waitForFunction(() => USR.lista.length >= 3 && ADM.fichas.length >= 3, null, { timeout: 20000 }).catch(() => {});
   await p.evaluate(() => { cerrarSheet(); cfgAbierta = true; abrirAdmin('anticipos'); }); await p.waitForTimeout(500);
-  const ja = await p.evaluate(e => { const x = antPersonas().find(y => y.u.email === e); return x && { leg: x.t.legalizado, pend: x.t.pendiente, rev: x.t.revision, vA: x.vs.find(v => v.id === 'vA') }; }, JA);
-  t('el viaje revisado de Jaime cuenta como legalizado', ja && ja.vA.legalizado === 400000 && ja.vA.pendiente === 0 && ja.vA.estado === 'revisada', JSON.stringify(ja));
-  t('Jaime queda con solo el anticipo nuevo sin legalizar', ja && ja.pend === 500000 && ja.leg === 400000 && ja.rev === 0, JSON.stringify(ja));
+  const ja = await p.evaluate(e => { const x = antPersonas().find(y => y.u.email === e); return x && { leg: x.t.legalizado, pend: x.t.pendiente, cru: x.t.cruzado, vA: x.vs.find(v => v.id === 'vA'), vB: x.vs.find(v => v.id === 'vB') }; }, JA);
+  t('el viaje revisado de Jaime cuenta como legalizado', ja && ja.vA.legalizado === 400000 && ja.vA.pendiente === 0 && ja.vA.estado === 'revisada', JSON.stringify(ja && ja.vA));
+  t('los $318.002 a favor se cruzan con el anticipo de $500.000', ja && ja.vB.cruzado === 318002 && ja.vB.legalizado === 318002 && ja.vB.pendiente === 181998, JSON.stringify(ja && ja.vB));
+  t('a Jaime le quedan $181.998 sin legalizar', ja && ja.pend === 181998 && ja.leg === 718002 && ja.cru === 318002, JSON.stringify(ja));
   await p.evaluate(e => { admAbierto = e; render(); }, JA); await p.waitForTimeout(300);
+  t('el viaje muestra lo cruzado', await p.evaluate(() => /318\.002 cruzado con su saldo a favor/.test($('#main').innerText)));
   if (OUT) { await p.evaluate(() => { $('#toast').hidden = true; window.scrollTo(0, 0); }); await p.screenshot({ path: OUT + '/1-anticipos-jaime.png', fullPage: true }); }
   await p.evaluate(() => { cfgAbierta = true; abrirAdmin('pagos'); }); await p.waitForTimeout(500);
-  const pg = await p.evaluate(() => pagLista().map(x => [x.e, x.debe, x.espera]));
-  t('el saldo de Jaime queda en espera (tiene $500.000 sin legalizar)', pg.some(([e, d, w]) => e === 'jaime@sistronic.com.co' && d === 318002 && w === 500000), JSON.stringify(pg));
-  t('el de Ana (sin anticipos pendientes) sigue por pagar', pg.some(([e, d, w]) => e === 'ana@sistronic.com.co' && d === 63000 && !w), JSON.stringify(pg));
+  const pg = await p.evaluate(() => Object.fromEntries(pagLista().map(x => [x.e.split('@')[0], [x.debe, x.cruzado, x.espera]])));
+  t('Jaime no tiene nada por pagar: todo se cruzó', JSON.stringify(pg.jaime) === '[0,318002,0]', JSON.stringify(pg));
+  t('a Pedro se le cruzan $30.000 y se le pagan $70.000', JSON.stringify(pg.pedro) === '[70000,30000,0]', JSON.stringify(pg));
+  t('Ana sigue igual ($63.000 por pagar)', JSON.stringify(pg.ana) === '[63000,0,0]', JSON.stringify(pg));
   const txt = await p.evaluate(() => $('#main').innerText);
-  t('Por pagar no muestra a Jaime', !/Jaime/.test(txt.split('Saldo a favor =')[0].split('Historial')[1] || ''), txt.slice(0, 600));
-  t('el total por pagar no suma lo que está en espera', /63\.000/.test(txt) && !/381\.002/.test(txt));
-  if (OUT) { await p.evaluate(() => { $('#toast').hidden = true; window.scrollTo(0, 0); }); await p.screenshot({ path: OUT + '/2-por-pagar.png' }); }
-  await p.evaluate(() => { PAGV.f = 'esp'; render(); }); await p.waitForTimeout(300);
-  t('En espera muestra a Jaime con el motivo', await p.evaluate(() => /Jaime/.test($('#main').innerText) && /500\.000 de anticipos sin legalizar/.test($('#main').innerText)));
-  if (OUT) { await p.evaluate(() => { $('#toast').hidden = true; window.scrollTo(0, 0); }); await p.screenshot({ path: OUT + '/3-en-espera.png' }); }
+  t('el total por pagar es $133.000', /133\.000/.test(txt), txt.slice(0, 400));
+  if (OUT) { await p.evaluate(() => { $('#toast').hidden = true; window.scrollTo(0, 0); }); await p.screenshot({ path: OUT + '/2-por-pagar.png', fullPage: true }); }
+  await p.evaluate(() => { PAGV.f = 'pag'; render(); }); await p.waitForTimeout(300);
+  t('Jaime sale en Pagadas como cruzado', await p.evaluate(() => /Jaime/.test($('#main').innerText) && /318\.002 cruzado con anticipos sin legalizar/.test($('#main').innerText)));
+  if (OUT) { await p.evaluate(() => { $('#toast').hidden = true; window.scrollTo(0, 0); }); await p.screenshot({ path: OUT + '/3-cruzadas.png', fullPage: true }); }
   t('sin errores en la página', !errs.length, errs.join(' | '));
   await ctx.close();
 }
