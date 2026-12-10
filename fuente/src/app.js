@@ -4754,7 +4754,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.44 (10/12/2026)';
+const APP_VERSION = '1.45 (10/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -5620,9 +5620,9 @@ function fbSalir() { fbParar(); FBX.estado = ''; FBX.email = ''; try { if (FBX.a
 function fbEscuchar() {
   fbParar(); const M = FBX.M, db = FBX.db;
   FBX.subs.push(M.onSnapshot(M.doc(db, 'config', 'empresa'), d => { FBX.remotoAct = d.exists() ? String(d.data().actualizado || '') : ''; if (d.exists()) fbAplicarCentral(d.data()); try { notiEncuesta(); } catch (e) { console.error(e); } if (esAdminPrincipal()) fbSubirConfig(); }, fbFallo));
-  if (esAdminPrincipal() || puede('usr') || veAnticipos()) FBX.subs.push(M.onSnapshot(M.collection(db, 'usuarios'), sn => fbUsuarios(sn).catch(console.error), fbFallo));
+  if (esAdminPrincipal() || puede('usr') || veAnticipos() || vePagos()) FBX.subs.push(M.onSnapshot(M.collection(db, 'usuarios'), sn => fbUsuarios(sn).catch(console.error), fbFallo));
   fbEscucharDatos(); fbEscucharMisLegs(); fbEscucharMisSols(); colabEscuchar();
-  if (!tienePanel() && vePagos()) fbEscucharLegs();
+  if (!tienePanel() && (vePagos() || veAnticipos())) fbEscucharLegs(); // 1.45: anticipos por persona también mira las legalizaciones revisadas
   if (vePagos()) fbEscucharPagos();
   if (tienePanel()) { fbEscucharLegs(); fbEscucharSols(); CURSO.on = false; CURSO.subs = {}; CURSO.recs = {}; CURSO.cache = null; if (modoAdmin && ADM.vista && ADM.vista !== 'leg') cursoIniciar(); }
 }
@@ -5826,7 +5826,7 @@ async function fsPublicarLeg(datos, fichaId, driveId) {
 // Aprobadores: todas las legalizaciones, en vivo
 function fbEscucharLegs() {
   const M = FBX.M; ADM.fsLegs = {};
-  FBX.subs.push(M.onSnapshot(M.collection(FBX.db, 'legalizaciones'), sn => { const o = {}; sn.forEach(d => { o[d.id] = { ...d.data(), _id: d.id }; }); ADM.fsLegs = o; admUnir(); try { notiLegs(o); } catch (e) { console.error(e); } ADM.fecha = Date.now(); if (modoAdmin) render(); else pintarAdmSwitch(); }, e => console.warn('legalizaciones', e)));
+  FBX.subs.push(M.onSnapshot(M.collection(FBX.db, 'legalizaciones'), sn => { const o = {}; sn.forEach(d => { o[d.id] = { ...d.data(), _id: d.id }; }); ADM.fsLegs = o; admUnir(); try { notiLegs(o); } catch (e) { console.error(e); } ADM.fecha = Date.now(); if (modoAdmin || (tab === 'admin' && (admVista === 'anticipos' || admVista === 'pagos'))) render(); else pintarAdmSwitch(); }, e => console.warn('legalizaciones', e)));
 }
 // Trabajador: decisiones de sus legalizaciones, en vivo
 function fbEscucharMisLegs() {
@@ -6686,10 +6686,25 @@ function antPend(v) {
   const p = Number(v.pendiente) || 0, tot = Number(v.total) || 0, e = tot ? Math.round(p * (Number(v.empleado) || 0) / tot) : p;
   return { empleado: e, tarjeta: p - e };
 }
+/* 1.45: el resumen que publica cada persona solo cambia cuando ella abre la app. Si ya le revisaron la legalización y no ha entrado,
+   se corrige con la legalización de la base central (la que ven los revisores): revisada = todo el anticipo de ese viaje legalizado. */
+function antViaje(email, v) {
+  const fs = (ADM.fichas || []).filter(f => duenoFicha(f) === email && (f.d.viajeId || f.p.viajeId) === v.id); if (!fs.length) return v;
+  const ult = c => fs.find(f => (c === 'parcial' ? f.d.clase === 'parcial' : f.d.clase !== 'parcial')); // ADM.fichas va de la más nueva a la más vieja
+  const tot = ult('total');
+  if (tot && tot.p.estado === 'aprobado') return { ...v, legalizado: v.total, pendiente: 0, dias: 0, enRevision: false, estado: 'revisada' };
+  const x = { ...v };
+  if (tot && tot.p.estado === 'pendiente') x.enRevision = true;
+  const cortes = new Map(); for (const f of fs) if (f.d.clase === 'parcial' && !cortes.has(f.d.corteId)) cortes.set(f.d.corteId, f);
+  const legC = Math.min(x.total, sum([...cortes.values()].filter(f => f.p.estado === 'aprobado'), f => Number(f.d.total) || 0));
+  if (legC > x.legalizado) { x.legalizado = legC; x.pendiente = Math.max(0, x.total - legC); if (!x.pendiente) x.dias = 0; }
+  if ([...cortes.values()].some(f => f.p.estado === 'pendiente')) x.enRevision = true;
+  return x;
+}
 function antPersonas() {
   const X = diasRecordatorio();
   return USR.lista.map(u => {
-    const vs = (u.viajes || []).filter(v => v.total > 0), t = { empleado: 0, tarjeta: 0, total: 0, legalizado: 0, pendiente: 0, pEmp: 0, pTar: 0, revision: 0, dias: 0, desde: '' };
+    const vs = (u.viajes || []).filter(v => v.total > 0).map(v => antViaje(u.email, v)), t = { empleado: 0, tarjeta: 0, total: 0, legalizado: 0, pendiente: 0, pEmp: 0, pTar: 0, revision: 0, dias: 0, desde: '' };
     for (const v of vs) {
       const pp = antPend(v); t.empleado += v.empleado; t.tarjeta += v.tarjeta; t.total += v.total; t.legalizado += v.legalizado; t.pendiente += v.pendiente; t.pEmp += pp.empleado; t.pTar += pp.tarjeta;
       if (v.pendiente > 0 && v.enRevision) t.revision += v.pendiente;
@@ -6757,6 +6772,8 @@ const pagosVivos = () => Object.values(PAGOS).filter(p => !p.anulado);
 const pagFecha = p => p.fecha || (p.creado && p.creado.toDate ? p.creado.toDate().toISOString() : '');
 // Lo que se le debe a cada persona, por legalización
 function pagLista() {
+  // 1.45: si la persona todavía tiene anticipos sin legalizar (en cualquier viaje), su saldo a favor queda "En espera" y no sale en Por pagar
+  const sinLeg = {}; for (const x of antPersonas()) if (x.t.pendiente > 0) sinLeg[x.u.email] = x.t.pendiente;
   const fichas = ADM.fichas.filter(f => f.fs && f.p.estado === 'aprobado'); // 1.33: solo las revisadas (y cerradas)
   const finales = new Set(fichas.filter(f => f.d.clase === 'final').map(f => duenoFicha(f) + '|' + f.d.viajeId));
   const out = [];
@@ -6768,7 +6785,7 @@ function pagLista() {
     const pagos = pagosVivos().filter(p => ids.includes(p.leg)).sort((a, b) => String(pagFecha(b)).localeCompare(String(pagFecha(a))));
     const pagado = sum(pagos, p => p.valor);
     if (!favor && !pagos.length) continue;
-    out.push({ f, e, nombre: f.d.trabajador || f.dueño.displayName || e, favor, pagado, debe: Math.max(0, favor - pagado), pagos, revisada: f.p.estado === 'aprobado' });
+    out.push({ f, e, nombre: f.d.trabajador || f.dueño.displayName || e, favor, pagado, debe: Math.max(0, favor - pagado), pagos, revisada: f.p.estado === 'aprobado', espera: sinLeg[e] || 0 });
   }
   return out.sort((a, b) => (b.debe > 0) - (a.debe > 0) || String(a.f.p.enviado).localeCompare(String(b.f.p.enviado)));
 }
@@ -6777,16 +6794,16 @@ function vAdmPagos() {
   const personas = [...new Map(todas.map(x => [x.e, x.nombre])).entries()].sort((a, b) => String(a[1]).localeCompare(String(b[1])));
   if (PAGV.per && !personas.some(([e]) => e === PAGV.per)) PAGV.per = '';
   const L = PAGV.per ? todas.filter(x => x.e === PAGV.per) : todas;
-  const pend = L.filter(x => x.debe > 0), pag = L.filter(x => !x.debe && x.pagado > 0);
+  const pend = L.filter(x => x.debe > 0 && !x.espera), esp = L.filter(x => x.debe > 0 && x.espera), pag = L.filter(x => !x.debe && x.pagado > 0);
   const hist = Object.values(PAGOS).filter(p => !PAGV.per || p.email === PAGV.per).sort((a, b) => String(pagFecha(b)).localeCompare(String(pagFecha(a))) || ((b.creado && b.creado.seconds) || 0) - ((a.creado && a.creado.seconds) || 0));
   const debeTot = sum(pend, x => x.debe), mes = todayISO().slice(0, 7);
   const pagMes = sum(hist.filter(p => !p.anulado && String(p.fecha || '').slice(0, 7) === mes), p => p.valor);
-  const deb = personas.map(([e, n]) => [e, n, sum(todas.filter(x => x.e === e), x => x.debe)]);
+  const deb = personas.map(([e, n]) => [e, n, sum(todas.filter(x => x.e === e && !x.espera), x => x.debe)]);
   let h = `<h2>Saldos a favor por pagar</h2>${registraPagos() ? '' : '<div class="note" style="margin:0 0 8px">👁️ <b>Solo consulta.</b> Puede ver los saldos y el historial, pero no registrar ni anular pagos.</div>'}
   <div class="adm-bar"><span class="hint" style="margin:0">${ADM.fecha ? 'Actualizado ' + fmtFH(new Date(ADM.fecha).toISOString()).slice(-5) : '<span class="spin"></span> Cargando…'}</span></div>
   <label class="field ant-per"><span>Persona</span><select id="pag-per"><option value="">Todas las personas (${personas.length})</option>${deb.map(([e, n, d]) => `<option value="${esc(e)}" ${PAGV.per === e ? 'selected' : ''}>${esc(n)}${d ? ' · debe ' + fmtCOP(d) : ''}</option>`).join('')}</select></label>
   <div class="adm-kpis adm-kpis-ant pag-kpis"><div class="${debeTot ? 'warn' : ''}"><small>Por pagar a ${PAGV.per ? esc(String((personas.find(([e]) => e === PAGV.per) || [])[1] || '').split(' ')[0]) : 'los empleados'}</small><b class="num">${fmtCOP(debeTot)}</b></div><div><small>Legalizaciones por pagar</small><b class="num">${pend.length}</b></div><div><small>Pagado este mes</small><b class="num">${fmtCOP(pagMes)}</b></div></div>
-  <div class="seg ant-seg" role="group">${[['pend', 'Por pagar', pend.length], ['pag', 'Pagadas', pag.length], ['hist', 'Historial', hist.length]].map(([k, l, n]) => `<button type="button" data-act="pag-filtro" data-f="${k}" aria-pressed="${PAGV.f === k}">${l} (${n})</button>`).join('')}</div>`;
+  <div class="seg ant-seg" role="group">${[['pend', 'Por pagar', pend.length], ['esp', 'En espera', esp.length], ['pag', 'Pagadas', pag.length], ['hist', 'Historial', hist.length]].map(([k, l, n]) => `<button type="button" data-act="pag-filtro" data-f="${k}" aria-pressed="${PAGV.f === k}">${l} (${n})</button>`).join('')}</div>`;
   if (PAGV.msg) h += `<div class="note ok">✔ ${esc(PAGV.msg)}</div>`;
   if (PAGV.f === 'hist') {
     if (!hist.length) return h + '<div class="empty">Todavía no hay pagos registrados.</div>';
@@ -6800,15 +6817,17 @@ function vAdmPagos() {
     <div class="row" style="margin-top:10px"><button class="btn primary block" data-act="pag-excel">⬇ Descargar historial en Excel</button></div>`;
     return h;
   }
-  const us = PAGV.f === 'pag' ? pag : pend;
-  if (!us.length) return h + `<div class="empty">${PAGV.f === 'pag' ? 'Todavía no hay legalizaciones pagadas.' : 'No hay saldos a favor por pagar. 🎉'}</div>`;
+  const us = PAGV.f === 'pag' ? pag : PAGV.f === 'esp' ? esp : pend;
+  if (PAGV.f === 'esp') h += '<p class="hint" style="margin:0 0 6px">Estas personas tienen saldo a favor, pero todavía tienen anticipos sin legalizar. Pasan solas a "Por pagar" cuando legalicen todos sus anticipos.</p>';
+  if (!us.length) return h + `<div class="empty">${PAGV.f === 'pag' ? 'Todavía no hay legalizaciones pagadas.' : PAGV.f === 'esp' ? 'No hay saldos en espera.' : 'No hay saldos a favor por pagar. 🎉'}</div>`;
   h += `<div class="list">${us.map(x => { const f = x.f, d = f.d, ab = PAGV.abierta === f.fs, ult = x.pagos[0]; return `<div class="item pag-it ${x.debe ? '' : 'pagada'}">
     <button class="pag-h" data-act="pag-abrir" data-id="${esc(f.fs)}"><span class="t">${esc(x.nombre)}</span><span class="a num">${fmtCOP(x.debe || x.pagado)}</span>
     <span class="s" style="grid-column:1/-1">${esc(tituloFicha(d))}${f.cons ? ' · <b>' + esc(f.cons) + '</b>' : ''}</span>
     <span class="s" style="grid-column:1/-1"><span class="chip ${legEst(f)[1]}">${f.p.estado === 'pendiente' ? 'POR REVISAR' : legEst(f)[0].toUpperCase()}</span> ${esc(d.tipoLeg)} · enviada ${fechaCorta(f.p.enviado)}</span>
     <span class="s" style="grid-column:1/-1">Legalizado ${fmtCOP(d.total)} − anticipo ${fmtCOP(d.anticipo)} = <b>a favor ${fmtCOP(x.favor)}</b>${x.pagado && x.debe ? ` · ya pagado ${fmtCOP(x.pagado)}` : ''}</span>
     ${!x.debe && ult ? `<span class="s" style="grid-column:1/-1">✔ Pagada el <b>${fechaCorta(ult.fecha)}</b>${ult.obs ? ' · ' + esc(ult.obs) : ''}</span>` : ''}
-    ${!x.revisada && x.debe ? '<span class="s pag-aviso" style="grid-column:1/-1">⏳ Aún no la han revisado: el valor puede cambiar si la devuelven.</span>' : ''}</button>
+    ${!x.revisada && x.debe ? '<span class="s pag-aviso" style="grid-column:1/-1">⏳ Aún no la han revisado: el valor puede cambiar si la devuelven.</span>' : ''}
+    ${x.debe && x.espera ? `<span class="s pag-aviso" style="grid-column:1/-1">🕒 En espera: todavía tiene <b>${fmtCOP(x.espera)}</b> de anticipos sin legalizar (vea Anticipos por persona).</span>` : ''}</button>
     ${ab ? vPagForm(x) : ''}</div>`; }).join('')}</div>
   <p class="hint">Saldo a favor = lo que la persona gastó de su bolsillo por encima del anticipo. Salen solo las legalizaciones ya revisadas (y las cerradas con nota contable). Puede registrar un pago parcial: la legalización sigue en "Por pagar" hasta completar el saldo.</p>`;
   return h;
@@ -6860,7 +6879,7 @@ async function pagExcel() {
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Pagos');
   await entregarArchivo(new Blob([XLSX.write(wb, { type: 'array', bookType: 'xlsx' })], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `Pagos de saldos a favor - ${todayISO()}.xlsx`);
 }
-const pagPend = () => registraPagos() ? pagLista().filter(x => x.debe > 0 && x.revisada).length : 0;
+const pagPend = () => registraPagos() ? pagLista().filter(x => x.debe > 0 && x.revisada && !x.espera).length : 0;
 async function enviarRecordatorio(email) {
   const u = USR.lista.find(x => x.email === email); if (!u) return;
   const vs = (u.viajes || []).filter(v => v.pendiente > 0); if (!vs.length) return;
