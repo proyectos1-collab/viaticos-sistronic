@@ -598,6 +598,9 @@ input:disabled, select:disabled { opacity: .7; }
 .sol-t tr.tot td { font-weight: 800; background: var(--blue-bg); padding-top: 8px; }
 .sol-firma-ok { display: flex; align-items: center; gap: 10px; }
 .sol-firma-ok img { height: 36px; background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 2px 6px; }
+.sol-ant { padding: 10px 12px; display: grid; gap: 10px; }
+.sol-ant summary { cursor: pointer; font-weight: 600; }
+.sol-ant[open] summary { margin-bottom: 4px; }
 .sol-firma summary { cursor: pointer; font-weight: 600; }
 .sol-firma[open] summary { margin-bottom: 8px; }
 .adm-tipo { margin-top: -2px; }
