@@ -1342,12 +1342,12 @@ function render0() {
   if (correoActual() && !haceViaticos() && !enAjustes && !tienePanel()) tab = 'config';
   if ((tab === 'facturas' && !puede('fac')) || (tab === 'tiquetes' && !puede('tq')) || (tab === 'solicitudes' && !puede('sol'))) tab = 'inicio';
   if (tab === 'conceptos' && !puede('emp')) tab = 'config';
-  if (tab === 'admin' && !administra() && !(admVista === 'anticipos' && veAnticipos()) && !(admVista === 'pagos' && vePagos())) tab = 'config';
+  if (tab === 'admin' && !administra() && !(admVista === 'anticipos' && veAnticipos()) && !(admVista === 'pagos' && veMiSaldo())) tab = 'config';
   const enPanel = modoAdmin && !enAjustes;
   document.body.classList.toggle('modo-admin', enPanel || !haceViaticos());
   $('#tabs').hidden = enPanel || !haceViaticos();
   if (!haceViaticos() && enAjustes) {
-    $('#trip-name').textContent = tab === 'admin' ? (admVista === 'anticipos' ? '💰 Anticipos por persona' : admVista === 'pagos' ? '💸 Saldos a favor por pagar' : '🛡️ Administración') : '⚙️ Configuración';
+    $('#trip-name').textContent = tab === 'admin' ? (admVista === 'anticipos' ? '💰 Anticipos por persona' : admVista === 'pagos' ? (vePagos() ? '💸 Saldos a favor por pagar' : '💸 Mi saldo a favor') : '🛡️ Administración') : '⚙️ Configuración';
     $('#trip-sub').textContent = 'Perfil: ' + nombrePerfil(miRol());
     $('#fab').hidden = true;
     $('#main').innerHTML = vVolverOS() + ({ config: vConfig, conceptos: vConceptos, admin: vAdmin })[tab](viaje());
@@ -1370,8 +1370,8 @@ function render0() {
     $('#main').innerHTML = vVolverOS() + vSinViaje();
     pintarAvatar(); pintarAvisosBtn(); $('#main').focus({ preventScroll: true }); return;
   }
-  $('#trip-name').textContent = tab === 'admin' && admVista === 'usuarios' ? '👥 Usuarios y perfiles' : tab === 'admin' && admVista === 'anticipos' ? '💰 Anticipos por persona' : tab === 'admin' && admVista === 'pagos' ? '💸 Saldos a favor por pagar' : tituloViaje(v);
-  $('#trip-sub').textContent = tab === 'admin' && admVista === 'usuarios' ? `${USR.lista.filter(u => usrActivo(u, 10)).length} en línea · ${USR.lista.length} personas` : tab === 'admin' && admVista === 'anticipos' ? 'Cuánto tiene cada persona sin legalizar' : tab === 'admin' && admVista === 'pagos' ? 'Reintegros de las legalizaciones' : subViaje(v);
+  $('#trip-name').textContent = tab === 'admin' && admVista === 'usuarios' ? '👥 Usuarios y perfiles' : tab === 'admin' && admVista === 'anticipos' ? '💰 Anticipos por persona' : tab === 'admin' && admVista === 'pagos' ? (vePagos() ? '💸 Saldos a favor por pagar' : '💸 Mi saldo a favor') : tituloViaje(v);
+  $('#trip-sub').textContent = tab === 'admin' && admVista === 'usuarios' ? `${USR.lista.filter(u => usrActivo(u, 10)).length} en línea · ${USR.lista.length} personas` : tab === 'admin' && admVista === 'anticipos' ? 'Cuánto tiene cada persona sin legalizar' : tab === 'admin' && admVista === 'pagos' ? (vePagos() ? 'Reintegros de las legalizaciones' : 'Lo que la empresa le debe') : subViaje(v);
   const tb = tabBarra(tab), bt = ([k, l, i]) => `<button role="tab" aria-selected="${tb === k}" data-tab="${k}">${i}<span>${l}</span></button>`;
   $('#tabs').innerHTML = TABS.slice(0, 2).map(bt).join('') + `<button class="tab-nuevo" data-act="nuevo-gasto" aria-label="Registrar gasto" ${viajeBloqueado(v) ? 'aria-disabled="true"' : ''}><i>${ICON.plus}</i><span>Registrar</span></button>` + TABS.slice(2).map(bt).join('');
   $('#fab').hidden = true; // el botón de registrar ahora va en el centro de la barra inferior
@@ -1684,6 +1684,7 @@ function pintarMenu() {
       ${it('data-act="menu-viajes" data-v="curso"', '🧳', 'Viajes en curso')}
       ${colabLista().length ? it('data-act="co-lista"', '👥', 'Viajes donde colaboro', `<span class="tg">${colabLista().length}</span>`) : ''}
       ${it('data-act="menu-viajes" data-v="aprob"', '✔️', 'Legalizaciones aprobadas', S.viajes.some(legAprobada) ? `<span class="tg">${S.viajes.filter(legAprobada).length}</span>` : '')}
+      ${vePagos() ? '' : it('data-act="pag-ir"', '💸', 'Mi saldo a favor', miDebe() ? `<span class="tg">${fmtCOP(miDebe())}</span>` : '', tab === 'admin' && admVista === 'pagos')}
       ${it('data-tab="legal"', '📋', 'Legalización del viaje', '', !modoAdmin && tab === 'legal')}
       ${it('data-tab="resumen"', '📊', 'Resumen y gráficas', '', !modoAdmin && tab === 'resumen')}
       ${puede('fac') ? it('data-tab="facturas"', '🧾', 'Facturas y proveedores', '', !modoAdmin && tab === 'facturas') : ''}
@@ -5098,7 +5099,13 @@ function rolDeCorreo(e) {
   return listaAprob().includes(e) ? 'adm' : 'ing';
 }
 const miRol = () => rolDeCorreo(correoActual());
-const permisosDe = e => String(e || '').toLowerCase() === ADMIN_CORREO ? pset(PERM_KEYS) : ((defsPerfiles()[rolDeCorreo(e)] || {}).p || {});
+// 1.47 (pedido de Andres): Ingeniería y Comercial solo ven sus propios saldos a favor, aunque el perfil tenga marcado ver o registrar pagos
+const soloSusSaldos = id => id !== 'admin' && (id === 'ing' || /^\s*(ingenier[ií]a|comercial(es)?)\s*$/i.test(String((defsPerfiles()[id] || {}).nombre || '')));
+function permisosDe(e) {
+  if (String(e || '').toLowerCase() === ADMIN_CORREO) return pset(PERM_KEYS);
+  const id = rolDeCorreo(e), p = (defsPerfiles()[id] || {}).p || {};
+  return soloSusSaldos(id) && (p.pag || p.verP) ? { ...p, pag: false, verP: false } : p;
+}
 const puede = k => !!correoActual() && !!permisosDe(correoActual())[k];
 const haceViaticos = () => puede('via');
 const esConta = () => puede('nc');
@@ -5679,7 +5686,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.46 (10/12/2026)';
+const APP_VERSION = '1.47 (11/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -6548,7 +6555,7 @@ function fbEscuchar() {
   if (esAdminPrincipal() || puede('usr') || veAnticipos() || vePagos()) FBX.subs.push(M.onSnapshot(M.collection(db, 'usuarios'), sn => fbUsuarios(sn).catch(console.error), fbFallo));
   fbEscucharDatos(); fbEscucharMisLegs(); fbEscucharMisSols(); colabEscuchar();
   if (!tienePanel() && (vePagos() || veAnticipos())) fbEscucharLegs(); // 1.45: anticipos por persona también mira las legalizaciones revisadas
-  if (vePagos()) fbEscucharPagos();
+  fbEscucharPagos(); // 1.40: sin permiso, solo los pagos de sus propias legalizaciones
   if (tienePanel()) { fbEscucharLegs(); fbEscucharSols(); CURSO.on = false; CURSO.subs = {}; CURSO.recs = {}; CURSO.cache = null; if (modoAdmin && ADM.vista && ADM.vista !== 'leg') cursoIniciar(); }
 }
 const centralAct = () => { try { return localStorage.getItem('central:act') || ''; } catch { return ''; } };
@@ -6757,6 +6764,7 @@ function fbEscucharLegs() {
 function fbEscucharMisLegs() {
   const M = FBX.M, email = FBX.email;
   FBX.subs.push(M.onSnapshot(M.query(M.collection(FBX.db, 'legalizaciones'), M.where('email', '==', email)), sn => {
+    { const o = {}; sn.forEach(d => { o[d.id] = { ...d.data(), _id: d.id }; }); MIS_LEGS = o; if (tab === 'admin' && admVista === 'pagos' && !vePagos()) render(); else try { pintarMenu(); } catch {} }
     try { const t = []; sn.forEach(d => t.push({ ...d.data(), _id: d.id })); notiMisLegs(t); } catch (e) { console.error(e); }
     const l = [], ncs = []; sn.forEach(d => { const x = d.data(); if (x.estado === 'aprobado' && x.nc && x.nc.num) ncs.push(x); if (/^(aprobado|devuelto)$/.test(x.estado) && x.decididoEn) l.push({ p: { viajeId: x.viajeId, corteId: x.corteId || '', clase: x.clase, estado: x.estado, nota: x.nota || '', decididoPor: x.decididoPor || '', decididoEn: x.decididoEn }, ap: x.aprob && x.aprob.firma && /^data:image\/png;base64,/.test(x.aprob.firma) ? { ...x.aprob, rev: x.ruta ? 1 : 0, cons: x.cons || '' } : null }); });
     (l.length ? aplicarDecisiones(l) : Promise.resolve()).then(() => aplicarNC(ncs)).catch(console.error);
@@ -7354,7 +7362,7 @@ async function cargarResumenes() {
   } catch (e) { USR.error = e.message || 'No se pudo cargar'; }
   USR.cargando = false; if (tab === 'admin') render();
 }
-const vistaAdmOk = v => v === 'usuarios' ? puede('usr') : v === 'anticipos' ? veAnticipos() : v === 'pagos' ? vePagos() : ['empresa', 'proyectos', 'conceptos'].includes(v) ? puede('emp') : administra();
+const vistaAdmOk = v => v === 'usuarios' ? puede('usr') : v === 'anticipos' ? veAnticipos() : v === 'pagos' ? veMiSaldo() : ['empresa', 'proyectos', 'conceptos'].includes(v) ? puede('emp') : administra();
 function abrirAdmin(vista) {
   if (!vistaAdmOk(vista || 'menu')) return;
   admVista = vista || 'menu'; admAbierto = ''; admBloq = ''; admEstado = null; tab = 'admin';
@@ -7519,7 +7527,7 @@ function vPerfilEditor() {
   <div class="card form perf-ed">
     <label class="field"><span>Nombre</span><input id="perf-nombre" maxlength="40" value="${esc(e.nombre)}" placeholder="Ej. Auditoría"></label>
     <label class="field"><span>Descripción</span><input id="perf-desc" maxlength="120" value="${esc(e.desc)}" placeholder="Ej. Consulta legalizaciones y reportes"></label>
-    ${PERMS.map(([g, l]) => `<div class="perf-g"><div class="perf-gt">${esc(g)}</div>${l.map(([k, ic, t]) => { const dep = ['sol', 'tq', 'pdf', 'xls', 'fac'].includes(k) && sinVia; return `<label class="perf-p ${dep ? 'off' : ''}"><span class="e">${ic}</span><span class="l">${esc(t)}${dep ? '<small>Requiere "Viajes, gastos y legalización propia"</small>' : ''}</span><input type="checkbox" data-perm="${k}" ${e.p[k] && !dep ? 'checked' : ''} ${dep ? 'disabled' : ''}></label>`; }).join('')}</div>`).join('')}
+    ${PERMS.map(([g, l]) => `<div class="perf-g"><div class="perf-gt">${esc(g)}</div>${l.map(([k, ic, t]) => { const dep = ['sol', 'tq', 'pdf', 'xls', 'fac'].includes(k) && sinVia; return `<label class="perf-p ${dep ? 'off' : ''}"><span class="e">${ic}</span><span class="l">${esc(t)}${dep ? '<small>Requiere "Viajes, gastos y legalización propia"</small>' : ''}${(k === 'pag' || k === 'verP') && soloSusSaldos(e.id || '') ? '<small>En Ingeniería y Comercial no aplica: cada persona solo ve su propio saldo a favor</small>' : ''}</span><input type="checkbox" data-perm="${k}" ${e.p[k] && !dep ? 'checked' : ''} ${dep ? 'disabled' : ''}></label>`; }).join('')}</div>`).join('')}
     <p class="hint" style="margin:0">Quien aprueba nunca puede aprobar lo suyo. "Usuarios y perfiles" deja cambiar perfiles a otras personas: déselo solo a quien confíe.</p>
     <div class="row"><button class="btn primary" data-act="perf-guardar" ${ocup ? 'disabled' : ''}>${ocup ? '<span class="spin"></span> Guardando…' : 'Guardar perfil'}</button><button class="btn" data-act="perf-cancelar">Cancelar</button></div>
     ${perfMsg && perfMsg.estado === 'error' ? `<div class="note">⚠ ${esc(perfMsg.msg)}</div>` : ''}
@@ -7614,7 +7622,7 @@ function antPend(v) {
 /* 1.45: el resumen que publica cada persona solo cambia cuando ella abre la app. Si ya le revisaron la legalización y no ha entrado,
    se corrige con la legalización de la base central (la que ven los revisores): revisada = todo el anticipo de ese viaje legalizado. */
 function antViaje(email, v) {
-  const fs = (ADM.fichas || []).filter(f => duenoFicha(f) === email && (f.d.viajeId || f.p.viajeId) === v.id); if (!fs.length) return v;
+  const fs = (pagFichas() || []).filter(f => duenoFicha(f) === email && (f.d.viajeId || f.p.viajeId) === v.id); if (!fs.length) return v;
   const ult = c => fs.find(f => (c === 'parcial' ? f.d.clase === 'parcial' : f.d.clase !== 'parcial')); // ADM.fichas va de la más nueva a la más vieja
   const tot = ult('total');
   if (tot && tot.p.estado === 'aprobado') return { ...v, legalizado: v.total, pendiente: 0, dias: 0, enRevision: false, estado: 'revisada' };
@@ -7641,7 +7649,7 @@ function antCruzar(email, vs) {
 }
 function antPersonas() {
   const X = diasRecordatorio();
-  return USR.lista.map(u => {
+  return antUsuarios().map(u => {
     const vs = antCruzar(u.email, (u.viajes || []).filter(v => v.total > 0).map(v => antViaje(u.email, v))), t = { empleado: 0, tarjeta: 0, total: 0, legalizado: 0, pendiente: 0, pEmp: 0, pTar: 0, revision: 0, dias: 0, desde: '', cruzado: 0, cruces: [] };
     for (const v of vs) {
       if (v.cruzado) { t.cruzado += v.cruzado; t.cruces.push({ titulo: v.titulo, valor: v.cruzado }); }
@@ -7699,20 +7707,30 @@ async function antExcel() {
    enviadas (saldo a favor del trabajador = total legalizado − anticipo), registra el pago con fecha, valor y observaciones, y queda el historial.
    Los pagos van en pagosSaldo/{id} (no se editan: un pago mal registrado se anula con motivo y sigue en el historial).
    Con legalización final de un proyecto con cortes, las parciales de ese proyecto no se repiten: lo pagado en ellas se descuenta de la final. */
-let PAGV = { f: 'pend', per: '', abierta: '', guardando: false, anulando: '', msg: '' }, PAGOS = {};
-const vePagos = () => puede('pag') || puede('verP'); // 1.32: verP entra solo a consultar
+let PAGV = { f: 'pend', per: '', abierta: '', guardando: false, anulando: '', msg: '' }, PAGOS = {}, MIS_LEGS = {};
+const vePagos = () => puede('pag') || puede('verP'); // 1.32: verP entra solo a consultar. 1.40: solo pag/verP ven el saldo de todos
+const veMiSaldo = () => !!correoActual(); // 1.40: cualquier persona ve lo que la empresa le debe a ella
+// 1.40: las legalizaciones propias (de la base central) con la misma forma que las fichas del panel
+const misFichas = () => Object.values(MIS_LEGS).map(L => { let d; try { d = JSON.parse(L.d); } catch { return null; }
+  return { id: L.driveId, fs: L._id, d, dueño: { emailAddress: L.email, displayName: L.nombre || L.email }, cons: L.cons || '', num: Number(L.num) || 0,
+    p: { viajeId: L.viajeId, corteId: L.corteId, clase: L.clase, estado: L.estado, enviado: L.enviado, nota: L.nota || '', decididoPor: L.decididoPor || '', decididoEn: L.decididoEn || '' } }; }).filter(Boolean).sort((a, b) => String(b.p.enviado).localeCompare(String(a.p.enviado))); // de la más nueva a la más vieja, como ADM.fichas
 const registraPagos = () => puede('pag');
+// 1.47: quien no ve los saldos de todos trabaja solo con sus legalizaciones y su propio resumen de anticipos (para el cruce de la 1.46)
+const veTodosSaldos = () => vePagos() || veAnticipos();
+const pagFichas = () => veTodosSaldos() ? ADM.fichas : misFichas().filter(f => duenoFicha(f) === correoActual());
+const antUsuarios = () => veTodosSaldos() ? USR.lista : S && correoActual() ? [{ ...datosResumen(), email: correoActual() }] : [];
 const pagadoresLista = () => correosCon(p => p.pag);
 function fbEscucharPagos() {
   const M = FBX.M; PAGOS = {};
-  FBX.subs.push(M.onSnapshot(M.collection(FBX.db, 'pagosSaldo'), sn => { const o = {}; sn.forEach(d => { o[d.id] = { ...d.data(), _id: d.id }; }); PAGOS = o; if (tab === 'admin' && admVista === 'pagos') render(); else try { pintarMenu(); } catch {} }, e => console.warn('pagos de saldos', e)));
+  const q = veTodosSaldos() ? M.collection(FBX.db, 'pagosSaldo') : M.query(M.collection(FBX.db, 'pagosSaldo'), M.where('email', '==', FBX.email));
+  FBX.subs.push(M.onSnapshot(q, sn => { const o = {}; sn.forEach(d => { o[d.id] = { ...d.data(), _id: d.id }; }); PAGOS = o; if (tab === 'admin' && admVista === 'pagos') render(); else try { pintarMenu(); } catch {} }, e => console.warn('pagos de saldos', e)));
 }
 const pagosVivos = () => Object.values(PAGOS).filter(p => !p.anulado);
 const pagFecha = p => p.fecha || (p.creado && p.creado.toDate ? p.creado.toDate().toISOString() : '');
 // Lo que se le debe a cada persona, por legalización
 // Saldos a favor de las legalizaciones revisadas (sin repetir los cortes que ya trae una final), con lo que ya se pagó
 function pagFavores() {
-  const fichas = ADM.fichas.filter(f => f.fs && f.p.estado === 'aprobado'); // 1.33: solo las revisadas (y cerradas)
+  const fichas = pagFichas().filter(f => f.fs && f.p.estado === 'aprobado'); // 1.33: solo las revisadas (y cerradas)
   const finales = new Set(fichas.filter(f => f.d.clase === 'final').map(f => duenoFicha(f) + '|' + f.d.viajeId));
   const out = [];
   for (const f of fichas) {
@@ -7741,6 +7759,7 @@ function pagLista() {
   return out.sort((a, b) => (b.debe > 0) - (a.debe > 0) || String(a.f.p.enviado).localeCompare(String(b.f.p.enviado)));
 }
 function vAdmPagos() {
+  if (!vePagos()) return vMiSaldo();
   const todas = pagLista();
   const personas = [...new Map(todas.map(x => [x.e, x.nombre])).entries()].sort((a, b) => String(a[1]).localeCompare(String(b[1])));
   if (PAGV.per && !personas.some(([e]) => e === PAGV.per)) PAGV.per = '';
@@ -7783,6 +7802,30 @@ function vAdmPagos() {
     ${ab ? vPagForm(x) : ''}</div>`; }).join('')}</div>
   <p class="hint">Saldo a favor = lo que la persona gastó de su bolsillo por encima del anticipo. Salen solo las legalizaciones ya revisadas (y las cerradas con nota contable). Puede registrar un pago parcial: la legalización sigue en "Por pagar" hasta completar el saldo. Si la persona tiene anticipos sin legalizar, el saldo a favor se cruza primero con ellos (🔁) y solo se paga lo que sobre.</p>`;
   return h;
+}
+// 1.40: vista de cada persona: solo lo que la empresa le debe a ella (sin selector de personas ni registro de pagos)
+// 1.47: con el cruce de anticipos (1.46) y "En espera" (1.45)
+function vMiSaldo() {
+  const yo = correoActual(), L = pagLista().filter(x => x.e === yo);
+  const pend = L.filter(x => x.debe > 0 && !x.espera), esp = L.filter(x => x.debe > 0 && x.espera), pag = L.filter(x => !x.debe && (x.pagado > 0 || x.cruzado > 0));
+  const hist = Object.values(PAGOS).filter(p => p.email === yo);
+  const debeTot = sum(pend, x => x.debe), espTot = sum(esp, x => x.debe), anio = todayISO().slice(0, 4), recAnio = sum(hist.filter(p => !p.anulado && String(p.fecha || '').slice(0, 4) === anio), p => p.valor);
+  if (!['pend', 'esp', 'pag'].includes(PAGV.f)) PAGV.f = 'pend';
+  let h = `<h2>Mi saldo a favor</h2>
+  <div class="adm-kpis adm-kpis-ant pag-kpis"><div class="${debeTot ? 'warn' : ''}"><small>La empresa le debe</small><b class="num">${fmtCOP(debeTot)}</b></div><div><small>${espTot ? 'En espera' : 'Legalizaciones por pagar'}</small><b class="num">${espTot ? fmtCOP(espTot) : pend.length}</b></div><div><small>Recibido en ${anio}</small><b class="num">${fmtCOP(recAnio)}</b></div></div>
+  <div class="seg ant-seg" role="group">${[['pend', 'Por pagar', pend.length], ['esp', 'En espera', esp.length], ['pag', 'Pagadas', pag.length]].map(([k, l, n]) => `<button type="button" data-act="pag-filtro" data-f="${k}" aria-pressed="${PAGV.f === k}">${l} (${n})</button>`).join('')}</div>`;
+  const us = PAGV.f === 'pag' ? pag : PAGV.f === 'esp' ? esp : pend;
+  if (PAGV.f === 'esp') h += '<p class="hint" style="margin:0 0 6px">Tiene saldo a favor, pero todavía tiene anticipos sin legalizar. Pasa solo a "Por pagar" cuando legalice todos sus anticipos.</p>';
+  if (!us.length) h += `<div class="empty">${PAGV.f === 'pag' ? 'Todavía no tiene legalizaciones pagadas.' : PAGV.f === 'esp' ? 'No tiene saldos en espera.' : 'La empresa no le debe nada por ahora. 🎉'}</div>`;
+  else h += `<div class="list">${us.map(x => { const f = x.f, d = f.d; return `<div class="item pag-it ${x.debe ? '' : 'pagada'}"><div class="pag-h">
+    <span class="t">${esc(tituloFicha(d))}</span><span class="a num">${fmtCOP(x.debe || x.pagado || x.cruzado)}</span>
+    <span class="s" style="grid-column:1/-1">${f.cons ? '<b>' + esc(f.cons) + '</b> · ' : ''}${esc(d.tipoLeg || '')} · enviada ${fechaCorta(f.p.enviado)}</span>
+    <span class="s" style="grid-column:1/-1">Legalizado ${fmtCOP(d.total)} − anticipo ${fmtCOP(d.anticipo)} = <b>a favor ${fmtCOP(x.favor)}</b>${x.pagado && x.debe ? ` · ya le pagaron ${fmtCOP(x.pagado)}` : ''}</span>
+    ${x.cruzado ? `<span class="s" style="grid-column:1/-1">🔁 <b>${fmtCOP(x.cruzado)}</b> se cruzó con sus anticipos sin legalizar${x.cruces.length ? ' (' + esc(x.cruces.map(c => c.titulo).join(', ')) + ')' : ''}${x.debe ? ` · le quedan por pagar ${fmtCOP(x.debe)}` : ''}</span>` : ''}
+    ${x.debe && x.espera ? `<span class="s pag-aviso" style="grid-column:1/-1">🕒 En espera: todavía tiene <b>${fmtCOP(x.espera)}</b> de anticipos sin legalizar.</span>` : ''}
+    ${x.pagos.map(p => `<span class="s" style="grid-column:1/-1">✔ Pagado el <b>${fechaCorta(p.fecha)}</b> · ${fmtCOP(p.valor)} · ${esc(p.medio || 'Transferencia')}${p.obs ? ' · ' + esc(p.obs) : ''}</span>`).join('')}
+    </div></div>`; }).join('')}</div>`;
+  return h + `<p class="hint">Saldo a favor = lo que usted gastó de su bolsillo por encima del anticipo. Aparecen las legalizaciones ya revisadas. Si tiene anticipos sin legalizar, el saldo se cruza primero con ellos (🔁). Cuando Administración registra el pago, pasa a "Pagadas".</p>`;
 }
 function vPagForm(x) {
   const f = x.f, yo = correoActual();
@@ -7831,6 +7874,7 @@ async function pagExcel() {
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Pagos');
   await entregarArchivo(new Blob([XLSX.write(wb, { type: 'array', bookType: 'xlsx' })], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `Pagos de saldos a favor - ${todayISO()}.xlsx`);
 }
+const miDebe = () => { try { const yo = correoActual(); return sum(pagLista().filter(x => x.e === yo && !x.espera), x => x.debe); } catch { return 0; } };
 const pagPend = () => registraPagos() ? pagLista().filter(x => x.debe > 0 && x.revisada && !x.espera).length : 0;
 async function enviarRecordatorio(email) {
   const u = USR.lista.find(x => x.email === email); if (!u) return;

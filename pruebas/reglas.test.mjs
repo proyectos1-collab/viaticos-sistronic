@@ -1,6 +1,6 @@
 // Pruebas de las reglas de Firebase (firebase/reglas-firestore.txt) en el emulador. Correr: npm run reglas
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { doc, setDoc, writeBatch, serverTimestamp, getDoc, deleteDoc } from 'firebase/firestore';
+import { doc, setDoc, writeBatch, serverTimestamp, getDoc, deleteDoc, getDocs, query, collection, where } from 'firebase/firestore';
 import fs from 'fs';
 const env = await initializeTestEnvironment({ projectId: 'viaticos-sistronic-4507d', firestore: { rules: fs.readFileSync(new URL('../firebase/reglas-firestore.txt', import.meta.url), 'utf8'), host: '127.0.0.1', port: 8085 } });
 const ADM = 'proyectos1@sistronic.com.co', ANA = 'ana@sistronic.com.co', APR = 'administracion@sistronic.com.co', LUIS = 'luis@sistronic.com.co';
@@ -208,6 +208,8 @@ console.log('v1.31: pagos de saldos a favor');
   await t('valor en cero se rechaza', assertFails(setDoc(doc(db(PAG), 'pagosSaldo', 'p6'), pago(PAG, { valor: 0 }))));
   await t('Ana ve el pago de su legalización', assertSucceeds(getDoc(doc(db(ANA), 'pagosSaldo', 'p1'))));
   await t('Luis no ve pagos de otros', assertFails(getDoc(doc(db(LUIS), 'pagosSaldo', 'p1'))));
+  await t('1.40: Ana lista solo sus pagos', assertSucceeds(getDocs(query(collection(db(ANA), 'pagosSaldo'), where('email', '==', ANA)))));
+  await t('1.40: Luis no lista los pagos de todos', assertFails(getDocs(collection(db(LUIS), 'pagosSaldo'))));
   await t('un pago no se edita', assertFails(setDoc(doc(db(PAG), 'pagosSaldo', 'p1'), { valor: 1 }, { merge: true })));
   await t('se anula con motivo', assertSucceeds(setDoc(doc(db(PAG), 'pagosSaldo', 'p1'), { anulado: { por: PAG, en: 'x', motivo: 'valor errado' } }, { merge: true })));
   await t('uno anulado no se vuelve a cambiar', assertFails(setDoc(doc(db(PAG), 'pagosSaldo', 'p1'), { anulado: null }, { merge: true })));
