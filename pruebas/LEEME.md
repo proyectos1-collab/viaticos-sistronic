@@ -11,6 +11,7 @@ Revisan, antes de publicar, lo que no puede fallar:
 - `anticipos-saldos.test.mjs`: v1.45 y v1.46, Anticipos por persona toma las legalizaciones ya revisadas aunque la persona no haya abierto la app, y el saldo a favor se cruza con los anticipos sin legalizar (cuenta y tarjeta).
 - `fase4.test.mjs`: v1.18, la copia oculta en Drive pasa a ser una copia de seguridad diaria (con botón "Hacer copia ahora"); si Drive falla los datos siguen por la base central, y quien no pasó a la base central sigue como antes.
 - `pagos.test.mjs`: 1.40, en "Saldo a favor" cada persona ve solo lo que la empresa le debe a ella; quien tiene "Registrar pagos" o "Ver saldos a favor" ve el de todos. 1.47: Ingeniería y Comercial solo ven lo suyo aunque su perfil tenga esos permisos, con el cruce de sus anticipos.
+- `leg-comercial.test.mjs`: 1.48, las legalizaciones del perfil Comercial le llegan a quien aprueba ese perfil (el líder comercial) con cualquier anticipo, nunca al líder de ingeniería; mientras la base central no tenga guardada esa ruta, siguen según el anticipo.
 
 Corren solas en GitHub en cada cambio que se propone para publicar (pestaña "Actions"). Para correrlas a mano: `cd pruebas && npm install && npm run todo` (necesita Java).
 

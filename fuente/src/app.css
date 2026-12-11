@@ -893,3 +893,4 @@ button.rs-row { cursor: pointer; }
 .trip-list .vj-acc .btn { padding: 6px 12px; font-size: 13px; min-height: 0; }
 .trip-list .vj-acc.conf { display: grid; gap: 8px; justify-content: stretch; }
 .trip-list .vj-acc.conf .row { justify-content: flex-end; }
+.leg-com{border:1px solid #c7d7f5;background:#f3f7ff;border-radius:10px;padding:10px 12px;margin:8px 0 10px}

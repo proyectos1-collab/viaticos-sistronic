@@ -178,6 +178,18 @@ console.log('v1.20: legalizaciones revisadas según el anticipo, consecutivo LG 
   await t('…ni se devuelve, ni siquiera el administrador', assertFails(setDoc(doc(db(ADM), 'legalizaciones', A8), { estado: 'devuelto', decididoPor: ADM, decididoEn: 'q' }, { merge: true })));
   await t('el administrador principal sí corrige la nota', assertSucceeds(setDoc(doc(db(ADM), 'legalizaciones', A8), { nc: { ...nc(ADM).nc, num: 'NC-1B' } }, { merge: true })));
 }
+console.log('1.48: las legalizaciones del perfil Comercial las revisa el líder comercial (ruta com)');
+{
+  const COM = 'comercial@sistronic.com.co', LCOM = 'lidercomercial@sistronic.com.co', C1 = COM + '__vc1:viaje';
+  await sembrar(async d => { await setDoc(doc(d, 'config/empresa'), { revLegDe: { adm: APR, ing: LUIS, com: LCOM } }, { merge: true }); await setDoc(doc(d, 'config/acceso'), { aprobadores: [APR, LCOM] }, { merge: true }); });
+  await t('el comercial envía con ruta com (anticipo a la tarjeta)', assertSucceeds(setDoc(doc(db(COM), 'legalizaciones', C1), leg(COM, { fichaId: 'vc1:viaje', viajeId: 'vc1', ruta: 'com', enviadoSrv: serverTimestamp() }))));
+  await t('el líder comercial la puede leer', assertSucceeds(getDoc(doc(db(LCOM), 'legalizaciones', C1))));
+  const revisar = (q, n) => { const d = db(q), b = writeBatch(d); b.set(doc(d, 'config/consecutivosLeg'), { lg: n, ult: C1 }); b.set(doc(d, 'legalizaciones', C1), { estado: 'aprobado', decididoPor: q, decididoEn: 'x', nota: '', num: n, cons: 'LG-' + String(n).padStart(4, '0') }, { merge: true }); return b.commit(); };
+  await t('el líder de ingeniería no la revisa', assertFails(revisar(LUIS, 3)));
+  await t('la líder administrativa no la revisa', assertFails(revisar(APR, 3)));
+  await t('el líder de ingeniería no la devuelve', assertFails(setDoc(doc(db(LUIS), 'legalizaciones', C1), { estado: 'devuelto', decididoPor: LUIS, decididoEn: 'x' }, { merge: true })));
+  await t('el líder comercial la revisa y toma LG-0003', assertSucceeds(revisar(LCOM, 3)));
+}
 console.log('v1.22: sin áreas, aprueba quien se eligió para el perfil');
 {
   const NUE = 'nuevo@sistronic.com.co', CAR = 'carla@sistronic.com.co', PEPE = 'pepe@sistronic.com.co';
