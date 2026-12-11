@@ -33,7 +33,7 @@ const FOTO = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQg
 
 // 1. Ana agrega a Luis y a Administración
 const pa = await abrir(ANA);
-const V7 = await pa.evaluate(async hoy => { const v = viaje(); Object.assign(v, { cliente: 'Empacor', cot: '56-7', servicio: 'Migración drivers', ciudad: 'Cali', inicio: hoy, fin: hoy, trabajador: 'Ana Prueba', cedula: '123' });
+const V7 = await pa.evaluate(async hoy => { if (!viaje()) { const n = nuevoViaje(); S.viajes.push(n); S.activo = n.id; } const v = viaje(); Object.assign(v, { cliente: 'Empacor', cot: '56-7', servicio: 'Migración drivers', ciudad: 'Cali', inicio: hoy, fin: hoy, trabajador: 'Ana Prueba', cedula: '123' });
   v.gastos.push({ id: 'ga1', fecha: hoy, concepto: 'Alojamiento', proveedor: 'Hotel Cali', valor: 540000, pagadoPor: 'Empleado', soporte: 'Sí', foto: false }); await guardar(); tab = 'viaje'; render(); return v.id; }, hoy);
 for (const e of [LUIS, APR]) { await pa.fill('#co-correo', e); await pa.evaluate(() => colabAgregar()); }
 await pa.waitForTimeout(6000);
@@ -51,6 +51,8 @@ t('Inicio de Luis muestra "Viajes donde colaboro"', await pl.evaluate(() => /Via
 await pl.evaluate(k => abrirColab(k), K); await pl.waitForTimeout(400); await shot(pl, '3-luis-viaje');
 t('ve el gasto de Ana (para no repetir)', await pl.evaluate(() => /Hotel Cali/.test($('#sheet').innerText)));
 // 1.34: el viaje propio de Luis que está seleccionado ya se envió; igual debe poder registrar en el de Ana
+await pl.evaluate(async () => { if (!viaje()) { const n = nuevoViaje({ cliente: 'Propio de Luis', servicio: 'S', ciudad: 'Cali' }); S.viajes.push(n); S.activo = n.id; await guardarYa(); } }); // 1.39: ya no hay viaje en blanco: se crea uno propio y se guarda
+await pl.waitForTimeout(1500);
 await pl.evaluate(() => { viaje().revision = { estado: 'enviado', fecha: new Date().toISOString() }; });
 await pl.evaluate(k => { colabPreparar(k); abrirGasto(); }, K);
 t('con su propio viaje enviado, el formulario del viaje de Ana sigue abierto', await pl.evaluate(() => !$('#g-valor').disabled && !/Legalización enviada/.test($('#sheet').innerText)));

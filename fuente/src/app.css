@@ -881,3 +881,15 @@ button.rs-row { cursor: pointer; }
 .pag-prev-r small { display: block; color: var(--muted); }
 .pag-prev-r .btn { padding: 4px 10px; font-size: 13px; flex: 0 0 auto; }
 .pag-h .s, .item.pag-h .s { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+/* 1.39: sin viajes todavía */
+.empty.sin-viaje { display: grid; gap: 8px; justify-items: center; margin-top: 14px; }
+.empty.sin-viaje b { color: var(--fg); font-size: 17px; }
+.empty.sin-viaje p { margin: 0 0 6px; }
+.empty.sin-viaje .btn { display: inline-flex; align-items: center; gap: 6px; }
+.empty.sin-viaje .btn svg { width: 18px; height: 18px; }
+/* 1.39: editar y eliminar desde la lista de viajes */
+.trip-list .vj-fila { display: grid; gap: 6px; }
+.trip-list .vj-acc { display: flex; gap: 8px; justify-content: flex-end; margin: -2px 2px 4px; }
+.trip-list .vj-acc .btn { padding: 6px 12px; font-size: 13px; min-height: 0; }
+.trip-list .vj-acc.conf { display: grid; gap: 8px; justify-content: stretch; }
+.trip-list .vj-acc.conf .row { justify-content: flex-end; }
