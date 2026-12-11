@@ -45,6 +45,7 @@ await sembrar(false);
 {
   const { p, errs, ctx } = await abrir(LUIS);
   t('el comercial sigue por el anticipo: tarjeta → ing', await p.evaluate(a => legRutaPara(correoActual(), a), tarjeta) === 'ing');
+  t('aunque su celular crea que ya está activada, el servidor manda: tarjeta → ing', await p.evaluate(a => { localStorage.setItem('central:revCom', revLegDe().com || ''); return legRutaPara(correoActual(), a); }, tarjeta) === 'ing');
   await ctx.close();
   const A = await abrir(ADM);
   await A.p.evaluate(() => { ponerModoAdmin(false); tab = 'admin'; cfgAbierta = true; admVista = 'usuarios'; USR.tab = 'areas'; render(); }); await A.p.waitForTimeout(1500);

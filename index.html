@@ -5401,7 +5401,14 @@ function esComercialId(id, defs) { return !!id && id !== 'admin' && /^\s*comerci
 function idComercial(defs) { for (const [id, x] of Object.entries(defs || {})) if (x && esComercialId(id, defs)) return id; return ''; }
 const revComSrv = () => { try { return localStorage.getItem('central:revCom') || ''; } catch { return ''; } };
 const legRevCom = email => { email = String(email || '').toLowerCase(); const c = revLegDe().com || ''; return c && c !== email && esComercialId(rolDeCorreo(email)) && revComSrv() === c ? c : ''; };
-const legRutaPara = (email, ants) => legRevCom(email) ? 'com' : legRutaDe(ants);
+// Al enviar se confirma contra config/empresa del servidor (lo que leen las reglas): si allá el revisor de Comercial es otro o no está, sigue por el anticipo
+async function legRutaPara(email, ants) {
+  const c = legRevCom(email); if (!c) return legRutaDe(ants);
+  try { const sn = await conTope(FBX.M.getDocFromServer(FBX.M.doc(FBX.db, 'config', 'empresa')), 6000); const srv = sn && sn.exists() ? ((sn.data() || {}).revLegDe || {}).com || '' : '';
+    try { localStorage.setItem('central:revCom', srv); } catch {}
+    if (srv === c) return 'com'; } catch (e) { console.warn('revisor de Comercial en el servidor', e); }
+  return legRutaDe(ants);
+}
 const legRevisor = f => f && f.ruta ? revLegDe()[f.ruta] || '' : '';
 const legCerrada = f => !!(f && f.ruta && f.p.estado === 'aprobado' && f.nc && f.nc.num);
 // ¿Le toca a esta persona revisarla? (las enviadas antes de v1.20, sin ruta, las aprueba cualquier aprobador, como antes)
@@ -6770,7 +6777,7 @@ async function fsPublicarLeg(datos, fichaId, driveId) {
     const co = colabDeViaje(S.viajes.find(x => x.id === datos.viajeId));
     // v1.20: ruta (quién la revisa según el anticipo); con merge se conserva el consecutivo LG si ya lo tenía (devuelta después de revisada)
     await M.setDoc(M.doc(FBX.db, 'legalizaciones', legId(email, fichaId)), { email, fichaId, driveId, colab: co.correos, colabRes: co.res, viajeId: datos.viajeId, corteId: datos.corteId || '', clase: datos.clase, estado: 'pendiente',
-      enviado: datos.enviado, enviadoMs: Date.parse(datos.enviado) || Date.now(), enviadoSrv: M.serverTimestamp(), envios: Number(datos.envios) || 1, nota: '', decididoPor: '', decididoEn: '', firmado: '', aprob: null, nombre: datos.trabajador || '', ruta: legRutaPara(email, datos.anticipos), d: JSON.stringify(datos) }, { merge: true });
+      enviado: datos.enviado, enviadoMs: Date.parse(datos.enviado) || Date.now(), enviadoSrv: M.serverTimestamp(), envios: Number(datos.envios) || 1, nota: '', decididoPor: '', decididoEn: '', firmado: '', aprob: null, nombre: datos.trabajador || '', ruta: await legRutaPara(email, datos.anticipos), d: JSON.stringify(datos) }, { merge: true });
   } catch (e) { console.warn('legalización en la base central', e); }
 }
 // Aprobadores: todas las legalizaciones, en vivo
