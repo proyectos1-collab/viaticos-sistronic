@@ -907,6 +907,9 @@ button.rs-row { cursor: pointer; }
 .trip-list .vj-acc .btn { padding: 6px 12px; font-size: 13px; min-height: 0; }
 .trip-list .vj-acc.conf { display: grid; gap: 8px; justify-content: stretch; }
 .trip-list .vj-acc.conf .row { justify-content: flex-end; }
+/* 1.50: solicitud abierta desde el correo */
+.card.sol-correo{border:2px solid var(--brand,#082759);background:#f3f7ff}
+.card.sol-correo .btn{margin-top:2px}
 .leg-com{border:1px solid #c7d7f5;background:#f3f7ff;border-radius:10px;padding:10px 12px;margin:8px 0 10px}
 
 :root{padding-top:env(safe-area-inset-top,0px)}
@@ -8315,6 +8318,7 @@ function fbEscucharMisSols() {
   const M = FBX.M, email = FBX.email;
   FBX.subs.push(M.onSnapshot(M.query(M.collection(FBX.db, 'solicitudes'), M.where('email', '==', email)), sn => {
     const o = {}; sn.forEach(d => { o[d.id] = { ...d.data(), _id: d.id }; }); SOL.mias = o; SOL.listo = true; SOL.error = ''; try { notiMisSols(o); } catch (e) { console.error(e); }
+    if (SOL.correo && !tienePanel()) { try { solDesdeCorreo(); } catch (e) { console.error(e); } }
     for (const x of Object.values(o)) {
       if (x.estado === 'aprobado' && !x.viajeCreado) solAplicarAprobada(x).catch(e => console.warn('solicitud aprobada', e));
       else if (x.estado === 'aprobado' && !x.arch && GW.valido()) solSubirDrive(x).catch(e => console.warn('FO-AD-02 a Drive', e));
@@ -8327,6 +8331,7 @@ function fbEscucharSols() {
   const M = FBX.M;
   FBX.subs.push(M.onSnapshot(M.collection(FBX.db, 'solicitudes'), sn => {
     const o = {}; sn.forEach(d => { o[d.id] = { ...d.data(), _id: d.id }; }); SOL.todas = o; try { notiSols(o); } catch (e) { console.error(e); }
+    if (SOL.correo) { try { solDesdeCorreo(); } catch (e) { console.error(e); } }
     if (modoAdmin && !SOL.ajuste && !SOL.devolviendo && !SOL.decidiendo) render(); else pintarAdmSwitch();
   }, e => console.warn('solicitudes', e)));
 }
@@ -8491,6 +8496,45 @@ function solPintarTotales() {
   const d = $('#sf-dias'); if (d) { const n = solDias(f.inicio, f.fin); d.textContent = `${n} día${n === 1 ? '' : 's'} de viaje`; }
   const l = solFalta(f), m = $('#sf-falta'), b = $('#sf-ok'); if (m) { m.hidden = !l.length; m.textContent = 'Falta: ' + l.join(', '); } if (b && !SOL.enviando) b.disabled = !!l.length;
 }
+/* 1.50: correo de la solicitud con el detalle de lo que se pide y un botón que abre la app en esa solicitud, lista para aprobar.
+   Aprobar sin abrir la app necesitaría un servidor con llave de la base (Cloud Functions/Apps Script): se descartó por costo y seguridad. */
+const APP_URL = 'https://proyectos1-collab.github.io/viaticos-sistronic/';
+const solEnlace = id => APP_URL + '?sol=' + encodeURIComponent(id);
+function solCorreoHTML(x, d, intro, paso) {
+  const lin = x.aj ? solLineasAprob(x) : (d.lineas || []), tot = solTotalLin(lin), td = 'padding:6px 8px;border-bottom:1px solid #e3e7ee', r = td + ';text-align:right;white-space:nowrap';
+  const fila = (k, t) => t ? `<tr><td style="padding:3px 14px 3px 0;color:#5b6472">${esc(k)}</td><td style="padding:3px 0"><b>${esc(t)}</b></td></tr>` : '';
+  const btn = (href, t, bg, fg) => `<a href="${esc(href)}" style="background:${bg};color:${fg};padding:11px 18px;border-radius:8px;text-decoration:none;display:inline-block;font-weight:bold;margin:0 6px 8px 0;border:1px solid #082759">${t}</a>`;
+  return `<div style="font-family:Arial,sans-serif;font-size:14px;color:#1a1a1a;max-width:600px">
+<p>Hola,</p><p>${intro}</p>
+<table style="border-collapse:collapse;margin:8px 0 12px">${fila('Proyecto', solTitulo(d))}${fila('Actividad', d.servicio)}${fila('Ciudad', d.ciudad)}${fila('OS', d.os)}${fila('Centro de costo', d.centroCosto)}${fila('Fechas', `${fmtFecha(d.inicio)} a ${fmtFecha(d.fin)} (${solDias(d.inicio, d.fin)} día${solDias(d.inicio, d.fin) === 1 ? '' : 's'})`)}${fila('Consignar a', d.destino === 'tarjeta' ? 'Tarjeta' : 'Cuenta del empleado')}</table>
+${!lin.length ? '<p style="background:#eef2f8;padding:8px 10px;border-radius:6px">No pidió anticipo. Si hace falta, quien aprueba lo puede poner en la app con <b>Ajustar valores</b>.</p>' : `<table style="border-collapse:collapse;width:100%;font-size:13px;margin-bottom:6px"><tr style="background:#082759;color:#fff"><th style="${td};text-align:left">Concepto</th><th style="${r}">Valor unit.</th><th style="${r}">Días</th><th style="${r}">Total</th></tr>
+${lin.map(a => `<tr><td style="${td}">${esc(solTxtLinea(a))}</td><td style="${r}">${fmtCOP(a.v)}</td><td style="${r}">${Number(a.n) || 0}</td><td style="${r}">${fmtCOP((Number(a.v) || 0) * (Number(a.n) || 0))}</td></tr>`).join('')}
+<tr style="background:#eef2f8"><td colspan="3" style="${td}"><b>${x.aj ? 'TOTAL AJUSTADO' : 'TOTAL SOLICITADO'}</b></td><td style="${r}"><b>${fmtCOP(tot)}</b></td></tr></table>`}
+${x.aj ? `<p style="color:#5b6472;font-size:12px;margin:0 0 8px">El líder ajustó los valores. Se había solicitado ${fmtCOP(solTotalLin(d.lineas || []))}.</p>` : ''}
+<p>${paso}</p>
+<p style="margin:14px 0 4px">${btn(solEnlace(x._id), '✔ Revisar y aprobar', '#082759', '#ffffff')}${btn(APP_URL, 'Abrir la app', '#ffffff', '#082759')}</p>
+<p style="color:#5b6472;font-size:12px">El botón abre la app en esta solicitud: revise y toque <b>Aprobar</b> (o Ajustar / Devolver). Si no ha iniciado sesión, la app se lo pide primero con su cuenta de Sistronic.</p>
+<p style="color:#8a93a0;font-size:12px">Enviado desde la app de Control de Viáticos de Sistronic.</p></div>`;
+}
+// Enlace ?sol=… del correo: abre la solicitud en Aprobaciones apenas la base central la entregue
+function solDesdeCorreo() {
+  const id = SOL.correo; if (!id) return;
+  const x = SOL.todas[id] || null;
+  if (!x) { if (SOL.mias[id]) { SOL.correo = ''; try { sessionStorage.removeItem('solCorreo'); } catch {} if (modoAdmin) ponerModoAdmin(false); tab = 'solicitudes'; SOL.form = null; SOL.abierta = id; render(); } return; }
+  SOL.correo = ''; try { sessionStorage.removeItem('solCorreo'); } catch {}
+  ponerModoAdmin(true); if (!modoAdmin) return;
+  tab = 'inicio'; ADM.vista = 'leg'; ADM.tipo = 'sol'; SOL.filtro = solMeToca(x) ? 'pendiente' : x.estado === 'pendiente' ? 'curso' : x.estado === 'anulado' ? 'pendiente' : x.estado;
+  SOL.admAbierta = id; SOL.vieneCorreo = id; SOL.ajuste = null; SOL.devolviendo = false; SOL.pideFirma = false; cerrarSheet(); cerrarMenu(); render(); window.scrollTo(0, 0);
+}
+function vSolCorreoBanner(x) {
+  if (SOL.vieneCorreo !== x._id || SOL.ajuste || SOL.devolviendo) return '';
+  if (x.estado !== 'pendiente') return `<div class="note sol-correo">📧 Esta solicitud ya ${x.estado === 'aprobado' ? 'fue aprobada' : x.estado === 'devuelto' ? 'fue devuelta' : 'fue anulada'}${x.decididoPor ? ' por ' + esc(nombreCorto(x.decididoPor)) : ''}${x.decididoEn ? ' el ' + fmtFH(x.decididoEn) : ''}. No hay nada pendiente.</div>`;
+  if (!solMeToca(x)) return '';
+  const p1 = solPaso(x) === 1;
+  return `<div class="card sol-correo"><b>📧 Viene del correo</b><p class="hint" style="margin:2px 0 8px">Revise el detalle abajo. ${p1 ? 'Con un toque queda aprobada y pasa a Administración.' : 'Con un toque queda aprobada y la persona recibe el anticipo.'}</p>
+  <button class="btn primary block" data-act="sol-aprobar" ${SOL.decidiendo ? 'disabled' : ''}>✔ ${p1 ? 'Aprobar' : 'Revisar y dar OK'} · ${fmtCOP(solTotalAprob(x))}</button></div>`;
+}
+
 async function solEnviar() {
   const f = SOL.form; if (!f || SOL.enviando) return;
   const falta = solFalta(f); if (falta.length) { toast('Falta: ' + falta.join(', ')); return; }
@@ -8523,7 +8567,7 @@ async function solEnviar() {
     SOL.mias[docId] = { ...doc, _id: docId }; SOL.form = null; SOL.abierta = docId; SOL.enviando = false;
     toast(`Solicitud ${doc.consecutivo} enviada ${doc.paso === 2 ? 'a revisión de Administración' : doc.lider ? 'a ' + nombreCorto(doc.lider) + (porPerfil() ? '' : ' (líder de su área)') : 'al administrador'}`, 3500); render(); window.scrollTo(0, 0);
     const para = solQuienSigue(doc);
-    if (para.length && GW.valido()) GW.mail(para, `Solicitud de viáticos ${doc.consecutivo}: ${d.responsable} · ${solTitulo(d)}`, `<div style="font-family:Arial,sans-serif;font-size:14px;color:#1a1a1a;max-width:560px"><p><b>${esc(d.responsable)}</b> envió la solicitud de viáticos <b>${esc(doc.consecutivo)}</b> por <b>${fmtCOP(d.total)}</b>.</p><p>${esc(solTitulo(d))} · ${esc(d.servicio)}<br>${esc(d.ciudad)} · ${fmtFecha(d.inicio)} a ${fmtFecha(d.fin)}</p><p>${doc.paso === 2 ? 'Le toca la <b>revisión de Administración</b>: con su firma en REVISÓ queda aprobada.' : 'Le toca el <b>paso 1</b> (aprobación del líder del área). Después pasa a revisión de Administración.'}</p><p>Revísela en la app Viáticos Sistronic › Aprobar solicitudes.</p></div>`).catch(e => console.warn('aviso solicitud', e));
+    if (para.length && GW.valido()) GW.mail(para, `Solicitud de viáticos ${doc.consecutivo}: ${d.responsable} · ${solTitulo(d)}`, solCorreoHTML({ ...doc, _id: docId }, d, `<b>${esc(d.responsable)}</b> envió la solicitud de viáticos <b>${esc(doc.consecutivo)}</b>.`, doc.paso === 2 ? 'Le toca la <b>revisión de Administración</b>: con su firma en REVISÓ queda aprobada.' : 'Le toca el <b>paso 1</b> (aprobación del líder). Después pasa a revisión de Administración.')).catch(e => console.warn('aviso solicitud', e));
   } catch (e) { SOL.enviando = false; console.warn('enviar solicitud', e); toast(e && e.code === 'permission-denied' ? 'La base central no aceptó la solicitud. El administrador debe actualizar las reglas de Firebase.' : (e && e.message) || 'No se pudo enviar la solicitud', 5000); render(); }
 }
 
@@ -8563,7 +8607,7 @@ function vSolDetalle(x, adm) {
   <div class="adm-quien">${esc(d.responsable || x.nombre || '')}<small>${esc(x.email || '')}</small></div>
   <div class="adm-kpis"><div><small>${x.estado === 'aprobado' ? 'Total aprobado' : x.estado === 'pendiente' && x.aj ? 'Total ajustado' : 'Total solicitado'}</small><b class="num">${fmtCOP(x.estado === 'aprobado' || (x.estado === 'pendiente' && x.aj) ? solTotalAprob(x) : x.total)}</b></div><div><small>Días</small><b class="num">${solDias(d.inicio, d.fin)}</b></div><div><small>Consignar a</small><b>${d.destino === 'tarjeta' ? '🛠️ Tarjeta' : '💳 Empleado'}</b></div></div>
   <table class="adm-datos">${fila('Proyecto', solTitulo(d))}${fila('Actividad', d.servicio)}${fila('Ciudad', d.ciudad)}${fila('OS', d.os)}${fila('Centro de costo', d.centroCosto)}${fila('Fechas', `${fechaCorta(d.inicio)} a ${fechaCorta(d.fin)}`)}${fila('Fecha de la solicitud', fechaCorta(d.fecha))}${fila('Cédula', d.cedula)}</table></div>
-  ${vSolRecorrido(x)}
+  ${adm ? vSolCorreoBanner(x) : ''}${vSolRecorrido(x)}
   <h2>Formato FO-AD-02</h2>${vSolTabla(x, adm && !!SOL.ajuste)}`;
   if (x.estado === 'aprobado') h += `<div class="note ok">✔ Aprobada el ${fmtFH(x.decididoEn)}${x.aprob && x.aprob.nombre ? ' por ' + esc(x.aprob.nombre) : x.decididoPor ? ' por ' + esc(x.decididoPor) : ''}.${!adm ? v ? ` El anticipo de <b>${fmtCOP(solTotalAprob(x))}</b> quedó en el viaje <b>${esc(tituloViaje(v))}</b>.` : ' Se está creando el viaje con el anticipo…' : x.viajeCreado ? ' El trabajador ya tiene el anticipo en su viaje.' : ''}</div>`;
   if (x.estado === 'devuelto') h += `<div class="note">↩ Devuelta el ${fmtFH(x.decididoEn)}${x.decididoPor ? ' por ' + esc(x.decididoPor) : ''}${x.nota ? '<br>Motivo: ' + esc(x.nota) : ''}</div>`;
@@ -8654,7 +8698,7 @@ async function solDecidir(estado, nota) {
     toast(p1 ? `Solicitud ${x.consecutivo} aprobada: pasó a revisión de Administración` : estado === 'aprobado' ? `Solicitud ${x.consecutivo} aprobada` : `Solicitud ${x.consecutivo} devuelta al trabajador`);
     if (p1) {
       const para = solQuienSigue(x);
-      if (para.length && GW.valido()) GW.mail(para, `Solicitud de viáticos ${x.consecutivo} para revisión: ${x.nombre || d.responsable} · ${solTitulo(d)}`, `<div style="font-family:Arial,sans-serif;font-size:14px;color:#1a1a1a;max-width:560px"><p><b>${esc(firma.nombre)}</b> aprobó (paso 1) la solicitud de viáticos <b>${esc(x.consecutivo)}</b> de <b>${esc(x.nombre || d.responsable)}</b> por <b>${fmtCOP(upd.totalAprobado)}</b>.</p><p>${esc(solTitulo(d))} · ${esc(d.servicio)}<br>${esc(d.ciudad)} · ${fmtFecha(d.inicio)} a ${fmtFecha(d.fin)}</p><p>Le toca la <b>revisión de Administración</b>: con su firma en REVISÓ queda aprobada. Revísela en la app Viáticos Sistronic › Aprobar solicitudes.</p></div>`).catch(e => console.warn('aviso paso 2', e));
+      if (para.length && GW.valido()) GW.mail(para, `Solicitud de viáticos ${x.consecutivo} para revisión: ${x.nombre || d.responsable} · ${solTitulo(d)}`, solCorreoHTML(x, d, `<b>${esc(firma.nombre)}</b> aprobó (paso 1) la solicitud de viáticos <b>${esc(x.consecutivo)}</b> de <b>${esc(x.nombre || d.responsable)}</b>.`, 'Le toca la <b>revisión de Administración</b>: con su firma en REVISÓ queda aprobada.')).catch(e => console.warn('aviso paso 2', e));
     } else if (x.email && GW.valido()) {
       const ap = estado === 'aprobado';
       GW.mail([x.email], `Solicitud de viáticos ${x.consecutivo} ${ap ? 'APROBADA' : 'DEVUELTA'}: ${solTitulo(d)}`, `<div style="font-family:Arial,sans-serif;font-size:14px;color:#1a1a1a;max-width:560px"><p>Hola${d.responsable ? ' ' + esc(d.responsable.split(' ')[0]) : ''},</p>
@@ -9655,6 +9699,7 @@ function tqAviso() {
   render();
   // Guía de la clave de IA: no depende de que la sincronización termine (puede quedar esperando un toque)
   leerModoAdmin(); navRestaurar(); if (tienePanel()) setTimeout(admCargar, 1500);
+  try { const q = new URLSearchParams(location.search), sq = (q.get('sol') || '').slice(0, 200); if (sq) { q.delete('sol'); history.replaceState(history.state, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash); try { sessionStorage.setItem('solCorreo', sq); } catch {} } SOL.correo = sq || (() => { try { return sessionStorage.getItem('solCorreo') || ''; } catch { return ''; } })(); if (SOL.correo) setTimeout(solDesdeCorreo, 300); } catch {}
   try { const q = new URLSearchParams(location.search), n = q.get('noti'); if (n) { q.delete('noti'); history.replaceState(history.state, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash); setTimeout(() => notiAbrir(n), 2500); } } catch {}
   setTimeout(cargarAprobadores, 2000); setTimeout(() => { reverificarExterno(); cargarExternosAdmin(); }, 3000); setInterval(() => { if (document.visibilityState === 'visible') cargarAprobadores(); }, 600000);
   // Enlace desde la app de Órdenes de servicio (?os=3201&cliente=Abbott&cot=34-2): abre "Registrar gasto" con la OS ya puesta
