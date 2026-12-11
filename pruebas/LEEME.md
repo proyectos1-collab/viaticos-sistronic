@@ -11,6 +11,7 @@ Revisan, antes de publicar, lo que no puede fallar:
 - `anticipos-saldos.test.mjs`: v1.45 y v1.46, Anticipos por persona toma las legalizaciones ya revisadas aunque la persona no haya abierto la app, y el saldo a favor se cruza con los anticipos sin legalizar (cuenta y tarjeta).
 - `fase4.test.mjs`: v1.18, la copia oculta en Drive pasa a ser una copia de seguridad diaria (con botón "Hacer copia ahora"); si Drive falla los datos siguen por la base central, y quien no pasó a la base central sigue como antes.
 - `pagos.test.mjs`: 1.40, en "Saldo a favor" cada persona ve solo lo que la empresa le debe a ella; quien tiene "Registrar pagos" o "Ver saldos a favor" ve el de todos. 1.47: Ingeniería y Comercial solo ven lo suyo aunque su perfil tenga esos permisos, con el cruce de sus anticipos.
+- `comercial.test.mjs`: 1.49, el perfil Comercial pide viáticos solo con cliente, motivo, contacto, ciudad y fechas; el anticipo es opcional y quien aprueba lo puede poner con Ajustar valores. Los demás perfiles siguen con el formulario completo.
 - `correo.test.mjs`: 1.50, el correo de la solicitud trae el detalle de lo que se pide y el botón "Revisar y aprobar" abre la app en esa solicitud, lista para aprobar con un toque.
 
 Corren solas en GitHub en cada cambio que se propone para publicar (pestaña "Actions"). Para correrlas a mano: `cd pruebas && npm install && npm run todo` (necesita Java).
