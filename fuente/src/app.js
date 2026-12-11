@@ -4176,7 +4176,7 @@ function rolDeCorreo(e) {
 const miRol = () => rolDeCorreo(correoActual());
 // 1.47 (pedido de Andres): Ingeniería y Comercial solo ven sus propios saldos a favor, aunque el perfil tenga marcado ver o registrar pagos
 // 1.49 (pedido de Andres): el perfil Comercial (por nombre, como soloSusSaldos) pide viáticos con pocos datos
-const esComercialId = id => id !== 'admin' && /^\s*comercial(es)?\s*$/i.test(String((defsPerfiles()[id] || {}).nombre || ''));
+// (esComercialId está junto a RUTA_LEG; sirve también para la 1.51)
 const soloSusSaldos = id => id !== 'admin' && (id === 'ing' || /^\s*(ingenier[ií]a|comercial(es)?)\s*$/i.test(String((defsPerfiles()[id] || {}).nombre || '')));
 function permisosDe(e) {
   if (String(e || '').toLowerCase() === ADMIN_CORREO) return pset(PERM_KEYS);
@@ -4462,7 +4462,21 @@ const duenoFicha = f => String((f.d && f.d.email) || (f.dueño && f.dueño.email
 const REV_LEG_BASE = 'administracion@sistronic.com.co';
 const revLegDe = () => central().revLegDe || { adm: REV_LEG_BASE, ing: REV_LEG_BASE };
 const legRutaDe = ants => { const l = (ants || []).filter(a => Number(a.valor) > 0); return l.length && l.every(a => a.destino === 'tarjeta') ? 'ing' : 'adm'; };
-const RUTA_LEG = { adm: 'Anticipo a la cuenta del empleado o sin anticipo', ing: 'Anticipo a la tarjeta de ingeniería' };
+const RUTA_LEG = { adm: 'Anticipo a la cuenta del empleado o sin anticipo', ing: 'Anticipo a la tarjeta de ingeniería', com: 'Perfil Comercial' };
+// 1.51: perfil Comercial (por su nombre; "Líder comercial" no entra). Su ruta 'com' solo se usa cuando la base central ya la tiene guardada
+// (las reglas del servidor leen revLegDe de config/empresa); si no, sigue por el anticipo como antes
+function esComercialId(id, defs) { return !!id && id !== 'admin' && /^\s*comercial(es)?\s*$/i.test(String(((defs || defsPerfiles())[id] || {}).nombre || '')); }
+function idComercial(defs) { for (const [id, x] of Object.entries(defs || {})) if (x && esComercialId(id, defs)) return id; return ''; }
+const revComSrv = () => { try { return localStorage.getItem('central:revCom') || ''; } catch { return ''; } };
+const legRevCom = email => { email = String(email || '').toLowerCase(); const c = revLegDe().com || ''; return c && c !== email && esComercialId(rolDeCorreo(email)) && revComSrv() === c ? c : ''; };
+// Al enviar se confirma contra config/empresa del servidor (lo que leen las reglas): si allá el revisor de Comercial es otro o no está, sigue por el anticipo
+async function legRutaPara(email, ants) {
+  const c = legRevCom(email); if (!c) return legRutaDe(ants);
+  try { const sn = await conTope(FBX.M.getDocFromServer(FBX.M.doc(FBX.db, 'config', 'empresa')), 6000); const srv = sn && sn.exists() ? ((sn.data() || {}).revLegDe || {}).com || '' : '';
+    try { localStorage.setItem('central:revCom', srv); } catch {}
+    if (srv === c) return 'com'; } catch (e) { console.warn('revisor de Comercial en el servidor', e); }
+  return legRutaDe(ants);
+}
 const legRevisor = f => f && f.ruta ? revLegDe()[f.ruta] || '' : '';
 const legCerrada = f => !!(f && f.ruta && f.p.estado === 'aprobado' && f.nc && f.nc.num);
 // ¿Le toca a esta persona revisarla? (las enviadas antes de v1.20, sin ruta, las aprueba cualquier aprobador, como antes)
@@ -4522,7 +4536,7 @@ function vAprobacionesLeg() {
   <div class="adm-bar"><span class="hint" style="margin:0">${ADM.cargando ? '<span class="spin"></span> Actualizando…' : ADM.fecha ? 'Actualizado ' + fmtFH(new Date(ADM.fecha).toISOString()).slice(-5) : ''}</span><button class="btn" data-act="adm-recargar" ${ADM.cargando ? 'disabled' : ''}>↻ Actualizar</button></div>`;
   if (ADM.error === 'auth') h += `<div class="note">Hay que volver a conectar su cuenta de Google. <button class="btn primary" data-act="adm-login" style="margin-top:6px">Volver a entrar</button></div>`;
   else if (ADM.error) h += `<div class="note">⚠ ${esc(ADM.error)}</div>`;
-  if (!lista.length && !ADM.cargando) h += `<div class="empty">${ADM.filtro === 'sinnc' ? 'Todas las legalizaciones aprobadas tienen nota contable. 🎉' : ADM.filtro === 'pendiente' ? 'No tiene legalizaciones por revisar. 🎉<br><small>Aquí aparecen las que le tocan: las que tienen el anticipo en ' + (Object.entries(revLegDe()).filter(([, e]) => e === correoActual()).map(([k]) => k === 'ing' ? 'la tarjeta de ingeniería' : 'la cuenta del empleado (o sin anticipo)').join(' y ') || 'la ruta que le asignen') + '.</small>' : 'No hay legalizaciones en esta lista.'}</div>`;
+  if (!lista.length && !ADM.cargando) h += `<div class="empty">${ADM.filtro === 'sinnc' ? 'Todas las legalizaciones aprobadas tienen nota contable. 🎉' : ADM.filtro === 'pendiente' ? 'No tiene legalizaciones por revisar. 🎉<br><small>Aquí aparecen las que le tocan: ' + (Object.entries(revLegDe()).filter(([, e]) => e === correoActual()).map(([k]) => k === 'ing' ? 'el anticipo en la tarjeta de ingeniería' : k === 'com' ? 'las del perfil Comercial' : 'el anticipo en la cuenta del empleado (o sin anticipo)').join(' y ') || 'la ruta que le asignen') + '.</small>' : 'No hay legalizaciones en esta lista.'}</div>`;
   h += `<div class="list adm-list">${lista.map(f => { const d = f.d, p = f.p; return `<button class="item adm-item" data-act="adm-abrir" data-id="${esc(f.id)}">
     <span class="t">${esc(d.trabajador || f.dueño.displayName || d.email)}</span><span class="a num">${fmtCOP(d.total)}</span>
     <span class="s">${esc(tituloFicha(d))}</span><span class="s" style="text-align:right">Saldo ${fmtCOP(d.saldo)}</span>
@@ -5432,7 +5446,9 @@ function limpiarCentral(d) {
   }
   // v1.20: quién revisa las legalizaciones según el anticipo (adm: cuenta del empleado o sin anticipo; ing: tarjeta de ingeniería)
   if (d.revLeg && typeof d.revLeg === 'object') { o.revLeg = {}; for (const k of ['adm', 'ing']) { const c = String(d.revLeg[k] || '').trim().toLowerCase(); if (correoValido(c)) o.revLeg[k] = c; } }
-  { const r = o.revLeg || {}, a = r.adm || REV_LEG_BASE; o.revLegDe = { adm: a, ing: r.ing || a }; }
+  { const r = o.revLeg || {}, a = r.adm || REV_LEG_BASE; o.revLegDe = { adm: a, ing: r.ing || a };
+    // 1.51 (pedido de Andres): las legalizaciones del perfil Comercial las revisa quien aprueba ese perfil ("Lo aprueba"), con cualquier anticipo
+    const cid = idComercial(o.perfilesDef), c = cid && o.liderPerfil ? o.liderPerfil[cid] || '' : ''; if (c) o.revLegDe.com = c; }
   if (o.areas || o.areaDe) {
     const A = o.areas || areasBase(); o.liderDe = {};
     for (const [e, a] of Object.entries(o.areaDe || {})) if (A[a] && A[a].lider && A[a].lider !== e) o.liderDe[e] = A[a].lider;
@@ -5444,7 +5460,7 @@ function central() { if (!CENTRAL) { try { CENTRAL = limpiarCentral(JSON.parse(l
 function ponerCentral(d) {
   const act = d && typeof d.actualizado === 'string' ? d.actualizado : '';
   if (act) { if (act < centralAct()) return false; try { localStorage.setItem('central:act', act); } catch {} }
-  CENTRAL = limpiarCentral(d); try { localStorage.setItem('central:cfg', JSON.stringify(CENTRAL)); } catch {} return aplicarCentral(); }
+  CENTRAL = limpiarCentral(d); try { localStorage.setItem('central:cfg', JSON.stringify(CENTRAL)); localStorage.setItem('central:revCom', String(((d && d.revLegDe) || {}).com || '')); } catch {} return aplicarCentral(); }
 const NIT_SISTRONIC = '890321256'; // v87: NIT fijo de Sistronic (890.321.256) para todas las cuentas
 const fmtNit = n => String(n || '').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 const empCentral = () => { const e = { ...(central().empresa || {}) }; if (!e.nit) e.nit = NIT_SISTRONIC; return e; };
@@ -5830,7 +5846,7 @@ async function fsPublicarLeg(datos, fichaId, driveId) {
     const co = colabDeViaje(S.viajes.find(x => x.id === datos.viajeId));
     // v1.20: ruta (quién la revisa según el anticipo); con merge se conserva el consecutivo LG si ya lo tenía (devuelta después de revisada)
     await M.setDoc(M.doc(FBX.db, 'legalizaciones', legId(email, fichaId)), { email, fichaId, driveId, colab: co.correos, colabRes: co.res, viajeId: datos.viajeId, corteId: datos.corteId || '', clase: datos.clase, estado: 'pendiente',
-      enviado: datos.enviado, enviadoMs: Date.parse(datos.enviado) || Date.now(), enviadoSrv: M.serverTimestamp(), envios: Number(datos.envios) || 1, nota: '', decididoPor: '', decididoEn: '', firmado: '', aprob: null, nombre: datos.trabajador || '', ruta: legRutaDe(datos.anticipos), d: JSON.stringify(datos) }, { merge: true });
+      enviado: datos.enviado, enviadoMs: Date.parse(datos.enviado) || Date.now(), enviadoSrv: M.serverTimestamp(), envios: Number(datos.envios) || 1, nota: '', decididoPor: '', decididoEn: '', firmado: '', aprob: null, nombre: datos.trabajador || '', ruta: await legRutaPara(email, datos.anticipos), d: JSON.stringify(datos) }, { merge: true });
   } catch (e) { console.warn('legalización en la base central', e); }
 }
 // Aprobadores: todas las legalizaciones, en vivo
@@ -6574,8 +6590,17 @@ function vAdmAreas() {
   // v1.20: quién revisa las legalizaciones según el anticipo
   { const RL = revLegDe(), sel = (k, t, sub) => `<label class="field"><span>${t}</span><select data-rev-leg="${k}" ${dis}>${optPersona(RL[k], [...new Set([RL[k], ...todos])].filter(Boolean))}</select></label><p class="hint" style="margin:-4px 0 6px">${sub}${RL[k] && RL[k] !== ADMIN_CORREO && !permisosDe(RL[k]).apL ? ' <b style="color:#b42318">⚠ Esta persona no tiene un perfil que revise legalizaciones.</b>' : ''}</p>`;
     h += `<h2>Revisión de legalizaciones</h2><div class="card form"><p class="hint" style="margin:0">Al dar <b>Revisado</b>, la firma queda en el recuadro REVISADO, la app pone el consecutivo <b>LG</b> que sigue y la legalización queda bloqueada. Después Administración pone la nota contable y queda cerrada.</p>
-    ${sel('adm', '💳 Anticipo a la cuenta del empleado, mezclado o sin anticipo', 'Por ejemplo, la líder administrativa.')}${sel('ing', '🛠️ Anticipo solo a la tarjeta de ingeniería', 'Por ejemplo, el líder de ingeniería.')}</div>`; }
+    ${vRevCom()}${sel('adm', '💳 Anticipo a la cuenta del empleado, mezclado o sin anticipo', 'Por ejemplo, la líder administrativa.' + (idComercial(D) ? ' Menos las del perfil Comercial.' : ''))}${sel('ing', '🛠️ Anticipo solo a la tarjeta de ingeniería', 'Por ejemplo, el líder de ingeniería.' + (idComercial(D) ? ' Menos las del perfil Comercial.' : ''))}</div>`; }
   return h;
+}
+// 1.51: las legalizaciones del perfil Comercial van a quien aprueba ese perfil, sin importar de dónde salió el anticipo
+function vRevCom() {
+  const D = defsPerfiles(), cid = idComercial(D); if (!cid) return '';
+  const c = revLegDe().com || '', listo = c && revComSrv() === c, dis = areaEstado && areaEstado.estado === 'guardando' ? 'disabled' : '';
+  return `<div class="leg-com"><b>🤝 Legalizaciones del perfil ${esc(D[cid].nombre)} (con cualquier anticipo)</b>
+    <p class="hint" style="margin:2px 0 0">${c ? `Las revisa <b>${esc(nombreCorto(c))}</b>, que es quien aprueba las solicitudes de ese perfil (arriba, en "Lo aprueba"). Nunca van al líder de ingeniería.` : `Elija arriba quién aprueba el perfil ${esc(D[cid].nombre)}: esa persona revisará también sus legalizaciones. Mientras no haya nadie, siguen según el anticipo.`}
+    ${c && c !== ADMIN_CORREO && !permisosDe(c).apL ? ' <b style="color:#b42318">⚠ Esta persona no tiene un perfil que revise legalizaciones.</b>' : ''}</p>
+    ${c && !listo ? `<div class="note" style="margin:6px 0 0">Falta guardarlo en la base central para que empiece a funcionar. <button class="btn primary" data-act="rev-com-activar" ${dis}>Activar</button></div>` : ''}</div>`;
 }
 function vAreaSel(email) {
   if (email === ADMIN_CORREO) return '';
@@ -8013,6 +8038,7 @@ document.addEventListener('click', async e => {
     case 'aprob-quitar': guardarAprobadores(listaAprob().filter(c => c !== t.dataset.c)); break;
     case 'area-agregar': { const n = ($('#area-nueva')?.value || '').trim().slice(0, 40); if (!n) { toast('Escriba el nombre del área'); break; } const A = JSON.parse(JSON.stringify(areasCfg())); if (Object.values(A).some(a => a.nombre.toLowerCase() === n.toLowerCase())) { toast('Esa área ya existe'); break; } let id = n.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 20) || 'area'; if (id.length < 2) id += '_a'; while (A[id]) id = id.slice(0, 18) + '_' + Math.floor(Math.random() * 9); A[id] = { nombre: n, lider: '' }; guardarAreas({ areas: A }, `Área ${n} agregada. Elija su líder.`); break; }
     case 'area-quitar': { const A = JSON.parse(JSON.stringify(areasCfg())); delete A[t.dataset.id]; guardarAreas({ areas: A }, 'Área quitada.'); break; }
+    case 'rev-com-activar': guardarAreas({}, `Listo: las legalizaciones del perfil Comercial ahora las revisa ${nombreCorto(revLegDe().com || '')}.`); break;
     case 'rev-quitar': { const l = revFijosLista().filter(e => e !== t.dataset.e); if (!l.length && !revPerfilesLista().length) break; guardarAreas({ revisores: l, revFijos: l }, `${nombreCorto(t.dataset.e)} ya no hace la revisión final.`); break; }
     case 'perfil-agregar': { const c = ($('#perfil-nuevo')?.value || '').trim().toLowerCase(); if (!correoValido(c)) { toast('Escriba un correo válido'); break; } if (c === ADMIN_CORREO) { toast('Esa cuenta es el administrador principal'); break; } guardarPerfil(c, $('#perfil-nuevo-r').value); break; }
     case 'panel-ir': cerrarMenu(); ponerModoAdmin(true); tab = 'inicio'; ADM.vista = t.dataset.v || 'leg'; if (t.dataset.t) ADM.tipo = t.dataset.t; if (t.dataset.f) { ADM.filtro = t.dataset.f; SOL.filtro = t.dataset.f; } ADM.abierta = ''; SOL.admAbierta = ''; CURSO.abierto = ''; ADM.devolviendo = false; if (ADM.vista !== 'leg') cursoIniciar(); render(); window.scrollTo(0, 0); break;
