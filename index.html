@@ -609,6 +609,9 @@ input:disabled, select:disabled { opacity: .7; }
 .sol-t tr.tot td { font-weight: 800; background: var(--blue-bg); padding-top: 8px; }
 .sol-firma-ok { display: flex; align-items: center; gap: 10px; }
 .sol-firma-ok img { height: 36px; background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 2px 6px; }
+.sol-ant { padding: 10px 12px; display: grid; gap: 10px; }
+.sol-ant summary { cursor: pointer; font-weight: 600; }
+.sol-ant[open] summary { margin-bottom: 4px; }
 .sol-firma summary { cursor: pointer; font-weight: 600; }
 .sol-firma[open] summary { margin-bottom: 8px; }
 .adm-tipo { margin-top: -2px; }
@@ -3622,7 +3625,7 @@ function comprimirFoto(file) {
 
 /* ---------- Datos del viaje: se piden al crear un viaje y se avisa si faltan ---------- */
 const NV_CAMPOS = { trabajador: 'Trabajador', cedula: 'Cédula', cliente: 'Cliente', servicio: 'Proyecto / servicio', cot: 'COT', os: 'OS', ciudad: 'Ciudad', inicio: 'Fecha de inicio', fin: 'Fecha de fin', centroCosto: 'Centro de costo' };
-function camposObligatorios(sv, form) { const l = sv ? ['trabajador', 'cedula', 'inicio'] : ['trabajador', 'cedula', 'cliente', 'servicio', ...(form ? ['cot', 'os'] : []), 'ciudad', 'inicio']; if (centrosCosto().length) l.push('centroCosto'); return l; }
+function camposObligatorios(sv, form) { const l = sv ? ['trabajador', 'cedula', 'inicio'] : ['trabajador', 'cedula', 'cliente', 'servicio', ...(form && !esComercialId(miRol()) ? ['cot', 'os'] : []), 'ciudad', 'inicio']; if (centrosCosto().length) l.push('centroCosto'); return l; }
 function faltanDatos(v, sv = esServ(v), form = false) {
   const f = camposObligatorios(sv, form).filter(k => !String(v[k] || '').trim()).map(k => NV_CAMPOS[k]);
   if (v.inicio && v.fin && v.fin < v.inicio) f.push('la fecha de fin es antes del inicio');
@@ -5101,6 +5104,8 @@ function rolDeCorreo(e) {
 }
 const miRol = () => rolDeCorreo(correoActual());
 // 1.47 (pedido de Andres): Ingeniería y Comercial solo ven sus propios saldos a favor, aunque el perfil tenga marcado ver o registrar pagos
+// 1.49 (pedido de Andres): el perfil Comercial (por nombre, como soloSusSaldos) pide viáticos con pocos datos
+// (esComercialId está junto a RUTA_LEG; sirve también para la 1.51)
 const soloSusSaldos = id => id !== 'admin' && (id === 'ing' || /^\s*(ingenier[ií]a|comercial(es)?)\s*$/i.test(String((defsPerfiles()[id] || {}).nombre || '')));
 function permisosDe(e) {
   if (String(e || '').toLowerCase() === ADMIN_CORREO) return pset(PERM_KEYS);
@@ -5387,9 +5392,9 @@ const REV_LEG_BASE = 'administracion@sistronic.com.co';
 const revLegDe = () => central().revLegDe || { adm: REV_LEG_BASE, ing: REV_LEG_BASE };
 const legRutaDe = ants => { const l = (ants || []).filter(a => Number(a.valor) > 0); return l.length && l.every(a => a.destino === 'tarjeta') ? 'ing' : 'adm'; };
 const RUTA_LEG = { adm: 'Anticipo a la cuenta del empleado o sin anticipo', ing: 'Anticipo a la tarjeta de ingeniería', com: 'Perfil Comercial' };
-// 1.48: perfil Comercial (por su nombre; "Líder comercial" no entra). Su ruta 'com' solo se usa cuando la base central ya la tiene guardada
+// 1.51: perfil Comercial (por su nombre; "Líder comercial" no entra). Su ruta 'com' solo se usa cuando la base central ya la tiene guardada
 // (las reglas del servidor leen revLegDe de config/empresa); si no, sigue por el anticipo como antes
-const esComercialId = (id, defs) => !!id && id !== 'admin' && /^\s*comercial(es)?\s*$/i.test(String(((defs || defsPerfiles())[id] || {}).nombre || ''));
+function esComercialId(id, defs) { return !!id && id !== 'admin' && /^\s*comercial(es)?\s*$/i.test(String(((defs || defsPerfiles())[id] || {}).nombre || '')); }
 function idComercial(defs) { for (const [id, x] of Object.entries(defs || {})) if (x && esComercialId(id, defs)) return id; return ''; }
 const revComSrv = () => { try { return localStorage.getItem('central:revCom') || ''; } catch { return ''; } };
 const legRevCom = email => { email = String(email || '').toLowerCase(); const c = revLegDe().com || ''; return c && c !== email && esComercialId(rolDeCorreo(email)) && revComSrv() === c ? c : ''; };
@@ -5694,7 +5699,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.48 (11/12/2026)';
+const APP_VERSION = '1.51 (11/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -6364,7 +6369,7 @@ function limpiarCentral(d) {
   // v1.20: quién revisa las legalizaciones según el anticipo (adm: cuenta del empleado o sin anticipo; ing: tarjeta de ingeniería)
   if (d.revLeg && typeof d.revLeg === 'object') { o.revLeg = {}; for (const k of ['adm', 'ing']) { const c = String(d.revLeg[k] || '').trim().toLowerCase(); if (correoValido(c)) o.revLeg[k] = c; } }
   { const r = o.revLeg || {}, a = r.adm || REV_LEG_BASE; o.revLegDe = { adm: a, ing: r.ing || a };
-    // 1.48 (pedido de Andres): las legalizaciones del perfil Comercial las revisa quien aprueba ese perfil ("Lo aprueba"), con cualquier anticipo
+    // 1.51 (pedido de Andres): las legalizaciones del perfil Comercial las revisa quien aprueba ese perfil ("Lo aprueba"), con cualquier anticipo
     const cid = idComercial(o.perfilesDef), c = cid && o.liderPerfil ? o.liderPerfil[cid] || '' : ''; if (c) o.revLegDe.com = c; }
   if (o.areas || o.areaDe) {
     const A = o.areas || areasBase(); o.liderDe = {};
@@ -7493,7 +7498,7 @@ function vAdmAreas() {
     ${vRevCom()}${sel('adm', '💳 Anticipo a la cuenta del empleado, mezclado o sin anticipo', 'Por ejemplo, la líder administrativa.' + (idComercial(D) ? ' Menos las del perfil Comercial.' : ''))}${sel('ing', '🛠️ Anticipo solo a la tarjeta de ingeniería', 'Por ejemplo, el líder de ingeniería.' + (idComercial(D) ? ' Menos las del perfil Comercial.' : ''))}</div>`; }
   return h;
 }
-// 1.48: las legalizaciones del perfil Comercial van a quien aprueba ese perfil, sin importar de dónde salió el anticipo
+// 1.51: las legalizaciones del perfil Comercial van a quien aprueba ese perfil, sin importar de dónde salió el anticipo
 function vRevCom() {
   const D = defsPerfiles(), cid = idComercial(D); if (!cid) return '';
   const c = revLegDe().com || '', listo = c && revComSrv() === c, dis = areaEstado && areaEstado.estado === 'guardando' ? 'disabled' : '';
@@ -8351,12 +8356,12 @@ async function solAplicarAprobada(x) {
       v = dest && !viajeBloqueado(dest) ? dest : null;
       if (!v) { v = nuevoViaje({ id: solViajeId(x), trabajador: d.responsable || '', cedula: d.cedula || '', cliente: d.cliente || '', servicio: d.servicio || '', cot: d.cot || '', os: d.os || '', ciudad: d.ciudad || '', inicio: d.inicio || todayISO(), fin: d.fin || d.inicio || todayISO(), centroCosto: d.centroCosto || '', anticipos: [] }); S.viajes.push(v); nuevo = true; }
       const ants = anticiposDe(v);
-      if (!ants.some(a => a.sol === x._id)) ants.push({ id: 'a' + solViajeId(x), fecha: String(x.decididoEn || '').slice(0, 10) || todayISO(), valor: total, destino: d.destino === 'tarjeta' ? 'tarjeta' : 'empleado', nota: 'Solicitud de viáticos ' + (x.consecutivo || ''), sol: x._id });
+      if (total > 0 && !ants.some(a => a.sol === x._id)) ants.push({ id: 'a' + solViajeId(x), fecha: String(x.decididoEn || '').slice(0, 10) || todayISO(), valor: total, destino: d.destino === 'tarjeta' ? 'tarjeta' : 'empleado', nota: 'Solicitud de viáticos ' + (x.consecutivo || ''), sol: x._id });
       v.solicitud = { id: x._id, consecutivo: x.consecutivo || '', lineas: lin.map(a => ({ c: a.c, det: a.det || '', v: Number(a.v) || 0, n: Number(a.n) || 0 })), total, aprobada: x.decididoEn || '', por: x.decididoPor || '' };
       if (!v.consecutivo && x.consecutivo) v.consecutivo = x.consecutivo;
       if (nuevo && (!S.activo || !S.viajes.some(y => y.id === S.activo && y !== v) || !viajeBloqueado(viaje()))) S.activo = S.viajes.some(y => y.id === S.activo && y !== v) ? S.activo : v.id;
       sincAnticipo(v); await guardar();
-      toast(`Solicitud ${x.consecutivo} aprobada: ${nuevo ? 'se creó el viaje con' : 'se agregó'} el anticipo de ${fmtCOP(total)}`, 4500);
+      toast(total > 0 ? `Solicitud ${x.consecutivo} aprobada: ${nuevo ? 'se creó el viaje con' : 'se agregó'} el anticipo de ${fmtCOP(total)}` : `Solicitud ${x.consecutivo} aprobada: ${nuevo ? 'se creó el viaje' : 'quedó en el viaje'} (sin anticipo)`, 4500);
     }
     await FBX.M.setDoc(FBX.M.doc(FBX.db, 'solicitudes', x._id), { viajeCreado: v.id }, { merge: true });
     if (GW.valido()) solSubirDrive({ ...x, viajeCreado: v.id }).catch(e => console.warn('FO-AD-02 a Drive', e));
@@ -8381,19 +8386,32 @@ function solNuevoForm(base) {
   const ini = usarViaje ? v.inicio : todayISO(), fin = usarViaje ? v.fin : todayISO(), dias = solDias(ini, fin);
   const f = Object.assign({ id: '', ciudad: usarViaje ? v.ciudad || '' : '', fecha: todayISO(), responsable: (S.perfil && S.perfil.trabajador) || (p && p.nombre) || '', cedula: (S.perfil && S.perfil.cedula) || '',
     cliente: usarViaje ? v.cliente || '' : '', cot: usarViaje ? v.cot || '' : '', servicio: usarViaje ? v.servicio || '' : '', os: usarViaje ? v.os || '' : '', inicio: ini, fin, centroCosto: usarViaje ? v.centroCosto || '' : '',
-    destino: 'empleado', viajeId: usarViaje ? v.id : '',
+    destino: 'empleado', viajeId: usarViaje ? v.id : '', motivo: '', contacto: '', com: false, conAnt: false,
     lineas: ['Alimentación', 'Alojamiento', 'Transporte'].filter(c => solConceptos().includes(c)).map(c => ({ c, det: '', v: 0, n: solDiasDe(c, dias), auto: true })) }, base || {});
+  // 1.49: Comercial solo llena cliente, motivo, contacto, ciudad y fechas; el anticipo es opcional
+  if (esComercialId(miRol())) { f.com = true; if (!base && usarViaje) Object.assign(f, { cliente: '', cot: '', servicio: '', os: '', ciudad: '', inicio: todayISO(), fin: todayISO(), centroCosto: '', lineas: solLineasBase(1) }); f.viajeId = ''; if (!f.lineas.length) f.lineas = solLineasBase(dias); if (f.lineas.some(a => Number(a.v) > 0)) f.conAnt = true; }
   return f;
 }
+const solLineasBase = dias => ['Alimentación', 'Alojamiento', 'Transporte'].filter(c => solConceptos().includes(c)).map(c => ({ c, det: '', v: 0, n: solDiasDe(c, dias), auto: true }));
+// 1.49: la actividad del Comercial es "motivo - contacto" (así sale en el FO-AD-02 y en el viaje)
+const solServicioCom = f => [String(f.motivo || '').trim(), String(f.contacto || '').trim()].filter(Boolean).join(' - ');
 function solFormDe(x) {
   const d = solDatos(x);
   return solNuevoForm({ id: x.id, ciudad: d.ciudad || '', fecha: d.fecha || todayISO(), responsable: d.responsable || '', cedula: d.cedula || '', cliente: d.cliente || '', cot: d.cot || '', servicio: d.servicio || '', os: d.os || '',
-    inicio: d.inicio || todayISO(), fin: d.fin || d.inicio || todayISO(), centroCosto: d.centroCosto || '', destino: d.destino || 'empleado', viajeId: d.viajeId || '', lineas: (d.lineas || []).map(a => ({ ...a })) });
+    inicio: d.inicio || todayISO(), fin: d.fin || d.inicio || todayISO(), centroCosto: d.centroCosto || '', destino: d.destino || 'empleado', viajeId: d.viajeId || '', lineas: (d.lineas || []).map(a => ({ ...a })),
+    motivo: d.motivo != null ? d.motivo : d.servicio || '', contacto: d.contacto || '' });
 }
 // Días sugeridos: el alojamiento son las noches (un día menos); lo demás, todos los días del viaje
 const solDiasDe = (c, dias) => /alojamiento|hotel|hosped/i.test(c) ? Math.max(1, dias - 1) : dias;
 const SOL_OBLIG = { ciudad: 'Ciudad', fecha: 'Fecha', responsable: 'Responsable', cliente: 'Cliente', servicio: 'Actividad / servicio', inicio: 'Fecha de salida' };
+const SOL_OBLIG_COM = { cliente: 'Cliente / empresa', motivo: 'Motivo de la visita', ciudad: 'Ciudad', inicio: 'Fecha de salida', fin: 'Fecha de regreso' };
 function solFalta(f) {
+  if (f.com) {
+    const l = Object.entries(SOL_OBLIG_COM).filter(([k]) => !String(f[k] || '').trim()).map(([, t]) => t);
+    if (!String(f.responsable || '').trim()) l.push('Su nombre');
+    if (f.fin && f.inicio && f.fin < f.inicio) l.push('Regreso antes de la salida');
+    return l;
+  }
   const l = Object.entries(SOL_OBLIG).filter(([k]) => !String(f[k] || '').trim()).map(([, t]) => t);
   if (centrosCosto().length && !f.centroCosto) l.push('Centro de costo');
   if (f.fin && f.inicio && f.fin < f.inicio) l.push('Regreso antes de la salida');
@@ -8402,6 +8420,7 @@ function solFalta(f) {
 }
 const solViajesElegibles = () => S.viajes.filter(v => !viajeBloqueado(v) && !esServ(v) && !v.solicitud);
 function vSolForm() {
+  if (SOL.form.com) return vSolFormCom();
   const f = SOL.form, dias = solDias(f.inicio, f.fin), tot = solTotalLin(f.lineas), falta = solFalta(f), prev = f.id ? SOL.mias[correoActual() + '__' + f.id] : null;
   const inp = (k, l, t = 'text', extra = '') => `<label class="field"><span>${l}${SOL_OBLIG[k] ? ' *' : ''}</span><input type="${t}" data-sf="${k}" value="${esc(f[k] || '')}" ${extra}></label>`;
   const cps = solConceptos();
@@ -8432,6 +8451,39 @@ function vSolForm() {
     <p class="hint" style="margin:0">Se envía de una vez a los aprobadores. Cuando la aprueben, el anticipo queda en el viaje y la legalización se envía después, cuando tenga todos los gastos.</p>
   </div>`;
 }
+// 1.49: formulario corto del Comercial
+document.addEventListener('toggle', e => { const t = e.target; if (t && t.classList && t.classList.contains('sol-ant') && SOL.form) SOL.form.conAnt = t.open; }, true);
+function vSolFormCom() {
+  const f = SOL.form, dias = solDias(f.inicio, f.fin), tot = solTotalLin(f.lineas), falta = solFalta(f), prev = f.id ? SOL.mias[correoActual() + '__' + f.id] : null;
+  const inp = (k, l, t = 'text', extra = '') => `<label class="field"><span>${l}${SOL_OBLIG_COM[k] ? ' *' : ''}</span><input type="${t}" data-sf="${k}" value="${esc(f[k] || '')}" ${extra}></label>`;
+  const cps = solConceptos(), sinNombre = !String((S.perfil && S.perfil.trabajador) || '').trim() && !(prev && f.responsable);
+  return `<button class="btn adm-volver" data-act="sol-cancelar">← ${f.id ? 'Volver sin reenviar' : 'Cancelar'}</button>
+  <div class="sol-cons"><span>Consecutivo</span><b>${prev && prev.consecutivo ? esc(prev.consecutivo) : 'Se asigna al enviar'}</b></div>
+  ${prev && prev.estado === 'devuelto' ? `<div class="note">↩ Devuelta${prev.nota ? ': ' + esc(prev.nota) : ''}. Corrija y toque <b>Reenviar a aprobación</b>.</div>` : ''}
+  <div class="form card sol-form">
+    ${sinNombre ? `<div class="grid2">${inp('responsable', 'Su nombre *')}${inp('cedula', 'Su cédula', 'text', 'inputmode="numeric"')}</div>` : `<div class="hint" style="margin:0">👤 ${esc(f.responsable)}${f.cedula ? ' · C.C. ' + esc(f.cedula) : ''}</div>`}
+    ${inp('cliente', 'Cliente / empresa', 'text', 'list="dl-clientes" placeholder="Ej. Colombina La Paila"')}
+    ${inp('motivo', 'Motivo de la visita', 'text', 'placeholder="Ej. Visita Planta Blandos"')}
+    ${inp('contacto', 'Persona de contacto (opcional)', 'text', 'placeholder="Ej. Leandro Muñoz"')}
+    ${inp('ciudad', 'Ciudad', 'text', 'placeholder="Ej. La Paila"')}
+    <div class="grid2">${inp('inicio', 'Fecha de salida', 'date')}${inp('fin', 'Fecha de regreso', 'date')}</div>
+    <p class="hint" style="margin:-4px 0 0" id="sf-dias">${dias} día${dias === 1 ? '' : 's'} de viaje</p>
+    <details class="card sol-ant" ${f.conAnt ? 'open' : ''}><summary>💵 Pedir anticipo (opcional)${tot ? ' · <b class="num">' + fmtCOP(tot) + '</b>' : ''}</summary>
+    <div class="sol-lins"><div class="sol-lins-h"><b>Conceptos</b><span class="hint" style="margin:0">valor unitario × días</span></div>
+      ${f.lineas.map((a, i) => `<div class="sol-lin">
+        <div class="sol-l1"><select data-sl="${i}" data-k="c" aria-label="Concepto">${[...new Set([...cps, ...(a.c ? [a.c] : [])])].map(c => `<option ${c === a.c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select><input class="sol-det" data-sl="${i}" data-k="det" value="${esc(a.det || '')}" placeholder="Detalle (opcional)" aria-label="Detalle"><button type="button" class="sol-del" data-act="sol-lin-del" data-i="${i}" aria-label="Quitar concepto">×</button></div>
+        <div class="sol-l2"><label><small>Valor unitario</small><input class="sol-num" inputmode="numeric" data-money data-sl="${i}" data-k="v" value="${a.v ? Number(a.v).toLocaleString('es-CO') : ''}" placeholder="$ 0"></label><span class="sol-x">×</span><label><small>Días</small><input class="sol-n" inputmode="numeric" data-sl="${i}" data-k="n" value="${a.n || ''}"></label><span class="sol-x">=</span><b class="num" id="sf-t-${i}">${fmtCOP((Number(a.v) || 0) * (Number(a.n) || 0))}</b></div>
+      </div>`).join('')}
+      <div class="sol-lins-tot"><span>TOTAL SOLICITADO</span><b class="num" id="sf-total">${fmtCOP(tot)}</b></div>
+    </div>
+    ${f.lineas.length < SOL_MAX ? '<button type="button" class="btn block" data-act="sol-lin-add">+ Agregar concepto</button>' : ''}
+    <div class="field"><span>Consignar el anticipo a</span><div class="seg" role="group">${Object.entries(DEST_ANT).map(([k, [ic, tx]]) => `<button type="button" data-act="sol-destino" data-d="${k}" aria-pressed="${f.destino === k}">${ic} ${tx}</button>`).join('')}</div></div>
+    </details>
+    <div class="note" id="sf-falta" ${falta.length ? '' : 'hidden'}>Falta: ${esc(falta.join(', '))}</div>
+    <button class="btn primary block" data-act="sol-enviar" id="sf-ok" ${falta.length || SOL.enviando ? 'disabled' : ''}>${SOL.enviando ? '<span class="spin"></span> Enviando…' : prev ? 'Reenviar a aprobación' : 'Enviar a aprobación'}</button>
+    <p class="hint" style="margin:0">Cuando la aprueben, se crea el viaje con estos datos${tot ? ' y el anticipo' : ''}. Si no pide anticipo, quien aprueba lo puede poner con <b>Ajustar valores</b>.</p>
+  </div>`;
+}
 function solPintarTotales() {
   const f = SOL.form; if (!f) return;
   f.lineas.forEach((a, i) => { const c = $('#sf-t-' + i); if (c) c.textContent = fmtCOP((Number(a.v) || 0) * (Number(a.n) || 0)); });
@@ -8449,7 +8501,9 @@ async function solEnviar() {
     const prev = SOL.mias[docId];
     if (prev && !['pendiente', 'devuelto'].includes(prev.estado)) throw new Error('Esta solicitud ya fue ' + SOL_EST[prev.estado][0].toLowerCase() + ': no se puede cambiar.');
     const lineas = f.lineas.filter(a => a.c && Number(a.v) > 0 && Number(a.n) > 0).map(a => ({ c: a.c, det: String(a.det || '').trim(), v: Number(a.v), n: Number(a.n) }));
+    if (f.com) Object.assign(f, { servicio: solServicioCom(f), fecha: todayISO(), cot: '', os: '', centroCosto: '', viajeId: '' });
     const d = { ver: 1, ciudad: f.ciudad.trim(), fecha: f.fecha, responsable: f.responsable.trim(), cedula: String(f.cedula || '').trim(), cliente: f.cliente.trim(), cot: String(f.cot || '').trim(), servicio: f.servicio.trim(), os: String(f.os || '').trim(),
+      ...(f.com ? { com: 1, motivo: String(f.motivo || '').trim(), contacto: String(f.contacto || '').trim() } : {}),
       inicio: f.inicio, fin: f.fin || f.inicio, dias: solDias(f.inicio, f.fin), centroCosto: f.centroCosto || '', destino: f.destino === 'tarjeta' ? 'tarjeta' : 'empleado', viajeId: f.viajeId || '', lineas, total: solTotalLin(lineas), firma: S.firma || '' };
     const ahora = new Date().toISOString(), doc = { email, id, nombre: d.responsable, estado: 'pendiente', enviado: ahora, enviadoMs: Date.now(), envios: (Number(prev && prev.envios) || 0) + 1,
       nota: '', decididoPor: '', decididoEn: '', aprob: null, aj: '', totalAprobado: 0, viajeCreado: '', arch: null, total: d.total, d: JSON.stringify(d) };
@@ -8491,7 +8545,7 @@ function vSolItem(x, act) {
   return `<button class="item sol-item" data-act="${act}" data-id="${esc(x._id)}">
     <span class="t">${esc(x.consecutivo || 'SV')} · ${esc(act === 'sol-adm-abrir' ? x.nombre || d.responsable || x.email : solTitulo(d))}</span><span class="a num">${fmtCOP(x.estado === 'aprobado' || (x.estado === 'pendiente' && x.aj) ? solTotalAprob(x) : x.total)}</span>
     <span class="s">${esc(act === 'sol-adm-abrir' ? solTitulo(d) : d.servicio || '')}</span><span class="s" style="text-align:right">${esc(d.ciudad || '')}</span>
-    <span class="s" style="grid-column:1/-1">${fechaCorta(d.inicio)} a ${fechaCorta(d.fin)} · ${(d.lineas || []).length} concepto${(d.lineas || []).length === 1 ? '' : 's'}</span>
+    <span class="s" style="grid-column:1/-1">${fechaCorta(d.inicio)} a ${fechaCorta(d.fin)} · ${!(d.lineas || []).length && !(x.aj && solLineasAprob(x).length) ? 'sin anticipo pedido' : `${(d.lineas || []).length} concepto${(d.lineas || []).length === 1 ? '' : 's'}`}</span>
     <span class="s" style="grid-column:1/-1;margin-top:3px"><span class="chip ${e[1]}">${x.estado === 'pendiente' ? solPasoTxt(x) : e[0].toUpperCase()}</span> ${x.estado === 'pendiente' ? 'Enviada ' + fmtFH(x.enviado) + (Number(x.envios) > 1 ? ` · <b>reenvío ${x.envios}</b>` : '') : x.decididoEn ? fmtFH(x.decididoEn) + (x.decididoPor ? ' por ' + esc(x.decididoPor.split('@')[0]) : '') : ''}</span></button>`;
 }
 function vSolTabla(x, editar) {
@@ -8899,7 +8953,7 @@ document.addEventListener('click', async e => {
     case 'sol-adm-abrir': SOL.admAbierta = t.dataset.id; SOL.ajuste = null; SOL.devolviendo = false; SOL.pideFirma = false; render(); window.scrollTo(0, 0); break;
     case 'sol-adm-volver': SOL.admAbierta = ''; SOL.ajuste = null; SOL.devolviendo = false; render(); window.scrollTo(0, 0); break;
     case 'sol-adm-cancelar': SOL.ajuste = null; SOL.devolviendo = false; render(); break;
-    case 'sol-ajustar': { const x = SOL.todas[SOL.admAbierta]; if (!x) break; SOL.ajuste = solLineasAprob(x).map(a => ({ ...a })); render(); break; }
+    case 'sol-ajustar': { const x = SOL.todas[SOL.admAbierta]; if (!x) break; SOL.ajuste = solLineasAprob(x).map(a => ({ ...a })); if (!SOL.ajuste.length) { const d = solDatos(x); SOL.ajuste = solLineasBase(solDias(d.inicio, d.fin)).map(({ c, v, n }) => ({ c, det: '', v, n })); } render(); break; }
     case 'sol-aprobar': solDecidir('aprobado'); break;
     case 'sol-devolver': SOL.devolviendo = true; render(); setTimeout(() => $('#sol-nota')?.focus(), 50); break;
     case 'sol-devolver-ok': { const n = ($('#sol-nota')?.value || '').trim(); if (!n) { toast('Escriba el motivo para que el trabajador sepa qué corregir'); break; } solDecidir('devuelto', n); break; }

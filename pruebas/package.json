@@ -5,7 +5,7 @@
   "scripts": {
     "reglas": "firebase emulators:exec --only firestore --project demo-viaticos \"node reglas.test.mjs\"",
     "app": "firebase emulators:exec --only firestore,auth --project viaticos-sistronic-4507d \"node app.test.mjs\"",
-    "todo": "firebase emulators:exec --only firestore,auth --project viaticos-sistronic-4507d \"node reglas.test.mjs && node app.test.mjs && node solicitudes.test.mjs && node colaboradores.test.mjs && node drive.test.mjs && node fase4.test.mjs && node sin-viaje.test.mjs && node por-dia.test.mjs && node datos-personales.test.mjs && node anticipos-saldos.test.mjs && node pagos.test.mjs && node leg-comercial.test.mjs\"",
+    "todo": "firebase emulators:exec --only firestore,auth --project viaticos-sistronic-4507d \"node reglas.test.mjs && node app.test.mjs && node solicitudes.test.mjs && node colaboradores.test.mjs && node drive.test.mjs && node fase4.test.mjs && node sin-viaje.test.mjs && node por-dia.test.mjs && node datos-personales.test.mjs && node anticipos-saldos.test.mjs && node pagos.test.mjs && node comercial.test.mjs && node leg-comercial.test.mjs\"",
     "drive": "node drive.test.mjs"
   },
   "devDependencies": {

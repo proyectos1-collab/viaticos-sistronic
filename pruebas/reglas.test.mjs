@@ -178,7 +178,7 @@ console.log('v1.20: legalizaciones revisadas según el anticipo, consecutivo LG 
   await t('…ni se devuelve, ni siquiera el administrador', assertFails(setDoc(doc(db(ADM), 'legalizaciones', A8), { estado: 'devuelto', decididoPor: ADM, decididoEn: 'q' }, { merge: true })));
   await t('el administrador principal sí corrige la nota', assertSucceeds(setDoc(doc(db(ADM), 'legalizaciones', A8), { nc: { ...nc(ADM).nc, num: 'NC-1B' } }, { merge: true })));
 }
-console.log('1.48: las legalizaciones del perfil Comercial las revisa el líder comercial (ruta com)');
+console.log('1.51: las legalizaciones del perfil Comercial las revisa el líder comercial (ruta com)');
 {
   const COM = 'comercial@sistronic.com.co', LCOM = 'lidercomercial@sistronic.com.co', C1 = COM + '__vc1:viaje';
   await sembrar(async d => { await setDoc(doc(d, 'config/empresa'), { revLegDe: { adm: APR, ing: LUIS, com: LCOM } }, { merge: true }); await setDoc(doc(d, 'config/acceso'), { aprobadores: [APR, LCOM] }, { merge: true }); });

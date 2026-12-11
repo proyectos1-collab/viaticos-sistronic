@@ -1,4 +1,4 @@
-// 1.48: las legalizaciones de quien tiene el perfil Comercial las revisa quien aprueba ese perfil (el líder comercial),
+// 1.51: las legalizaciones de quien tiene el perfil Comercial las revisa quien aprueba ese perfil (el líder comercial),
 // con cualquier anticipo; nunca le llegan al líder de ingeniería. Si la base central todavía no tiene guardada la ruta, siguen como antes.
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import { doc, setDoc } from 'firebase/firestore';
