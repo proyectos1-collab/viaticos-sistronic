@@ -14,6 +14,7 @@ Revisan, antes de publicar, lo que no puede fallar:
 - `comercial.test.mjs`: 1.49, el perfil Comercial pide viáticos solo con cliente, motivo, contacto, ciudad y fechas; el anticipo es opcional y quien aprueba lo puede poner con Ajustar valores. Los demás perfiles siguen con el formulario completo.
 - `correo.test.mjs`: 1.50, el correo de la solicitud trae el detalle de lo que se pide y el botón "Revisar y aprobar" abre la app en esa solicitud, lista para aprobar con un toque.
 - `leg-comercial.test.mjs`: 1.51, las legalizaciones del perfil Comercial le llegan a quien aprueba ese perfil (el líder comercial) con cualquier anticipo, nunca al líder de ingeniería; mientras la base central no tenga guardada esa ruta, siguen según el anticipo.
+- `aprobador.test.mjs`: 1.52, la solicitud toma el aprobador de la base central (lo que revisan las reglas) y en Quién aprueba el administrador ve cuando la base central quedó con otro aprobador y lo vuelve a guardar.
 
 Corren solas en GitHub en cada cambio que se propone para publicar (pestaña "Actions"). Para correrlas a mano: `cd pruebas && npm install && npm run todo` (necesita Java).
 

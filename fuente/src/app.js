@@ -4777,7 +4777,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.51 (11/12/2026)';
+const APP_VERSION = '1.52 (11/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -5644,7 +5644,7 @@ function fbParar() { for (const f of FBX.subs) { try { f(); } catch {} } FBX.sub
 function fbSalir() { fbParar(); FBX.estado = ''; FBX.email = ''; try { if (FBX.auth) FBX.M.signOut(FBX.auth); } catch {} }
 function fbEscuchar() {
   fbParar(); const M = FBX.M, db = FBX.db;
-  FBX.subs.push(M.onSnapshot(M.doc(db, 'config', 'empresa'), d => { FBX.remotoAct = d.exists() ? String(d.data().actualizado || '') : ''; if (d.exists()) fbAplicarCentral(d.data()); try { notiEncuesta(); } catch (e) { console.error(e); } if (esAdminPrincipal()) fbSubirConfig(); }, fbFallo));
+  FBX.subs.push(M.onSnapshot(M.doc(db, 'config', 'empresa'), d => { FBX.remotoAct = d.exists() ? String(d.data().actualizado || '') : ''; FBX.remotoCfg = d.exists() ? d.data() : null; if (d.exists()) fbAplicarCentral(d.data()); try { notiEncuesta(); } catch (e) { console.error(e); } if (esAdminPrincipal()) fbSubirConfig(); }, fbFallo));
   if (esAdminPrincipal() || puede('usr') || veAnticipos() || vePagos()) FBX.subs.push(M.onSnapshot(M.collection(db, 'usuarios'), sn => fbUsuarios(sn).catch(console.error), fbFallo));
   fbEscucharDatos(); fbEscucharMisLegs(); fbEscucharMisSols(); colabEscuchar();
   if (!tienePanel() && (vePagos() || veAnticipos())) fbEscucharLegs(); // 1.45: anticipos por persona también mira las legalizaciones revisadas
@@ -5665,8 +5665,9 @@ async function fbSubirConfig() {
   const act = centralAct(), M = FBX.M;
   try {
     if (act && FBX.remotoAct < act) { await M.setDoc(M.doc(FBX.db, 'config', 'empresa'), { ...central(), aprobadores: listaAprob(), admin: ADMIN_CORREO, actualizado: act }); FBX.remotoAct = act; }
+    if (FBX.cfgErr) { FBX.cfgErr = ''; if (tab === 'admin') render(); }
     await fbSubirAcceso();
-  } catch (e) { fbFallo(e); }
+  } catch (e) { FBX.cfgErr = (e && e.message) || String(e); if (tab === 'admin') render(); fbFallo(e); } // 1.52: antes fallaba en silencio
 }
 const bloqMapa = () => { try { return JSON.parse(localStorage.getItem('bloq:correos') || '{}') || {}; } catch { return {}; } };
 // Quién entra y quién aprueba, con correos (las reglas del servidor no pueden usar huellas)
@@ -6550,10 +6551,26 @@ function vAdmUsuarios() {
 let areaEstado = null;
 const correosConocidos = () => [...new Set([ADMIN_CORREO, ...USR.lista.map(u => u.email), ...Object.keys(perfilesMapa()), ...Object.keys(central().areaDe || {}), ...revisoresLista()])].filter(Boolean).sort((a, b) => nombreCorto(a).localeCompare(nombreCorto(b), 'es'));
 const optPersona = (sel, lista) => lista.map(e => `<option value="${esc(e)}" ${e === sel ? 'selected' : ''}>${esc(nombreCorto(e))} · ${esc(e.split('@')[0])}@</option>`).join('');
+// 1.52: vuelve a subir la configuración completa a la base central (con fecha nueva para que todos los equipos la tomen)
+async function cfgResubir() {
+  if (!esAdminPrincipal()) { try { await guardarCentralFB({}); toast('Guardado otra vez en la base central'); } catch (e) { toast((e && e.message) || 'No se pudo guardar', 5000); } render(); return; }
+  try { localStorage.setItem('central:act', new Date().toISOString()); } catch {}
+  FBX.remotoAct = ''; await fbSubirConfig();
+  toast(FBX.cfgErr ? 'La base central no lo aceptó: ' + FBX.cfgErr : 'Guardado otra vez en la base central', 5000); render();
+}
+// 1.52: personas del perfil a las que la base central (lo que revisan las reglas) les asigna otro aprobador
+function difServidor(id, l) {
+  const S = FBX.remotoCfg; if (!S || !fbListo()) return '';
+  const P = perfilesMapa(), mal = Object.keys(P).filter(e => P[e] === id && e !== l && liderServidor(S, e) !== l);
+  if (!mal.length) return '';
+  const otros = [...new Set(mal.map(e => liderServidor(S, e)))];
+  return `<p class="hint" style="margin:0;color:#b42318">⚠ En la base central ${mal.length === 1 ? esc(nombreCorto(mal[0])) + ' todavía tiene' : mal.length + ' personas todavía tienen'} como aprobador a <b>${esc(otros.map(e => e ? nombreCorto(e) : 'nadie').join(', '))}</b>. Toque "Volver a guardar en la base central".</p><button class="btn" data-act="cfg-resubir" style="margin-top:4px">Volver a guardar en la base central</button>`;
+}
 function vAdmAreas() {
   const todos = correosConocidos(), ocup = areaEstado && areaEstado.estado === 'guardando', dis = ocup ? 'disabled' : '', LP = central().liderPerfil || {}, D = defsPerfiles();
   let h = `<h2>Quién aprueba las solicitudes</h2><p class="hint" style="margin:0 0 10px">Cada solicitud de viáticos llega primero a quien aprueba el <b>perfil</b> de quien la pide (y a usted). Después pasa a la <b>revisión final</b>, y con esa firma queda aprobada. Si quien pide es líder, va directo a la revisión final. Nadie aprueba lo suyo y la misma persona no firma los dos pasos.</p>`;
   if (areaEstado) h += `<div class="note ${areaEstado.estado === 'ok' ? 'ok' : ''}">${areaEstado.estado === 'guardando' ? '<span class="spin"></span> Guardando…' : esc(areaEstado.msg)}</div>`;
+  if (FBX.cfgErr) h += `<div class="note" style="border-color:#b42318">⚠ <b>La base central no recibió sus últimos cambios.</b> Mientras tanto las solicitudes siguen llegando a quien estaba antes.<br><small>${esc(FBX.cfgErr)} · tamaño de la configuración: ${Math.round(JSON.stringify(central()).length / 1024)} KB</small><div class="row" style="margin-top:6px"><button class="btn" data-act="cfg-resubir" ${dis}>Volver a guardar en la base central</button></div></div>`;
   if (!porPerfil()) h += `<div class="note">Todavía se usan las áreas de antes. Al elegir quién aprueba un perfil, las áreas dejan de usarse.</div>`;
   h += `<p class="hint" style="margin:0 0 8px">Quien aprueba algún perfil es líder: sus propias solicitudes van directo a la revisión final.</p>`;
   for (const [id, x] of Object.entries(D)) {
@@ -6561,7 +6578,7 @@ function vAdmAreas() {
     const n = cuantosPerfil(id), l = LP[id] || '', pide = !!(x.p || {}).sol;
     h += `<div class="card form area-card"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:nowrap"><b>${esc(x.nombre)}</b><span class="chip st-SIS">${n} persona${n === 1 ? '' : 's'}</span></div>
       <label class="field"><span>Lo aprueba</span><select data-lider-perfil="${esc(id)}" ${dis}><option value="">— Nadie: solo usted —</option>${optPersona(l, [...new Set([l, ...todos])].filter(Boolean))}</select></label>
-      ${l && l !== ADMIN_CORREO && !permisosDe(l).apS ? `<p class="hint" style="margin:0;color:#b42318">⚠ ${esc(nombreCorto(l))} no tiene un perfil que apruebe solicitudes. Al guardar se le pone el perfil Líder.</p>` : ''}${pide ? '' : '<p class="hint" style="margin:0">Hoy este perfil no tiene activado pedir viáticos (se activa en Perfiles).</p>'}</div>`;
+      ${difServidor(id, l)}${l && l !== ADMIN_CORREO && !permisosDe(l).apS ? `<p class="hint" style="margin:0;color:#b42318">⚠ ${esc(nombreCorto(l))} no tiene un perfil que apruebe solicitudes. Al guardar se le pone el perfil Líder.</p>` : ''}${pide ? '' : '<p class="hint" style="margin:0">Hoy este perfil no tiene activado pedir viáticos (se activa en Perfiles).</p>'}</div>`;
   }
   const R = revFijosLista(), RP = revPerfilesLista(), P = perfilesMapa();
   h += `<div class="card form"><b>Revisión final (Administración)</b><p class="hint" style="margin:0">Revisa todas las solicitudes después del líder y firma en REVISÓ. Usted también puede hacer cualquiera de los dos pasos.</p>
@@ -7360,6 +7377,8 @@ const revPerfilesLista = () => central().revPerfiles || [];
 const revFijosLista = () => Array.isArray(central().revFijos) ? central().revFijos : revisoresLista();
 const esRevisor = e => String(e || '').toLowerCase() === ADMIN_CORREO || revisoresLista().includes(String(e || '').toLowerCase());
 const solPaso = x => x.estado === 'pendiente' ? (Number(x.paso) === 2 ? 2 : 1) : 0;
+// 1.52: el líder que leen las reglas de Firebase (config/empresa tal como está en el servidor)
+const liderServidor = (cfg, e) => { const m = (cfg && cfg.liderDe) || {}; return e in m ? String(m[e] || '') : String((cfg && cfg.liderBase) || ''); };
 const solLider = x => typeof x.lider === 'string' ? x.lider : liderDe(x.email);
 const solNuevo = x => x.paso != null; // hecha con el flujo de dos pasos (v111)
 const nombreCorto = e => { const u = (USR.lista || []).find(u => u.email === e); return (u && u.nombre) || String(e || '').split('@')[0]; };
@@ -7627,8 +7646,9 @@ async function solEnviar() {
     const ahora = new Date().toISOString(), doc = { email, id, nombre: d.responsable, estado: 'pendiente', enviado: ahora, enviadoMs: Date.now(), envios: (Number(prev && prev.envios) || 0) + 1,
       nota: '', decididoPor: '', decididoEn: '', aprob: null, aj: '', totalAprobado: 0, viajeCreado: '', arch: null, total: d.total, d: JSON.stringify(d) };
     // v111: si quien pide es líder, va directo a Administración; si no, al líder de su área (o solo al administrador principal si no tiene área)
-    const esLid = lideresLista().includes(email);
-    Object.assign(doc, { paso: esLid ? 2 : 1, lider: esLid ? '' : liderDe(email), area: porPerfil() ? '' : areaDe(email), perfilNom: porPerfil() ? nombrePerfil(miRol()) : '', aprob1: null });
+    let cfgSrv = null; try { const sn = await conTope(M.getDocFromServer(M.doc(db, 'config', 'empresa')), 6000); if (sn && sn.exists()) { cfgSrv = sn.data(); fbAplicarCentral(cfgSrv); } } catch (e) { console.warn('config del servidor', e); }
+    const esLid = cfgSrv ? (cfgSrv.lideres || []).includes(email) : lideresLista().includes(email);
+    Object.assign(doc, { paso: esLid ? 2 : 1, lider: esLid ? '' : cfgSrv ? liderServidor(cfgSrv, email) : liderDe(email), area: porPerfil() ? '' : areaDe(email), perfilNom: porPerfil() ? nombrePerfil(miRol()) : '', aprob1: null });
     if (prev && prev.consecutivo) { Object.assign(doc, { consecutivo: prev.consecutivo, num: prev.num }); await M.setDoc(ref, doc); }
     else { // consecutivo nuevo: el contador sube de a uno en la misma escritura (si otro envió al tiempo, se reintenta)
       for (let i = 0; ; i++) {
@@ -8067,6 +8087,7 @@ document.addEventListener('click', async e => {
     case 'sol-xlsx': solDescargar(t.dataset.id, !!t.dataset.a, 'xlsx'); break;
     case 'adm-tipo': ADM.tipo = t.dataset.t; ADM.abierta = ''; SOL.admAbierta = ''; render(); break;
     case 'sol-adm-ir': ponerModoAdmin(true); ADM.vista = 'leg'; ADM.tipo = 'sol'; SOL.filtro = 'pendiente'; SOL.admAbierta = ''; render(); window.scrollTo(0, 0); break;
+    case 'cfg-resubir': cfgResubir(); break;
     case 'sol-filtro': SOL.filtro = t.dataset.f; render(); break;
     case 'sol-mias': SOL.soloMias = !!t.dataset.v; render(); break;
     case 'sol-adm-abrir': SOL.admAbierta = t.dataset.id; SOL.ajuste = null; SOL.devolviendo = false; SOL.pideFirma = false; render(); window.scrollTo(0, 0); break;
