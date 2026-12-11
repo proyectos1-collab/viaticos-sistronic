@@ -896,3 +896,6 @@ button.rs-row { cursor: pointer; }
 .trip-list .vj-acc .btn { padding: 6px 12px; font-size: 13px; min-height: 0; }
 .trip-list .vj-acc.conf { display: grid; gap: 8px; justify-content: stretch; }
 .trip-list .vj-acc.conf .row { justify-content: flex-end; }
+/* 1.50: solicitud abierta desde el correo */
+.card.sol-correo{border:2px solid var(--brand,#082759);background:#f3f7ff}
+.card.sol-correo .btn{margin-top:2px}
