@@ -4777,7 +4777,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.52 (11/12/2026)';
+const APP_VERSION = '1.53 (16/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -6968,7 +6968,7 @@ async function pagGuardar(id) {
   const M = FBX.M, p = perfil() || {};
   PAGV.guardando = true; render();
   try {
-    await M.addDoc(M.collection(FBX.db, 'pagosSaldo'), { leg: id, email: x.e, nombre: x.nombre, leg_txt: [tituloFicha(x.f.d), x.f.cons].filter(Boolean).join(' · '), saldo: x.favor, valor, fecha, medio, obs,
+    await M.setDoc(M.doc(M.collection(FBX.db, 'pagosSaldo')), { leg: id, email: x.e, nombre: x.nombre, leg_txt: [tituloFicha(x.f.d), x.f.cons].filter(Boolean).join(' · '), saldo: x.favor, valor, fecha, medio, obs,
       por: correoActual(), porNombre: p.nombre || '', creado: M.serverTimestamp(), anulado: null });
     PAGV.msg = `Pago de ${fmtCOP(valor)} a ${x.nombre} registrado.`; PAGV.abierta = ''; setTimeout(() => { PAGV.msg = ''; if (admVista === 'pagos') render(); }, 5000);
   } catch (e) { toast('No se pudo guardar: ' + (/permission/i.test(e.message || '') ? 'falta pegar las reglas nuevas de Firebase o no tiene el permiso.' : e.message || e)); }
