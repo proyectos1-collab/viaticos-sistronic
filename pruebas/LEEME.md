@@ -16,6 +16,7 @@ Revisan, antes de publicar, lo que no puede fallar:
 - `leg-comercial.test.mjs`: 1.51, las legalizaciones del perfil Comercial le llegan a quien aprueba ese perfil (el líder comercial) con cualquier anticipo, nunca al líder de ingeniería; mientras la base central no tenga guardada esa ruta, siguen según el anticipo.
 - `texto-ajustado.test.mjs`: 1.54, en la hoja Control de Gastos el texto largo (Observaciones, Descripción…) baja de línea y la fila crece; los Excel que ya están en Drive se arreglan igual sin tocar la legalización.
 - `aprobador.test.mjs`: 1.52, la solicitud toma el aprobador de la base central (lo que revisan las reglas) y en Quién aprueba el administrador ve cuando la base central quedó con otro aprobador y lo vuelve a guardar.
+- `cruce-inicio.test.mjs`: 1.55, el saldo a favor que se cruzó con el anticipo de un viaje se descuenta en el Inicio, va como línea en la legalización (Excel y ficha) y queda fijo al enviarla, así al revisar el viaje ya no se suelta (caso Jaime: $318.002 de LG-0005 con el anticipo de $500.000).
 
 Corren solas en GitHub en cada cambio que se propone para publicar (pestaña "Actions"). Para correrlas a mano: `cd pruebas && npm install && npm run todo` (necesita Java).
 
