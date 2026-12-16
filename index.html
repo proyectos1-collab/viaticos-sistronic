@@ -1162,18 +1162,49 @@ function diasServicio(v) {
   const a = parseISO(v.inicio), b = parseISO(v.fin);
   return a && b ? Math.round((b - a) / 86400000) + 1 : '';
 }
+/* 1.55: cruce del saldo a favor (1.46) dentro de la legalización. Lo que se cruzó de un saldo a favor con el anticipo de un viaje
+   ya no es plata del anticipo que la persona tenga en la mano: la empresa se lo quedó como pago de ese saldo. Va como una línea más
+   de la legalización ("Saldo a favor cruzado (LG-…)") y baja el saldo del viaje. Mientras el viaje está en curso se calcula con
+   sus legalizaciones y pagos; al enviarlo queda fijo en v.cruce y en la ficha (d.cruce), así al revisarlo el cruce ya no se suelta. */
+let CRU_MEMO = null;
+function cruceMemo() {
+  if (CRU_MEMO && Date.now() - CRU_MEMO.t < 1500) return CRU_MEMO.m;
+  const m = {}; CRU_MEMO = { t: Date.now(), m };
+  try {
+    const yo = correoActual(); if (!yo || !S || typeof pagFavores !== 'function') return m;
+    const fav = pagFavores().filter(x => x.e === yo).map(x => ({ fs: x.f.fs, cons: x.f.cons || '', libre: Math.max(0, x.favor - x.pagado - x.fijo) })).filter(o => o.libre > 0);
+    if (!fav.length) return m;
+    const vs = antCruzar(yo, datosResumen().viajes.filter(y => y.total > 0).map(y => antViaje(yo, y))).filter(y => y.cruzadoDyn > 0);
+    vs.sort((a, b) => String(a.desde || a.inicio).localeCompare(String(b.desde || b.inicio))); // el mismo orden en que antCruzar reparte
+    let k = 0;
+    for (const y of vs) {
+      let falta = y.cruzadoDyn; const legs = [];
+      while (falta > 0 && k < fav.length) { const c = Math.min(falta, fav[k].libre); legs.push({ fs: fav[k].fs, cons: fav[k].cons, valor: c }); fav[k].libre -= c; falta -= c; if (!fav[k].libre) k++; }
+      m[y.id] = { valor: y.cruzadoDyn - falta, legs };
+    }
+  } catch (e) { console.warn('cruce de saldo a favor', e); }
+  return m;
+}
+function cruceDe(v) {
+  if (!v || v._corte || !S) return null;
+  const v0 = S.viajes.find(x => x.id === v.id); if (!v0) return null;
+  if (!viajeAbierto(v0)) return v0.cruce && Number(v0.cruce.valor) > 0 ? v0.cruce : null;
+  const c = cruceMemo()[v0.id]; return c && c.valor > 0 ? c : null;
+}
+const cruceValor = v => { const c = cruceDe(v); return c ? Number(c.valor) || 0 : 0; };
+const cruceTxt = c => 'Saldo a favor cruzado' + (c.legs && c.legs.some(l => l.cons) ? ' (' + c.legs.map(l => l.cons).filter(Boolean).join(', ') + ')' : '');
 function indicadores(v) {
   const gs = conValor(v);
   const emp = gs.filter(g => g.pagadoPor !== 'Sistronic');
   const anticipo = Number(v.anticipo) || 0;
-  const gastado = sum(emp, g => g.valor), usado = sum(usadoLineas(v), a => a.valor);
+  const gastado = sum(emp, g => g.valor), usado = sum(usadoLineas(v), a => a.valor), cr = cruceDe(v), cruce = cr ? cr.valor : 0;
   return {
-    anticipo, gastado, usado, saldo: anticipo - gastado - usado,
+    anticipo, gastado, usado, cruce, cruceCons: cr ? cr.legs.map(l => l.cons).filter(Boolean) : [], saldo: anticipo - gastado - usado - cruce,
     sistronic: sum(gs.filter(g => g.pagadoPor === 'Sistronic'), g => g.valor),
     conSoporte: sum(emp.filter(g => g.soporte === 'Sí'), g => g.valor),
     pendiente: sum(gs.filter(g => estado(g) === 'PENDIENTE'), g => g.valor),
     total: sum(gs, g => g.valor),
-    ejecutado: anticipo ? (gastado + usado) / anticipo : 0
+    ejecutado: anticipo ? (gastado + usado + cruce) / anticipo : 0
   };
 }
 function resumen(v) {
@@ -1239,11 +1270,12 @@ function legalizacion(v) {
     f: o.f.size === 0 ? 'Sin factura' : o.f.size === 1 ? [...o.f][0] : `${o.f.size} facturas`
   }));
   for (const u of usadoLineas(v)) lineas.push({ d: u.d, n: 1, t: u.valor, unit: u.valor, f: 'Traslado', usado: true });
+  { const c = cruceDe(v); if (c) lineas.push({ d: cruceTxt(c), n: 1, t: c.valor, unit: c.valor, f: 'Cruce', usado: true, cruce: true }); }
   const total = sum(lineas.slice(0, MAX_LINEAS_FO), l => l.t);
   const I = indicadores(v);
   let aviso, ok = false;
   if (lineas.length > MAX_LINEAS_FO) aviso = `⚠ ${lineas.length} conceptos: el formato tiene ${MAX_LINEAS_FO} líneas`;
-  else if (total !== I.gastado + I.usado) aviso = '⚠ Total no cuadra con Control de Gastos';
+  else if (total !== I.gastado + I.usado + I.cruce) aviso = '⚠ Total no cuadra con Control de Gastos';
   else { aviso = '✔ Cuadra con Control de Gastos'; ok = true; }
   return { lineas, total, aviso, ok, anticipo: I.anticipo, diferencia: I.anticipo - total };
 }
@@ -1339,7 +1371,7 @@ function menuFijo() {
   pintarMenu();
 }
 (() => { let t = null, ant = esPC(); addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => { const pc = esPC(); if (pc !== ant) { ant = pc; cerrarMenu(); try { render(); } catch (e) { console.error(e); } } }, 150); }); })();
-function render() { render0(); try { menuFijo(); } catch (e) { console.error(e); } if (navListo && !navPend) { navPend = true; setTimeout(() => { navPend = false; try { navRegistrar(); } catch (e) { console.error(e); } }, 0); } } // un solo paso de historial por toque
+function render() { CRU_MEMO = null; render0(); try { menuFijo(); } catch (e) { console.error(e); } if (navListo && !navPend) { navPend = true; setTimeout(() => { navPend = false; try { navRegistrar(); } catch (e) { console.error(e); } }, 0); } } // un solo paso de historial por toque
 function render0() {
   try { recalcAnticipos(); } catch (e) { console.error(e); }
   const v = viaje();
@@ -1406,24 +1438,9 @@ function vSinViaje() {
 function vVistasG() {
   return `<div class="vistas-g no-print" role="tablist">${vistasG().map(([k, l]) => `<button role="tab" data-tab="${k}" aria-selected="${tab === k}">${l}</button>`).join('')}</div>`;
 }
-/* 1.55: lo que se cruzó de su saldo a favor con el anticipo de un viaje (1.46) ya no es plata del anticipo que tenga en la mano:
-   la empresa se la quedó como pago de ese saldo. Se descuenta del saldo disponible del viaje y de "Sus viajes en curso".
-   Mismo cálculo que ven Saldos a favor y Anticipos por persona (antCruzar con sus propias legalizaciones). */
-function crucesPropios() {
-  const r = { por: {}, cons: [] };
-  try {
-    const yo = correoActual(); if (!yo || !S) return r;
-    const fav = pagFavores().filter(x => x.e === yo && x.favor - x.pagado > 0); if (!fav.length) return r;
-    r.cons = fav.map(x => x.f.cons).filter(Boolean);
-    for (const x of antCruzar(yo, datosResumen().viajes.filter(y => y.total > 0).map(y => antViaje(yo, y)))) if (x.cruzado > 0) r.por[x.id] = x.cruzado;
-  } catch (e) { console.warn('cruce de saldo a favor', e); }
-  return r;
-}
 function vInicio(v) {
-  const I = { ...indicadores(v) }, p = perfil(), CR = crucesPropios(), cru = CR.por[v.id] || 0;
-  if (cru) { I.cruce = cru; I.cruceCons = CR.cons; I.saldo -= cru; I.ejecutado = I.anticipo ? (I.gastado + I.usado + cru) / I.anticipo : 0; }
-  const pct = Math.min(100, Math.max(0, I.ejecutado * 100));
-  let ant = 0, con = 0; const abiertos = viajesAbiertos(); let cruAb = 0; for (const x of abiertos) { ant += anticipoReal(x); con += empleadoTotal(x.gastos) + (CR.por[x.id] || 0); cruAb += CR.por[x.id] || 0; }
+  const I = indicadores(v), pct = Math.min(100, Math.max(0, I.ejecutado * 100)), p = perfil();
+  let ant = 0, con = 0, cruAb = 0; const abiertos = viajesAbiertos(); for (const x of abiertos) { const c = cruceValor(x); ant += anticipoReal(x); con += empleadoTotal(x.gastos) + c; cruAb += c; }
   const ult = [...v.gastos].sort((a, b) => (b.fecha || '').localeCompare(a.fecha || '')).slice(0, esPC() ? 7 : 3), bloq = viajeBloqueado(v);
   const tarjetas = [
     `<div class="tj hero ${I.saldo < 0 ? 'neg' : ''}"><div class="l">Saldo disponible</div><div class="v num">${fmtCOP(I.saldo)}</div><div class="meter"><i style="width:${pct}%"></i></div><div class="f"><span>Anticipo ${fmtCOP(I.anticipo)}</span><span>${fmtPct(I.ejecutado)} usado</span></div>${I.usado ? `<div class="f usado-l">↪ ${fmtCOP(I.usado)} usado en otros proyectos</div>` : ''}${vCruceL(I)}</div>`,
@@ -1805,6 +1822,7 @@ const revTxt = r => r.estado === 'aprobado' && r.rev ? (r.nc && r.nc.num ? 'Cerr
 const chipRev = v => { const r = v.revision; return r && REV[r.estado] ? `<span class="chip ${REV[r.estado][1]}">${revTxt(r).toUpperCase()}</span>${r.cons ? ` <b>${esc(r.cons)}</b>` : ''}` : '<span class="chip st-NO">SIN ENVIAR</span>'; };
 function marcarRevision(v, estado, nota = '') {
   const prev = v.revision || {};
+  if (estado === 'enviado') { CRU_MEMO = null; const c = viajeAbierto(v) ? cruceDe(v) : v.cruce; if (c && c.valor > 0) v.cruce = { valor: c.valor, legs: c.legs || [], fecha: todayISO() }; else delete v.cruce; } // 1.55: el cruce queda fijo al enviar
   v.revision = { estado, nota, fecha: new Date().toISOString(), firma: estado === 'enviado' ? firmaViaje(v) : (prev.firma || firmaViaje(v)), historial: [...(prev.historial || []), { estado, nota, fecha: new Date().toISOString() }].slice(-20) };
 }
 let revDevolviendo = false;
@@ -1834,7 +1852,7 @@ const catDeGasto = g => esTiqueteG(g) ? 'Tiquetes aéreos' : (g.concepto || 'Sin
 const pagoOk = (g, pag) => !pag || (pag === 'sis' ? g.pagadoPor === 'Sistronic' : g.pagadoPor !== 'Sistronic');
 const listaNombres = gs => { const n = [...new Set(gs.map(g => g.proveedor || g.sub || g.concepto).filter(Boolean))]; return n.slice(0, 3).join(', ') + (n.length > 3 ? ` y ${n.length - 3} más` : ''); };
 function resAnticipo(v, R, gs) {
-  const I = R.I, usado = I.gastado + I.usado, diasCon = R.dias.filter(d => d.t).length || new Set(gs.map(g => g.fecha).filter(Boolean)).size || 1;
+  const I = R.I, usado = I.gastado + I.usado + (I.cruce || 0), diasCon = R.dias.filter(d => d.t).length || new Set(gs.map(g => g.fecha).filter(Boolean)).size || 1;
   const prom = I.gastado / diasCon;
   const tres = `<div class="rs-3"><div><small>Pagó usted</small><b class="num">${resK(I.gastado)}</b></div><div><small>Pagó Sistronic</small><b class="num">${resK(I.sistronic)}</b></div><div><small>Promedio/día</small><b class="num">${resK(prom)}</b></div></div>`;
   if (!I.anticipo) return `<h2>Total del viaje</h2><div class="card rs-hero"><div class="rs-t"><span><small>Gastado en total</small><br><b class="num">${fmtCOP(I.total)}</b></span><small>Sin anticipo</small></div>${tres}</div>`;
@@ -3900,7 +3918,7 @@ async function exportarExcel(soloGenerar, vx) {
     if (v.centroCosto) { h1.set('H8', 'Centro de costo:', false, 3); h1.set('I8', v.centroCosto, false, 190); h1.set('J8', '', false, 187); }
     else if (pr) { h1.set('H8', 'Total (proyecto):', false, 3); h1.set('I8', ta.total, false, 189); h1.set('J8', '', false, 187); }
   }
-  const gs = [...v.gastos, ...usadoLineas(v).map(u => ({ fecha: u.fecha, concepto: 'Traslado de anticipo', sub: 'Usado en otro proyecto', proveedor: nomViaje(S.viajes.find(x => x.id === u.ref)), desc: u.d, valor: u.valor, pagadoPor: 'Empleado', factura: '', soporte: 'Excepción', obs: 'Los gastos y sus facturas van en la legalización de ese proyecto' }))].sort((a, b) => (a.fecha || '').localeCompare(b.fecha || '')).slice(0, FILAS);
+  const gs = [...v.gastos, ...usadoLineas(v).map(u => ({ fecha: u.fecha, concepto: 'Traslado de anticipo', sub: 'Usado en otro proyecto', proveedor: nomViaje(S.viajes.find(x => x.id === u.ref)), desc: u.d, valor: u.valor, pagadoPor: 'Empleado', factura: '', soporte: 'Excepción', obs: 'Los gastos y sus facturas van en la legalización de ese proyecto' })), ...(c => c ? [{ fecha: c.fecha || v.fin || v.inicio || '', concepto: 'Cruce de saldo a favor', sub: cruceTxt(c), proveedor: 'Sistronic', desc: cruceTxt(c) + ' con este anticipo', valor: c.valor, pagadoPor: 'Empleado', factura: '', soporte: 'Excepción', obs: 'La empresa descontó de este anticipo el saldo a favor que le debía' }] : [])(cruceDe(v))].sort((a, b) => (a.fecha || '').localeCompare(b.fecha || '')).slice(0, FILAS);
   let acc = 0;
   for (let i = 0; i < FILAS; i++) {
     const r = 14 + i, g = gs[i];
@@ -3912,7 +3930,7 @@ async function exportarExcel(soloGenerar, vx) {
   }
   // Valores ya calculados (por si se abre en un visor que no recalcula)
   const I = indicadores(v);
-  [['I5', diasServicio(v)], ['B10', I.anticipo], ['D10', I.gastado + I.usado], ['F10', I.saldo], ['H10', I.sistronic], ['J10', I.conSoporte], ['L10', I.pendiente], ['M10', I.pendiente]].forEach(([r, x]) => h1.set(r, x, true));
+  [['I5', diasServicio(v)], ['B10', I.anticipo], ['D10', I.gastado + I.usado + I.cruce], ['F10', I.saldo], ['H10', I.sistronic], ['J10', I.conSoporte], ['L10', I.pendiente], ['M10', I.pendiente]].forEach(([r, x]) => h1.set(r, x, true));
   if (SOLO_VALORES) h1.aplanar();
   zip.file(p1, h1.xml());
 
@@ -5307,6 +5325,7 @@ function datosFicha(d) {
     const L = legalizacion(v);
     Object.assign(base, { total: L.total, anticipo: L.anticipo, saldo: L.diferencia, lineas: L.lineas.map(l => ({ d: l.d, n: l.n, t: l.t, f: l.f })) });
   }
+  if (!k || fin) { const c = cruceDe(v); if (c) base.cruce = { valor: c.valor, legs: (c.legs || []).map(l => ({ fs: l.fs || '', cons: l.cons || '', valor: Number(l.valor) || 0 })) }; } // 1.55
   if (esServ(v0)) base.porOS = resumenPorOS(v).map(o => ({ os: o.os, cliente: o.cliente, n: o.n, emp: o.emp, sis: o.sis }));
   return base;
 }
@@ -7752,9 +7771,10 @@ function antPend(v) {
 function antViaje(email, v) {
   const fs = (pagFichas() || []).filter(f => duenoFicha(f) === email && (f.d.viajeId || f.p.viajeId) === v.id); if (!fs.length) return v;
   const ult = c => fs.find(f => (c === 'parcial' ? f.d.clase === 'parcial' : f.d.clase !== 'parcial')); // ADM.fichas va de la más nueva a la más vieja
-  const tot = ult('total');
-  if (tot && tot.p.estado === 'aprobado') return { ...v, legalizado: v.total, pendiente: 0, dias: 0, enRevision: false, estado: 'revisada' };
+  const tot = ult('total'), cf = tot && tot.p.estado !== 'devuelto' && tot.d.cruce ? Number(tot.d.cruce.valor) || 0 : 0; // 1.55: cruce fijo de esta legalización
+  if (tot && tot.p.estado === 'aprobado') return { ...v, legalizado: v.total, pendiente: 0, dias: 0, enRevision: false, estado: 'revisada', cruzado: cf };
   const x = { ...v };
+  if (cf) { x.cruzado = cf; x.legalizado = Math.min(x.total, (x.legalizado || 0) + cf); x.pendiente = Math.max(0, x.total - x.legalizado); if (!x.pendiente) x.dias = 0; }
   if (tot && tot.p.estado === 'pendiente') x.enRevision = true;
   const cortes = new Map(); for (const f of fs) if (f.d.clase === 'parcial' && !cortes.has(f.d.corteId)) cortes.set(f.d.corteId, f);
   const legC = Math.min(x.total, sum([...cortes.values()].filter(f => f.p.estado === 'aprobado'), f => Number(f.d.total) || 0));
@@ -7765,22 +7785,22 @@ function antViaje(email, v) {
 /* 1.46: lo que la persona tiene a favor en legalizaciones revisadas (y no se le ha pagado) se descuenta de sus anticipos sin legalizar,
    empezando por el más viejo. Ese valor cuenta como legalizado en ese viaje (v.cruzado) y ya no se le paga en Saldos a favor. */
 function antCruzar(email, vs) {
-  let cred = sum(pagFavores().filter(x => x.e === email), x => Math.max(0, x.favor - x.pagado)); if (!cred) return vs;
+  let cred = sum(pagFavores().filter(x => x.e === email), x => Math.max(0, x.favor - x.pagado - x.fijo)); if (!cred) return vs;
   const orden = vs.map((v, i) => [v, i]).filter(([v]) => v.pendiente > 0).sort((a, b) => String(a[0].desde || a[0].inicio).localeCompare(String(b[0].desde || b[0].inicio)));
   const out = [...vs];
   for (const [v, i] of orden) {
     if (cred <= 0) break; const c = Math.min(cred, v.pendiente); cred -= c;
     const pendiente = v.pendiente - c;
-    out[i] = { ...v, cruzado: c, legalizado: v.legalizado + c, pendiente, dias: pendiente ? v.dias : 0 };
+    out[i] = { ...v, cruzado: (v.cruzado || 0) + c, cruzadoDyn: c, legalizado: v.legalizado + c, pendiente, dias: pendiente ? v.dias : 0 };
   }
   return out;
 }
 function antPersonas() {
   const X = diasRecordatorio();
   return antUsuarios().map(u => {
-    const vs = antCruzar(u.email, (u.viajes || []).filter(v => v.total > 0).map(v => antViaje(u.email, v))), t = { empleado: 0, tarjeta: 0, total: 0, legalizado: 0, pendiente: 0, pEmp: 0, pTar: 0, revision: 0, dias: 0, desde: '', cruzado: 0, cruces: [] };
+    const vs = antCruzar(u.email, (u.viajes || []).filter(v => v.total > 0).map(v => antViaje(u.email, v))), t = { empleado: 0, tarjeta: 0, total: 0, legalizado: 0, pendiente: 0, pEmp: 0, pTar: 0, revision: 0, dias: 0, desde: '', cruzado: 0, cruzadoDyn: 0, cruces: [] };
     for (const v of vs) {
-      if (v.cruzado) { t.cruzado += v.cruzado; t.cruces.push({ titulo: v.titulo, valor: v.cruzado }); }
+      if (v.cruzado) { t.cruzado += v.cruzado; t.cruzadoDyn += v.cruzadoDyn || 0; t.cruces.push({ titulo: v.titulo, valor: v.cruzado }); }
       const pp = antPend(v); t.empleado += v.empleado; t.tarjeta += v.tarjeta; t.total += v.total; t.legalizado += v.legalizado; t.pendiente += v.pendiente; t.pEmp += pp.empleado; t.pTar += pp.tarjeta;
       if (v.pendiente > 0 && v.enRevision) t.revision += v.pendiente;
       if (v.pendiente > 0 && v.dias >= t.dias) { t.dias = v.dias; t.desde = v.desde || t.desde; }
@@ -7858,7 +7878,10 @@ const pagFecha = p => p.fecha || (p.creado && p.creado.toDate ? p.creado.toDate(
 // Lo que se le debe a cada persona, por legalización
 // Saldos a favor de las legalizaciones revisadas (sin repetir los cortes que ya trae una final), con lo que ya se pagó
 function pagFavores() {
-  const fichas = pagFichas().filter(f => f.fs && f.p.estado === 'aprobado'); // 1.33: solo las revisadas (y cerradas)
+  const todas = pagFichas(), fichas = todas.filter(f => f.fs && f.p.estado === 'aprobado'); // 1.33: solo las revisadas (y cerradas)
+  // 1.55: lo que ya quedó cruzado (fijo) en legalizaciones enviadas o revisadas de otros viajes
+  const fijoDe = {}, vistos = new Set();
+  for (const f of todas) { if (f.p.estado === 'devuelto' || !f.d.cruce || !Array.isArray(f.d.cruce.legs)) continue; const kk = duenoFicha(f) + '|' + f.d.viajeId + '|' + f.d.clase; if (vistos.has(kk)) continue; vistos.add(kk); for (const l of f.d.cruce.legs) if (l.fs) fijoDe[l.fs] = (fijoDe[l.fs] || 0) + (Number(l.valor) || 0); }
   const finales = new Set(fichas.filter(f => f.d.clase === 'final').map(f => duenoFicha(f) + '|' + f.d.viajeId));
   const out = [];
   for (const f of fichas) {
@@ -7867,9 +7890,9 @@ function pagFavores() {
     const favor = Math.max(0, -Math.round(Number(f.d.saldo) || 0));
     const ids = fin ? fichas.filter(x => duenoFicha(x) + '|' + x.d.viajeId === k).map(x => x.fs) : [f.fs];
     const pagos = pagosVivos().filter(p => ids.includes(p.leg)).sort((a, b) => String(pagFecha(b)).localeCompare(String(pagFecha(a))));
-    const pagado = sum(pagos, p => p.valor);
+    const pagado = sum(pagos, p => p.valor), fijo = Math.min(Math.max(0, favor - pagado), sum(ids, id => fijoDe[id] || 0));
     if (!favor && !pagos.length) continue;
-    out.push({ f, e, favor, pagado, pagos });
+    out.push({ f, e, favor, pagado, pagos, fijo });
   }
   return out.sort((a, b) => String(a.f.p.enviado).localeCompare(String(b.f.p.enviado)));
 }
@@ -7879,8 +7902,8 @@ function pagLista() {
   const P = {}; for (const x of antPersonas()) P[x.u.email] = x.t;
   const resto = {}, out = [];
   for (const x of pagFavores()) {
-    const t = P[x.e] || {}; if (!(x.e in resto)) resto[x.e] = t.cruzado || 0;
-    const cruzado = Math.min(resto[x.e], Math.max(0, x.favor - x.pagado)); resto[x.e] -= cruzado;
+    const t = P[x.e] || {}; if (!(x.e in resto)) resto[x.e] = t.cruzadoDyn || 0;
+    const dyn = Math.min(resto[x.e], Math.max(0, x.favor - x.pagado - x.fijo)); resto[x.e] -= dyn; const cruzado = x.fijo + dyn;
     const debe = Math.max(0, x.favor - x.pagado - cruzado);
     out.push({ ...x, nombre: x.f.d.trabajador || x.f.dueño.displayName || x.e, cruzado, debe, revisada: true, espera: debe ? t.pendiente || 0 : 0, cruces: t.cruces || [] });
   }

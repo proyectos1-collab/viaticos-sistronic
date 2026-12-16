@@ -31,13 +31,31 @@ await p.evaluate(h => {
   S.activo = 'vB'; recalcAnticipos(); tab = 'inicio'; render();
 }, hoy);
 await p.waitForTimeout(800);
-const r = await p.evaluate(() => ({ cr: crucesPropios(), id: viaje() && viaje().id, txt: $('#main').innerText }));
+const r = await p.evaluate(() => ({ cr: { por: { vB: cruceValor(viaje()) } }, id: viaje() && viaje().id, txt: $('#main').innerText }));
 t('el cruce de $318.002 cae en el anticipo de Bime 120126HS-202', r.cr.por.vB === 318002, JSON.stringify(r.cr));
 t('estamos en el viaje de Bime 120126HS-202', r.id === 'vB', r.id);
 t('saldo disponible = 500.000 − 81.500 − 157.156 − 318.002 = −56.658', /-\s?\$\s?56\.658|\$\s?-56\.658|−\s?\$\s?56\.658/.test(r.txt), r.txt.slice(0, 700));
 t('dice que el saldo a favor de LG-0005 se cruzó con este anticipo', /318\.002 de su saldo a favor \(LG-0005\) cruzado con este anticipo/.test(r.txt), r.txt.slice(0, 700));
 t('Sus viajes en curso también lo descuenta', /incluye \$\s?318\.002 de su saldo a favor/.test(r.txt), r.txt.slice(0, 900));
 if (OUT) { await p.evaluate(() => { $('#toast').hidden = true; window.scrollTo(0, 0); }); await p.screenshot({ path: OUT + '/1-inicio-jaime.png' }); }
+const L = await p.evaluate(() => { const L = legalizacion(viaje()); return { lineas: L.lineas.map(l => [l.d, l.t]), dif: L.diferencia, ok: L.ok }; });
+t('la legalización trae la línea del saldo a favor cruzado', L.lineas.some(([d, x]) => d === 'Saldo a favor cruzado (LG-0005)' && x === 318002), JSON.stringify(L));
+t('la legalización cuadra y su saldo es −56.658 (a favor de Jaime)', L.ok && L.dif === -56658, JSON.stringify(L));
+const X = await p.evaluate(async () => { const r = await exportarExcel(true, viaje()); const z = await JSZip.loadAsync(await r.blob.arrayBuffer()); let txt = ''; for (const f of Object.keys(z.files).filter(n => /sharedStrings|sheet1\.xml/.test(n))) txt += await z.file(f).async('string'); return { cruce: /Cruce de saldo a favor/.test(txt), lg: /LG-0005/.test(txt) }; });
+t('el Excel de la legalización trae la fila del cruce', X.cruce && X.lg, JSON.stringify(X));
+await p.evaluate(() => { tab = 'legal'; render(); }); await p.waitForTimeout(400);
+if (OUT) { await p.evaluate(() => { $('#toast').hidden = true; window.scrollTo(0, 0); }); await p.screenshot({ path: OUT + '/2-legalizacion-jaime.png', fullPage: true }); }
+// Jaime envía la legalización: el cruce queda fijo en el viaje y en la ficha
+const ficha = await p.evaluate(() => { const v = viaje(); marcarRevision(v, 'enviado'); const d = datosFicha({ ctx: { viajeId: v.id, tipo: 'viaje' } }); return { fijo: v.cruce, d }; });
+t('al enviar, el cruce queda fijo en el viaje', ficha.fijo && ficha.fijo.valor === 318002 && ficha.fijo.legs[0].cons === 'LG-0005', JSON.stringify(ficha.fijo));
+t('la ficha que ven los revisores lleva el cruce y el saldo −56.658', ficha.d.cruce && ficha.d.cruce.valor === 318002 && ficha.d.saldo === -56658, JSON.stringify({ cruce: ficha.d.cruce, saldo: ficha.d.saldo }));
+// La revisan: el cruce no se suelta y lo que queda a favor de Jaime son $56.658
+await env.withSecurityRulesDisabled(async c => { await setDoc(doc(c.firestore(), 'legalizaciones', JA + '__vB'), { email: JA, nombre: 'Jaime Prueba', driveId: 'drv-vB', fichaId: 'vB:viaje', viajeId: 'vB', corteId: '', clase: 'unica', estado: 'aprobado', enviado: new Date().toISOString(), enviadoMs: Date.now(), envios: 1, nota: '', decididoPor: 'administracion@sistronic.com.co', decididoEn: new Date().toISOString(), firmado: '', ruta: 'adm', num: 6, cons: 'LG-0006', d: JSON.stringify({ ...ficha.d, clase: 'unica' }) }); });
+await p.waitForFunction(() => Object.keys(MIS_LEGS).length >= 2, null, { timeout: 15000 }).catch(() => {});
+await p.evaluate(() => { const v = viaje(); v.revision = { ...v.revision, estado: 'aprobado', rev: true }; CRU_MEMO = null; });
+const pg = await p.evaluate(() => pagLista().map(x => [x.f.cons, x.favor, x.cruzado, x.debe]));
+t('LG-0005 sigue cruzada aunque ya revisaron el viaje del anticipo', pg.some(x => x[0] === 'LG-0005' && x[2] === 318002 && x[3] === 0), JSON.stringify(pg));
+t('a Jaime le deben $56.658 de LG-0006', pg.some(x => x[0] === 'LG-0006' && x[3] === 56658), JSON.stringify(pg));
 t('sin errores en la página', !errs.length, errs.join(' | '));
 await ctx.close(); await b.close(); srv.close(); await env.cleanup();
 console.log(`\n${ok} bien, ${mal} mal`); process.exit(mal ? 1 : 0);
