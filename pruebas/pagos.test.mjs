@@ -9,6 +9,13 @@ const env = await initializeTestEnvironment({ projectId: 'viaticos-sistronic-450
 await env.clearFirestore();
 let ok = 0, mal = 0;
 const t = (nombre, cond, det = '') => { if (cond) { ok++; console.log('  ✔', nombre); } else { mal++; console.log('  ✖', nombre, det); } };
+{ // 1.53: toda función de Firebase que la app usa debe venir en vendor/firebase.mjs (antes faltaron updateDoc y addDoc)
+  const app = fs.readFileSync(path.join(RAIZ, 'fuente/src/app.js'), 'utf8'), ven = fs.readFileSync(path.join(RAIZ, 'vendor/firebase.mjs'), 'utf8');
+  const hay = new Set([...(ven.match(/export\{([^}]*)\}/) || ['', ''])[1].matchAll(/as (\w+)/g)].map(m => m[1]));
+  const usa = ['addDoc', 'updateDoc', 'deleteDoc', 'getDocs', 'getDoc', 'increment', 'arrayUnion', 'arrayRemove', 'deleteField', 'runTransaction', 'orderBy', 'limit', 'Timestamp', 'setDoc', 'doc', 'collection', 'query', 'where', 'onSnapshot', 'writeBatch', 'serverTimestamp', 'getDocFromServer', 'getDocsFromServer'].filter(n => new RegExp('\\bM\\.' + n + '\\(').test(app));
+  const faltan = usa.filter(n => !hay.has(n));
+  t('las funciones de Firebase que usa la app están en vendor/firebase.mjs', hay.size > 10 && !faltan.length, 'faltan: ' + faltan.join(', '));
+}
 const ADM = 'proyectos1@sistronic.com.co', ANA = 'ana@sistronic.com.co', LUIS = 'luis@sistronic.com.co', APR = 'administracion@sistronic.com.co';
 const leg = (e, nombre, vid, cli, total, anticipo, cons) => ({ email: e, nombre, driveId: 'dr-' + vid, fichaId: vid + ':viaje', viajeId: vid, clase: 'viaje', estado: 'aprobado', enviado: '2026-11-20T10:00:00.000Z', enviadoMs: 1, decididoEn: '2026-11-22T10:00:00.000Z', cons, num: 1,
   d: JSON.stringify({ email: e, trabajador: nombre, viajeId: vid, cliente: cli, cot: '5-' + vid, tipoLeg: 'Legalización de viaje', total, anticipo, saldo: anticipo - total }) });
@@ -76,6 +83,16 @@ console.log('Administración (registra pagos: ve el de todos)');
   await p.evaluate(() => { abrirMenu(); }); await p.waitForTimeout(300); await p.click('#drawer [data-act="pag-ir"]'); await p.waitForTimeout(1500);
   const txt = await p.evaluate(() => document.body.innerText);
   t('Administración ve a Ana y a Luis', /Ana Prueba/.test(txt) && /Luis Prueba/.test(txt), txt.slice(0, 500));
+  // 1.53: "Marcar como pagado" fallaba con "M.addDoc is not a function" (addDoc no viene en vendor/firebase.mjs)
+  await p.click(`[data-act="pag-abrir"][data-id="${LUIS}__vL:viaje"]`); await p.waitForTimeout(400);
+  await p.fill('#pag-valor', '150000'); await p.fill('#pag-obs', 'Prueba 1.53');
+  if (OUT) await p.screenshot({ path: OUT + '/5-admin-marcar.png' });
+  await p.click('[data-act="pag-guardar"]'); await p.waitForTimeout(2000);
+  const t3 = await p.evaluate(() => document.body.innerText);
+  t('Administración marca como pagado sin error', /registrado/.test(t3) && !/No se pudo guardar/.test(t3), t3.slice(0, 600));
+  let nuevo = null; await env.withSecurityRulesDisabled(async c => { const { getDocs, collection } = await import('firebase/firestore'); (await getDocs(collection(c.firestore(), 'pagosSaldo'))).forEach(x => { if ((x.data().obs || '') === 'Prueba 1.53') nuevo = x.data(); }); });
+  t('el pago queda guardado en la base central', nuevo && nuevo.valor === 150000 && nuevo.email === LUIS && nuevo.por === APR, JSON.stringify(nuevo));
+  if (OUT) await p.screenshot({ path: OUT + '/6-admin-pagado.png' });
   t('sin errores en la página de Administración', !errs.length, errs.join(' | '));
   await ctx.close();
 }
