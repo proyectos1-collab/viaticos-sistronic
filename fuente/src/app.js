@@ -3086,6 +3086,7 @@ async function exportarExcel(soloGenerar, vx) {
 
   const pref = v._corte ? nombreCorte(v._corte) + ' - ' : v._final ? 'Pendiente por cortar - ' : '';
   const nombre = pref + nombreArchivoViaje(v) + '.xlsx';
+  await ajustarTextoGastos(zip); // 1.54: el texto largo baja de línea y la fila crece
   await protegerLibro(zip);
   const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   if (soloGenerar) return { blob, nombre };
@@ -3818,7 +3819,7 @@ const vivoLS = (id, val) => { const k = 'vivo:' + id; return val === undefined ?
 const vivoCandidato = v => !viajeBloqueado(v) && (!!v.driveVivo || v.id === S.activo);
 function firmaVivo(v) {
   const { driveVivo, ...r } = v; let mov = []; try { mov = movimientosAnt(v); } catch {}
-  const { logo, ...emp } = empresaCfg(); return hashStr(JSON.stringify([r, mov, emp, String(logo || '').length, carpetaProyecto(v), 'pd142'])); // 1.42: 'pd142' hace que cada viaje en curso vuelva a subir su Excel una vez (gastos por día solo con días con gastos)
+  const { logo, ...emp } = empresaCfg(); return hashStr(JSON.stringify([r, mov, emp, String(logo || '').length, carpetaProyecto(v), 'pd142', 'aj154'])); // 1.42: 'pd142' hace que cada viaje en curso vuelva a subir su Excel una vez (gastos por día solo con días con gastos); 1.54: 'aj154', texto ajustado en las celdas
 }
 const firmaPDFVivo = v => hashStr(JSON.stringify(vistaAbierta(v).gastos.filter(g => g.foto).map(g => [g.id, g.fotoV, g.valor, g.proveedor, g.razon, g.concepto, g.fecha, g.detalle])));
 const vivoPendiente = v => { const st = vivoLS(v.id); return !v.driveVivo || st.firma !== firmaVivo(v) || st.pdf !== firmaPDFVivo(v); };
@@ -4655,6 +4656,64 @@ async function porDiaCompactar(zip) {
   const h = hojaXML(xml); for (const [r, x] of Object.entries(quiere)) h.set(r, x);
   zip.file(p, h.xml()); return true;
 }
+/* 1.54: en la hoja Control de Gastos el texto que no cabe en la celda baja de línea y la fila crece para que se lea todo
+   (antes se salía por la derecha, sobre todo en Observaciones). Se usa al armar el Excel y al actualizar los que ya están en Drive. */
+const AJ_COLS = 'BCDEFGHIJKLM', AJ_ALTO = 15;
+// Cuántas líneas ocupa un texto en una columna de "ancho" caracteres (corta por palabras; se queda corto a propósito para no cortar texto)
+function lineasTexto(txt, ancho) {
+  const max = Math.max(4, Math.floor(ancho) - 1); let n = 0;
+  for (const par of String(txt).split(/\r?\n/)) {
+    let k = 1, l = 0;
+    for (const w of par.split(/\s+/).filter(Boolean)) {
+      let len = w.length;
+      if (l && l + 1 + len <= max) { l += 1 + len; continue; }
+      if (l) { k++; l = 0; }
+      while (len > max) { k++; len -= max; }
+      l = len;
+    }
+    n += k;
+  }
+  return Math.max(1, n);
+}
+async function ajustarTextoGastos(zip) {
+  const p1 = 'xl/worksheets/sheet1.xml', ps = 'xl/styles.xml'; if (!zip.file(p1) || !zip.file(ps)) return false;
+  let st = await zip.file(ps).async('string');
+  const mx = st.match(/<cellXfs count="\d+">([\s\S]*?)<\/cellXfs>/); if (!mx) return false;
+  const xfs = mx[1].match(/<xf\b[^>]*?(?:\/>|>[\s\S]*?<\/xf>)/g) || [], n0 = xfs.length;
+  let ss = []; if (zip.file('xl/sharedStrings.xml')) { const d = new DOMParser().parseFromString(await zip.file('xl/sharedStrings.xml').async('string'), 'application/xml'); ss = [...d.getElementsByTagNameNS(NS_MAIN, 'si')].map(x => x.textContent); }
+  const doc = new DOMParser().parseFromString(await zip.file(p1).async('string'), 'application/xml');
+  const texto = c => { const t = c.getAttribute('t'), v = c.getElementsByTagNameNS(NS_MAIN, 'v')[0]; if (t === 'inlineStr') return c.textContent; if (t === 's') return v ? ss[+v.textContent] || '' : ''; if (t === 'str') return v ? v.textContent : ''; return ''; };
+  const celdas = new Map(); for (const c of doc.getElementsByTagNameNS(NS_MAIN, 'c')) celdas.set(c.getAttribute('r'), c);
+  if (!celdas.get('M13') || !/Observaciones/i.test(texto(celdas.get('M13')))) return false; // no es la hoja Control de Gastos de la legalización
+  const anchos = {}; for (const c of doc.getElementsByTagNameNS(NS_MAIN, 'col')) for (let k = +c.getAttribute('min'); k <= +c.getAttribute('max') && k <= 13; k++) anchos[k] = +c.getAttribute('width') || 8.43;
+  const conAjuste = x => /wrapText="1"/.test(x) && /vertical="center"/.test(x);
+  const ajustar = x => {
+    if (/<alignment\b/.test(x)) x = x.replace(/<alignment\b([^>]*?)\/?>/, (m, a) => `<alignment${a.replace(/\s*(wrapText|vertical)="[^"]*"/g, '')} vertical="center" wrapText="1"/>`);
+    else if (/\/>$/.test(x)) x = x.replace(/\/>$/, '><alignment vertical="center" wrapText="1"/></xf>');
+    else x = x.replace(/^(<xf\b[^>]*>)/, '$1<alignment vertical="center" wrapText="1"/>');
+    return /applyAlignment=/.test(x) ? x.replace(/applyAlignment="[^"]*"/, 'applyAlignment="1"') : x.replace(/^<xf\b/, '<xf applyAlignment="1"');
+  };
+  const nuevo = new Map(); let cambio = false;
+  for (const row of doc.getElementsByTagNameNS(NS_MAIN, 'row')) {
+    if (+row.getAttribute('r') < 14) continue;
+    let lin = 1;
+    for (const c of row.getElementsByTagNameNS(NS_MAIN, 'c')) {
+      const col = c.getAttribute('r').replace(/\d+/g, ''); if (col.length !== 1 || !AJ_COLS.includes(col)) continue;
+      const s = +(c.getAttribute('s') || 0);
+      if (xfs[s] && !conAjuste(xfs[s])) { if (!nuevo.has(s)) { xfs.push(ajustar(xfs[s])); nuevo.set(s, xfs.length - 1); } c.setAttribute('s', String(nuevo.get(s))); cambio = true; }
+      const t = texto(c); if (t) lin = Math.max(lin, lineasTexto(t, anchos[colNum(col)] || 8.43));
+    }
+    const ht = lin > 1 ? String(lin * AJ_ALTO) : null;
+    if (ht && row.getAttribute('ht') !== ht) { row.setAttribute('ht', ht); row.setAttribute('customHeight', '1'); cambio = true; }
+    else if (!ht && row.getAttribute('customHeight') === '1' && row.getAttribute('ht')) { row.removeAttribute('ht'); row.removeAttribute('customHeight'); cambio = true; }
+  }
+  if (!cambio) return false;
+  if (xfs.length > n0) zip.file(ps, st.replace(mx[0], `<cellXfs count="${xfs.length}">${xfs.join('')}</cellXfs>`));
+  zip.file(p1, new XMLSerializer().serializeToString(doc));
+  return true;
+}
+// Lo que hace el botón de Configuración con cada Excel de Drive: 1.42 gastos por día + 1.54 texto ajustado
+async function excelDriveArreglar(zip) { const a = await porDiaCompactar(zip), b = await ajustarTextoGastos(zip); return a || b; }
 // Lista (con páginas) lo que hay dentro de una carpeta de Drive
 async function hijosTodos(id) {
   const out = []; let pt = '';
@@ -4679,7 +4738,7 @@ async function porDiaActualizarTodo() {
   XPD.total = ids.size;
   for (const [id, nombre] of ids) {
     XPD.msg = `Actualizando ${XPD.hechos + XPD.igual + XPD.fallos.length + 1} de ${XPD.total}: ${nombre}`; render();
-    try { if (await editarExcelDrive(id, porDiaCompactar, true) === false) XPD.igual++; else XPD.hechos++; }
+    try { if (await editarExcelDrive(id, excelDriveArreglar, true) === false) XPD.igual++; else XPD.hechos++; }
     catch (e) { if (/formato FO-AD-03/.test(e.message || '')) XPD.igual++; else XPD.fallos.push(nombre + ': ' + (e.message || 'error')); }
   }
   XPD.estado = 'listo'; XPD.msg = ''; render();
@@ -4687,8 +4746,8 @@ async function porDiaActualizarTodo() {
 }
 function vPorDiaCfg() {
   const x = XPD;
-  return `<h2>Excel de Drive: gastos por día</h2><div class="card form" id="xpd-cfg">
-    <p class="hint" style="margin:0">Desde la versión 1.42, la tabla "Gastos por día" de la hoja Resumen muestra solo los días en que hubo gastos. Este botón pone igual los Excel que ya están en Drive: los viajes en curso, las legalizaciones enviadas, las revisadas y las aprobadas. Solo cambia esa tabla: no toca los gastos, las firmas, el consecutivo, la nota contable ni el estado.</p>
+  return `<h2>Excel de Drive: gastos por día y texto ajustado</h2><div class="card form" id="xpd-cfg">
+    <p class="hint" style="margin:0">Desde la versión 1.42, la tabla "Gastos por día" de la hoja Resumen muestra solo los días en que hubo gastos, y desde la 1.54 el texto largo de la hoja Control de Gastos (por ejemplo, Observaciones) baja de línea y la fila crece. Este botón pone igual los Excel que ya están en Drive: los viajes en curso, las legalizaciones enviadas, las revisadas y las aprobadas. Solo cambia esa tabla y el ajuste del texto: no toca los gastos, las firmas, el consecutivo, la nota contable ni el estado.</p>
     ${x && x.estado === 'corriendo' ? `<div class="note"><span class="spin"></span> ${esc(x.msg)}</div>` : ''}
     ${x && x.estado === 'error' ? `<div class="note">⚠ ${esc(x.msg)}</div>` : ''}
     ${x && x.estado === 'listo' ? `<div class="note ok">✔ Listo: ${x.hechos} actualizados${x.igual ? ` · ${x.igual} ya estaban bien o no son de legalización` : ''}${x.fallos.length ? ` · ${x.fallos.length} no se pudieron actualizar` : ''}.${x.fallos.length ? '<br><small>' + x.fallos.slice(0, 10).map(esc).join('<br>') + '</small>' : ''}</div>` : ''}
@@ -4777,7 +4836,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.53 (16/12/2026)';
+const APP_VERSION = '1.54 (16/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
