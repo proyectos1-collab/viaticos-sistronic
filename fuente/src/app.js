@@ -474,12 +474,27 @@ function vSinViaje() {
 function vVistasG() {
   return `<div class="vistas-g no-print" role="tablist">${vistasG().map(([k, l]) => `<button role="tab" data-tab="${k}" aria-selected="${tab === k}">${l}</button>`).join('')}</div>`;
 }
+/* 1.55: lo que se cruzó de su saldo a favor con el anticipo de un viaje (1.46) ya no es plata del anticipo que tenga en la mano:
+   la empresa se la quedó como pago de ese saldo. Se descuenta del saldo disponible del viaje y de "Sus viajes en curso".
+   Mismo cálculo que ven Saldos a favor y Anticipos por persona (antCruzar con sus propias legalizaciones). */
+function crucesPropios() {
+  const r = { por: {}, cons: [] };
+  try {
+    const yo = correoActual(); if (!yo || !S) return r;
+    const fav = pagFavores().filter(x => x.e === yo && x.favor - x.pagado > 0); if (!fav.length) return r;
+    r.cons = fav.map(x => x.f.cons).filter(Boolean);
+    for (const x of antCruzar(yo, datosResumen().viajes.filter(y => y.total > 0).map(y => antViaje(yo, y)))) if (x.cruzado > 0) r.por[x.id] = x.cruzado;
+  } catch (e) { console.warn('cruce de saldo a favor', e); }
+  return r;
+}
 function vInicio(v) {
-  const I = indicadores(v), pct = Math.min(100, Math.max(0, I.ejecutado * 100)), p = perfil();
-  let ant = 0, con = 0; const abiertos = viajesAbiertos(); for (const x of abiertos) { ant += anticipoReal(x); con += empleadoTotal(x.gastos); }
+  const I = { ...indicadores(v) }, p = perfil(), CR = crucesPropios(), cru = CR.por[v.id] || 0;
+  if (cru) { I.cruce = cru; I.cruceCons = CR.cons; I.saldo -= cru; I.ejecutado = I.anticipo ? (I.gastado + I.usado + cru) / I.anticipo : 0; }
+  const pct = Math.min(100, Math.max(0, I.ejecutado * 100));
+  let ant = 0, con = 0; const abiertos = viajesAbiertos(); let cruAb = 0; for (const x of abiertos) { ant += anticipoReal(x); con += empleadoTotal(x.gastos) + (CR.por[x.id] || 0); cruAb += CR.por[x.id] || 0; }
   const ult = [...v.gastos].sort((a, b) => (b.fecha || '').localeCompare(a.fecha || '')).slice(0, esPC() ? 7 : 3), bloq = viajeBloqueado(v);
   const tarjetas = [
-    `<div class="tj hero ${I.saldo < 0 ? 'neg' : ''}"><div class="l">Saldo disponible</div><div class="v num">${fmtCOP(I.saldo)}</div><div class="meter"><i style="width:${pct}%"></i></div><div class="f"><span>Anticipo ${fmtCOP(I.anticipo)}</span><span>${fmtPct(I.ejecutado)} usado</span></div>${I.usado ? `<div class="f usado-l">↪ ${fmtCOP(I.usado)} usado en otros proyectos</div>` : ''}</div>`,
+    `<div class="tj hero ${I.saldo < 0 ? 'neg' : ''}"><div class="l">Saldo disponible</div><div class="v num">${fmtCOP(I.saldo)}</div><div class="meter"><i style="width:${pct}%"></i></div><div class="f"><span>Anticipo ${fmtCOP(I.anticipo)}</span><span>${fmtPct(I.ejecutado)} usado</span></div>${I.usado ? `<div class="f usado-l">↪ ${fmtCOP(I.usado)} usado en otros proyectos</div>` : ''}${vCruceL(I)}</div>`,
     `<div class="tj"><div class="l">Total gastado en este viaje</div><div class="v num">${fmtCOP(I.total)}</div><div class="f"><span>Empleado <b class="num">${fmtCOP(I.gastado)}</b></span><span>Sistronic <b class="num">${fmtCOP(I.sistronic)}</b></span></div><div class="f"><span>${conValor(v).length} gastos · ${diasServicio(v) || 0} días</span></div></div>`,
     `<div class="tj ${I.pendiente ? 'warn' : ''}"><div class="l">Pendiente de soporte</div><div class="v num">${fmtCOP(I.pendiente)}</div><div class="f"><span>Con soporte <b class="num">${fmtCOP(I.conSoporte)}</b></span></div><div class="f"><span>${I.pendiente ? 'Agregue la factura o el soporte de esos gastos' : '✔ Todo tiene soporte'}</span></div></div>`,
     `<div class="tj"><div class="l">Sus viajes y servicios en curso (${abiertos.length})</div><div class="v num ${ant - con < 0 ? 'neg' : ''}">${fmtCOP(ant - con)}</div><div class="f"><span>Anticipos <b class="num">${fmtCOP(ant)}</b></span><span>Consumido <b class="num">${fmtCOP(con)}</b></span></div><div class="f"><span>Sin contar los enviados a revisión ni los aprobados</span></div></div>`];
@@ -487,22 +502,23 @@ function vInicio(v) {
   const qaTab = (tb, ic, l) => `<button class="qa-b" data-tab="${tb}"><i>${ic}</i><span>${l}</span></button>`;
   return `${vMigCard()}<div class="hola">${p ? `Hola, ${esc(p.corto)} 👋` : 'Hola 👋'}<span id="sync-dot">${puede('sync') ? syncDotHTML() : ''}</span></div>
   ${bloq ? vAvisoBloqueo(v) : ''}${vEncuestaCard()}${vTqBanner()}${vColabInicio()}
-  <div class="ini-cols"><div class="ini-a">${vSaldos(v, I, ant, con)}
+  <div class="ini-cols"><div class="ini-a">${vSaldos(v, I, ant, con, cruAb)}
   <div class="qa ${esServ(v) ? '' : 'qa5'}">${bloq ? qa('new-trip', ICON.plus, 'Nuevo viaje', 'rojo') : qa('nuevo-gasto', ICON.plus, 'Registrar gasto', 'rojo') + qa('escanear', ICON.cam, 'Escanear factura')}${qaTab('resumen', ICON.resumen, 'Resumen')}${bloq ? qaTab('legal', ICON.legal, 'Ver legalización') : qa('ir-enviar', ICON.send, 'Enviar a revisión')}${esServ(v) ? '' : `<button class="qa-b" data-act="co-gestion"><i>${ICO_COLAB}${(v.colab || []).length ? `<b class="qa-n">${v.colab.length}</b>` : ''}</i><span>Colaboradores</span></button>`}</div></div>
   <div class="ini-b"><div class="sec-h"><h2>Últimos gastos</h2>${v.gastos.length ? `<button class="link" data-tab="gastos">Ver todos (${v.gastos.length}) →</button>` : ''}</div>
   ${ult.length ? `<div class="list">${ult.map(g => { const e = estado(g); return `<button class="item" data-edit="${g.id}"><span class="t">${esc(g.sub || g.concepto)}${g.proveedor ? ' · ' + esc(g.proveedor) : ''}</span><span class="a num">${fmtCOP(g.valor)}</span><span class="s">${fmtDia(g.fecha)}${g.factura ? ' · Fact. ' + esc(g.factura) : ' · sin factura'}${g.foto ? ' · 📷' : ''}${g.por ? ' · 👥 ' + esc(porNombre(g)) : ''}</span><span class="chip ${chipClass(e)}">${e === 'PAGADO POR SISTRONIC' ? 'SISTRONIC' : e}</span></button>`; }).join('')}</div>` : `<div class="empty">Todavía no hay gastos en este viaje.<br>Toque <b>Registrar</b> para agregar el primero.</div>`}</div></div>`;
 }
+const vCruceL = I => I.cruce ? `<div class="f usado-l">🔁 ${fmtCOP(I.cruce)} de su saldo a favor${I.cruceCons && I.cruceCons.length ? ' (' + esc(I.cruceCons.join(', ')) + ')' : ''} cruzado con este anticipo</div>` : '';
 // v84: saldos sin deslizar (diseño B que eligió Andres): el saldo grande arriba y debajo una lista con los demás valores
-function vSaldos(v, I, ant, con) {
+function vSaldos(v, I, ant, con, cruAb = 0) {
   const pct = Math.min(100, Math.max(0, I.ejecutado * 100));
   const nw = x => `<span style="white-space:nowrap">${fmtCOP(x)}</span>`;
   const fila = (l, sub, val, cls = '') => `<div class="sal-fila ${cls}"><span>${l}<small>${sub}</small></span><b class="num">${fmtCOP(val)}</b></div>`;
   return `<div class="saldosB">
-    <div class="tj hero ${I.saldo < 0 ? 'neg' : ''}"><div class="l">Saldo disponible</div><div class="v num">${fmtCOP(I.saldo)}</div><div class="meter"><i style="width:${pct}%"></i></div><div class="f"><span>Anticipo ${fmtCOP(I.anticipo)}</span><span>${fmtPct(I.ejecutado)} usado</span></div>${I.usado ? `<div class="f usado-l">↪ ${fmtCOP(I.usado)} usado en otros proyectos</div>` : ''}</div>
+    <div class="tj hero ${I.saldo < 0 ? 'neg' : ''}"><div class="l">Saldo disponible</div><div class="v num">${fmtCOP(I.saldo)}</div><div class="meter"><i style="width:${pct}%"></i></div><div class="f"><span>Anticipo ${fmtCOP(I.anticipo)}</span><span>${fmtPct(I.ejecutado)} usado</span></div>${I.usado ? `<div class="f usado-l">↪ ${fmtCOP(I.usado)} usado en otros proyectos</div>` : ''}${vCruceL(I)}</div>
     <div class="sal-lista">
       ${fila('Gastado en este viaje', `Empleado ${nw(I.gastado)} · Sistronic ${nw(I.sistronic)}`, I.total)}
       ${fila(I.pendiente ? '⚠️ Pendiente de soporte' : '✔ Pendiente de soporte', I.pendiente ? 'Falta la factura o el soporte' : 'Todo tiene soporte', I.pendiente, I.pendiente ? 'warn' : '')}
-      ${fila(`Sus viajes en curso (${viajesAbiertos().length})`, `Anticipos ${nw(ant)} · Consumido ${nw(con)} · sin los enviados ni aprobados`, ant - con, ant - con < 0 ? 'neg' : '')}
+      ${fila(`Sus viajes en curso (${viajesAbiertos().length})`, `Anticipos ${nw(ant)} · Consumido ${nw(con)}${cruAb ? ` (incluye ${nw(cruAb)} de su saldo a favor)` : ''} · sin los enviados ni aprobados`, ant - con, ant - con < 0 ? 'neg' : '')}
     </div></div>`;
 }
 function activarCarrusel() {
@@ -4836,7 +4852,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.54 (16/12/2026)';
+const APP_VERSION = '1.55 (16/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -5914,10 +5930,12 @@ function fbEscucharLegs() {
   FBX.subs.push(M.onSnapshot(M.collection(FBX.db, 'legalizaciones'), sn => { const o = {}; sn.forEach(d => { o[d.id] = { ...d.data(), _id: d.id }; }); ADM.fsLegs = o; admUnir(); try { notiLegs(o); } catch (e) { console.error(e); } ADM.fecha = Date.now(); if (modoAdmin || (tab === 'admin' && (admVista === 'anticipos' || admVista === 'pagos'))) render(); else pintarAdmSwitch(); }, e => console.warn('legalizaciones', e)));
 }
 // Trabajador: decisiones de sus legalizaciones, en vivo
+// 1.55: el saldo disponible del Inicio depende de las legalizaciones y pagos propios (cruce del saldo a favor)
+const iniRepintar = () => { if (!editando && !$('#sheet').innerHTML && !modoAdmin && tab === 'inicio' && S) render(); };
 function fbEscucharMisLegs() {
   const M = FBX.M, email = FBX.email;
   FBX.subs.push(M.onSnapshot(M.query(M.collection(FBX.db, 'legalizaciones'), M.where('email', '==', email)), sn => {
-    { const o = {}; sn.forEach(d => { o[d.id] = { ...d.data(), _id: d.id }; }); MIS_LEGS = o; if (tab === 'admin' && admVista === 'pagos' && !vePagos()) render(); else try { pintarMenu(); } catch {} }
+    { const o = {}; sn.forEach(d => { o[d.id] = { ...d.data(), _id: d.id }; }); MIS_LEGS = o; if (tab === 'admin' && admVista === 'pagos' && !vePagos()) render(); else { try { pintarMenu(); } catch {} iniRepintar(); } }
     try { const t = []; sn.forEach(d => t.push({ ...d.data(), _id: d.id })); notiMisLegs(t); } catch (e) { console.error(e); }
     const l = [], ncs = []; sn.forEach(d => { const x = d.data(); if (x.estado === 'aprobado' && x.nc && x.nc.num) ncs.push(x); if (/^(aprobado|devuelto)$/.test(x.estado) && x.decididoEn) l.push({ p: { viajeId: x.viajeId, corteId: x.corteId || '', clase: x.clase, estado: x.estado, nota: x.nota || '', decididoPor: x.decididoPor || '', decididoEn: x.decididoEn }, ap: x.aprob && x.aprob.firma && /^data:image\/png;base64,/.test(x.aprob.firma) ? { ...x.aprob, rev: x.ruta ? 1 : 0, cons: x.cons || '' } : null }); });
     (l.length ? aplicarDecisiones(l) : Promise.resolve()).then(() => aplicarNC(ncs)).catch(console.error);
@@ -6901,7 +6919,7 @@ const pagadoresLista = () => correosCon(p => p.pag);
 function fbEscucharPagos() {
   const M = FBX.M; PAGOS = {};
   const q = veTodosSaldos() ? M.collection(FBX.db, 'pagosSaldo') : M.query(M.collection(FBX.db, 'pagosSaldo'), M.where('email', '==', FBX.email));
-  FBX.subs.push(M.onSnapshot(q, sn => { const o = {}; sn.forEach(d => { o[d.id] = { ...d.data(), _id: d.id }; }); PAGOS = o; if (tab === 'admin' && admVista === 'pagos') render(); else try { pintarMenu(); } catch {} }, e => console.warn('pagos de saldos', e)));
+  FBX.subs.push(M.onSnapshot(q, sn => { const o = {}; sn.forEach(d => { o[d.id] = { ...d.data(), _id: d.id }; }); PAGOS = o; if (tab === 'admin' && admVista === 'pagos') render(); else { try { pintarMenu(); } catch {} iniRepintar(); } }, e => console.warn('pagos de saldos', e)));
 }
 const pagosVivos = () => Object.values(PAGOS).filter(p => !p.anulado);
 const pagFecha = p => p.fecha || (p.creado && p.creado.toDate ? p.creado.toDate().toISOString() : '');
