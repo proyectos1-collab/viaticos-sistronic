@@ -1203,7 +1203,10 @@ async function agregarHojaCortes(zip, v) {
   const wrels = await zip.file('xl/_rels/workbook.xml.rels').async('string');
   zip.file('xl/_rels/workbook.xml.rels', wrels.replace('</Relationships>', '<Relationship Id="rIdCortes" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheetCortes.xml"/></Relationships>'));
 }
-const mesDe = v => { const d = parseISO(v.inicio); return d ? MESES_L[d.getMonth()] + ' ' + d.getFullYear() : ''; };
+// 1.56: en Servicios diarios el mes del nombre (carpeta y Excel) sale de la primera factura dentro de las fechas del viaje, no de la fecha de inicio
+// (caso Sebastián: inicio 26/10 por una factura de octubre que ya borró; sus facturas son de noviembre). Sin facturas, la fecha de inicio.
+const fechaMes = v => (v.gastos || []).map(g => g && g.fecha).filter(f => /^\d{4}-\d{2}-\d{2}/.test(f || '') && (!v.inicio || f >= v.inicio) && (!v.fin || f <= v.fin)).sort()[0]?.slice(0, 10) || v.inicio;
+const mesDe = v => { const d = parseISO(fechaMes(v)); return d ? MESES_L[d.getMonth()] + ' ' + d.getFullYear() : ''; };
 const nombreArchivoViaje = v => esServ(v) ? `Servicios diarios ${v.trabajador || ''} ${mesDe(v)}`.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() : `COT_${(v.cot || 'sin-cot').replace(/[^\w.-]+/g, '_')} ${v.cliente || ''} - ${v.servicio || 'viaticos'}`.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
 /* Libro aparte, solo con el resumen de todos los cortes y el total del proyecto */
 async function excelResumenCortes(v, soloGenerar) {
@@ -4871,7 +4874,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.55 (16/12/2026)';
+const APP_VERSION = '1.56 (17/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
