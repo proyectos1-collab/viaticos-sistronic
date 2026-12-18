@@ -218,6 +218,8 @@ console.log('v1.31: pagos de saldos a favor');
   await t('nadie registra el pago de lo suyo', assertFails(setDoc(doc(db(PAG), 'pagosSaldo', 'p4'), pago(PAG, { leg: PAG + '__vP:viaje', email: PAG }))));
   await t('el correo debe ser el de la legalización', assertFails(setDoc(doc(db(PAG), 'pagosSaldo', 'p5'), pago(PAG, { email: LUIS }))));
   await t('valor en cero se rechaza', assertFails(setDoc(doc(db(PAG), 'pagosSaldo', 'p6'), pago(PAG, { valor: 0 }))));
+  await t('1.57: quien tiene el permiso cruza el saldo con un anticipo (viaje)', assertSucceeds(setDoc(doc(db(PAG), 'pagosSaldo', 'c1'), pago(PAG, { medio: 'Cruce con anticipo', viaje: 'vX', viaje_txt: 'Bime · COT 1' }))));
+  await t('1.57: un pago en plata no lleva viaje', assertFails(setDoc(doc(db(PAG), 'pagosSaldo', 'c2'), pago(PAG, { medio: 'Transferencia', viaje: 'vX', viaje_txt: 'Bime' }))));
   await t('Ana ve el pago de su legalización', assertSucceeds(getDoc(doc(db(ANA), 'pagosSaldo', 'p1'))));
   await t('Luis no ve pagos de otros', assertFails(getDoc(doc(db(LUIS), 'pagosSaldo', 'p1'))));
   await t('1.40: Ana lista solo sus pagos', assertSucceeds(getDocs(query(collection(db(ANA), 'pagosSaldo'), where('email', '==', ANA)))));

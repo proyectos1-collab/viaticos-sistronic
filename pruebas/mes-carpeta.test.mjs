@@ -33,7 +33,7 @@ t('sin facturas usa la fecha de inicio', R.vacio === 'Servicios diarios - Sebast
 t('una factura con fecha fuera del viaje no cuenta', R.malaFecha === 'Servicios diarios - Sebastián Bueno - noviembre 2026', R.malaFecha);
 t('los proyectos (COT) no cambian', R.proyecto === 'COT 12-3 Cliente - Montaje', R.proyecto);
 t('la carpeta del año sigue por la fecha de inicio', R.anio === '2026', R.anio);
-t('versión 1.56', R.ver.startsWith('1.56'), R.ver);
+t('versión 1.56 o posterior', parseFloat(R.ver) >= 1.56, R.ver);
 t('sin errores en la página', !errs.length, errs.join(' | '));
 await b.close(); srv.close();
 console.log(`\n${ok} bien, ${mal} mal`); process.exit(mal ? 1 : 0);
