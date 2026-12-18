@@ -29,6 +29,8 @@ await env.withSecurityRulesDisabled(async c => {
   await setDoc(doc(d, 'legalizaciones', ANA + '__vB:viaje'), leg(ANA, 'Ana Prueba', 'vB', 'Amcor', 400000, 300000, 'LG-0004'));
   await setDoc(doc(d, 'legalizaciones', LUIS + '__vL:viaje'), leg(LUIS, 'Luis Prueba', 'vL', 'Postobón', 1200000, 500000, 'LG-0009'));
   await setDoc(doc(d, 'pagosSaldo', 'p1'), { leg: ANA + '__vB:viaje', email: ANA, nombre: 'Ana Prueba', leg_txt: 'Amcor', saldo: 100000, valor: 100000, fecha: '2026-11-28', medio: 'Transferencia', obs: 'Bancolombia', por: 'administracion@sistronic.com.co', creado: Timestamp.now(), anulado: null });
+  // 1.57: Administración cruzó a mano 100.000 del saldo de Abbott con el anticipo de Ana en el viaje vX
+  await setDoc(doc(d, 'pagosSaldo', 'p3'), { leg: ANA + '__vA:viaje', email: ANA, nombre: 'Ana Prueba', leg_txt: 'Abbott', saldo: 250000, valor: 100000, fecha: '2026-12-02', medio: 'Cruce con anticipo', obs: '', viaje: 'vX', viaje_txt: 'Bime · COT 9-vX', por: 'administracion@sistronic.com.co', creado: Timestamp.now(), anulado: null });
   await setDoc(doc(d, 'pagosSaldo', 'p2'), { leg: LUIS + '__vL:viaje', email: LUIS, nombre: 'Luis Prueba', leg_txt: 'Postobón', saldo: 700000, valor: 200000, fecha: '2026-11-29', medio: 'Transferencia', obs: '', por: 'administracion@sistronic.com.co', creado: Timestamp.now(), anulado: null });
 });
 const srv = http.createServer((q, r) => { let p = decodeURIComponent(q.url.split('?')[0]); if (p.endsWith('/')) p += 'index.html'; const f = path.join(RAIZ, p); if (!f.startsWith(RAIZ) || !fs.existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'Content-Type': f.endsWith('.html') ? 'text/html' : /m?js$/.test(f) ? 'text/javascript' : 'application/octet-stream' }); fs.createReadStream(f).pipe(r); }).listen(8781);
@@ -46,7 +48,7 @@ console.log('Ana (sin permiso de pagos)');
 {
   const { p, errs, ctx } = await abrir(ANA);
   t('Ana (Ingeniería con verP) no ve los saldos de todos', !(await p.evaluate(() => vePagos())));
-  // Ana tiene en su celular un anticipo de 100.000 sin legalizar en otro viaje: su saldo a favor de Abbott se cruza primero con él (1.46)
+  // Ana tiene en su celular un anticipo de 100.000 sin legalizar en otro viaje: Administración cruzó con él 100.000 de su saldo a favor de Abbott (1.57: a mano)
   await p.evaluate(() => { S.viajes.push({ id: 'vX', cliente: 'Bime', cot: '9-vX', inicio: '2026-12-01', fin: '2026-12-05', trabajador: 'Ana Prueba', gastos: [], anticipos: [{ id: 'a1', fecha: '2026-12-01', valor: 100000, destino: 'empleado' }] }); });
   await p.evaluate(() => { abrirMenu(); }); await p.waitForTimeout(300);
   const menu = await p.evaluate(() => $('#drawer').textContent);

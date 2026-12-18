@@ -15,6 +15,8 @@ const JA = 'jaime@sistronic.com.co', hoy = new Date().toISOString().slice(0, 10)
 await env.withSecurityRulesDisabled(async c => { const d = c.firestore();
   await setDoc(doc(d, 'legalizaciones', JA + '__vA'), { email: JA, nombre: 'Jaime Prueba', driveId: 'drv-vA', fichaId: 'vA:viaje', viajeId: 'vA', corteId: '', clase: 'unica', estado: 'aprobado', enviado: hoy + 'T10:00:00.000Z', enviadoMs: Date.now(), envios: 1, nota: '', decididoPor: 'administracion@sistronic.com.co', decididoEn: hoy + 'T12:00:00.000Z', firmado: '', ruta: 'adm', num: 5, cons: 'LG-0005',
     d: JSON.stringify({ app: 'viaticos-sistronic', viajeId: 'vA', corteId: '', clase: 'unica', tipoLeg: 'Legalización de viáticos', trabajador: 'Jaime Prueba', email: JA, cliente: 'Bime', cot: '110426HS-18', inicio: '2026-11-17', fin: '2026-11-26', total: 718002, anticipo: 400000, saldo: -318002, anticipos: [] }) });
+  // 1.57: el cruce ya no es automático: Administración lo hizo a mano en Saldos a favor por pagar
+  await setDoc(doc(d, 'pagosSaldo', 'cruce1'), { leg: JA + '__vA', email: JA, nombre: 'Jaime Prueba', leg_txt: 'Bime · LG-0005', saldo: 318002, valor: 318002, fecha: hoy, medio: 'Cruce con anticipo', obs: '', viaje: 'vB', viaje_txt: 'Bime · COT 120126HS-202 V1', por: 'administracion@sistronic.com.co', porNombre: 'Administración', creado: new Date(), anulado: null });
 });
 const ctx = await b.newContext({ viewport: { width: 420, height: 1000 }, deviceScaleFactor: 2, serviceWorkers: 'block' });
 await ctx.route(/^https:\/\/[^/]*(googleapis|google\.com|gstatic)/, r => r.abort());
