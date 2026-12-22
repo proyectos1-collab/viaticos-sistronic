@@ -113,6 +113,10 @@ await pa.evaluate(() => { tab = 'solicitudes'; SOL.form = solNuevoForm({ ciudad:
 const id = await pa.evaluate(() => Object.keys(SOL.mias)[0]); await pa.waitForTimeout(800);
 t('al enviar una solicitud la app llama al servicio', llamadas.some(x => x.de === ANA && x.c === 'solicitudes' && x.id === id && x.t));
 
+await pm.evaluate(() => { tab = 'config'; render(); }); await pm.click('[data-act="push-todos"]');
+t('1.63: al activarlo para todos, las demás cuentas quedan registradas solas', await hasta(pa, () => PUSH.estado === 'ok') && Object.values(await leeEq(ANA) || {}).some(x => x.tok === 'tok-87'));
+if (SHOT) { await pm.evaluate(() => { document.activeElement?.blur(); render(); }); await pm.locator('#push-cfg').screenshot({ path: path.join(SHOT, '3-para-todos.png') }); }
+
 const pt = await abrir(ADM, '?noti=' + encodeURIComponent('S' + id));
 t('tocar el aviso con la app cerrada abre esa solicitud', await hasta(pt, x => modoAdmin && ADM.tipo === 'sol' && SOL.admAbierta === x, id));
 await pt.evaluate(() => fbSalir()); t('al cerrar sesión el equipo deja de recibir', await hasta(pt, () => BORRADOS > 0 && !localStorage.getItem('push:cuenta')));
