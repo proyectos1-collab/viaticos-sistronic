@@ -1,0 +1,210 @@
+/* Avisos con la app cerrada — Viáticos Sistronic (1.59)
+   Servicio de Google Apps Script en la cuenta proyectos1@. No tiene costo ni necesita el plan Blaze.
+   - La app le dice "mire este documento" cuando alguien envía, aprueba o devuelve algo (doPost).
+   - El servicio lee el documento en Firebase, decide a quién le toca y envía la notificación con Firebase Cloud Messaging.
+     El texto y los destinatarios salen siempre de la base central, nunca de lo que manda la app.
+   - Cada 10 minutos (repasar) busca avisos que no se alcanzaron a enviar.
+   Este archivo es público (está en GitHub): aquí no va ninguna clave.
+   Primer uso: ejecutar "instalar" y luego "comprobar". */
+var PROYECTO = 'viaticos-sistronic-4507d';
+var API_KEY = 'AIzaSyDyl56uuwx37S6S40b1Httj5Jk-jHdlaWM'; // la misma que ya lleva la app: es pública
+var ADMIN = 'proyectos1@sistronic.com.co';
+var REVISOR_BASE = 'administracion@sistronic.com.co';
+var DOCS = 'projects/' + PROYECTO + '/databases/(default)/documents';
+var FS = 'https://firestore.googleapis.com/v1/';
+var DIA = 864e5;
+
+/* ---------- Se ejecutan a mano ---------- */
+function instalar() {
+  ScriptApp.getProjectTriggers().forEach(function (t) { ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('repasar').timeBased().everyMinutes(10).create();
+  var P = PropertiesService.getScriptProperties();
+  if (!P.getProperty('INICIO')) P.setProperty('INICIO', String(Date.now())); // de lo anterior no se avisa
+  console.log('✔ Listo: el repaso queda cada 10 minutos. Ahora ejecute "comprobar".');
+}
+function comprobar() {
+  leer('config/empresa'); console.log('✔ Lee la base central.');
+  // validate_only revisa el permiso de envío sin mandar nada; con un equipo inventado Google responde "INVALID_ARGUMENT" si el permiso está bien
+  var r = enviarFCM('equipo-de-prueba', { titulo: 'x', cuerpo: 'x', id: 'x' }, true);
+  if (r.codigo === 400 || r.codigo === 404 || r.codigo === 200) console.log('✔ Tiene permiso para enviar notificaciones. Todo listo.');
+  else throw new Error('No tiene permiso para enviar notificaciones (' + r.codigo + '): ' + r.texto.slice(0, 500));
+}
+
+/* ---------- Llamada desde la app ---------- */
+function doPost(e) {
+  var r;
+  try { r = atender(JSON.parse(e.postData.contents)); } catch (err) { console.error(err); r = { ok: false, error: 'No se pudo procesar' }; }
+  return ContentService.createTextOutput(JSON.stringify(r)).setMimeType(ContentService.MimeType.JSON);
+}
+function atender(q) {
+  var correo = correoDe(q.t); if (!correo) return { ok: false, error: 'Sesión no válida' };
+  var acc = leer('config/acceso') || {};
+  if (!permitido(correo, acc)) return { ok: false, error: 'Sin acceso' };
+  if (q.c === 'prueba') {
+    var ca = CacheService.getScriptCache(), k = 'prueba:' + correo;
+    if (ca.get(k)) return { ok: false, error: 'Espere un minuto antes de otra prueba' };
+    ca.put(k, '1', 60);
+    Utilities.sleep(15000); // da tiempo de cerrar la app
+    var n = enviarA(correo, { titulo: '🔔 Aviso de prueba', cuerpo: 'Las notificaciones le llegan con la app cerrada.', id: 'prueba' });
+    return { ok: n > 0, enviados: n, error: n ? '' : 'No hay equipos registrados o no se pudo enviar' };
+  }
+  if (['solicitudes', 'legalizaciones', 'colab'].indexOf(q.c) < 0 || typeof q.id !== 'string' || !q.id || q.id.length > 300 || /[\/\n]/.test(q.id)) return { ok: false, error: 'Petición no válida' };
+  var x = leer(q.c + '/' + q.id);
+  return { ok: true, enviados: x ? procesar(q.c, q.id, x, contexto(acc)) : 0 };
+}
+// Comprueba con Firebase la sesión de quien llama
+function correoDe(token) {
+  if (typeof token !== 'string' || token.length < 100 || token.length > 5000) return '';
+  var r = UrlFetchApp.fetch('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + API_KEY, { method: 'post', contentType: 'application/json', payload: JSON.stringify({ idToken: token }), muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) return '';
+  var u = (JSON.parse(r.getContentText()).users || [])[0];
+  return u && u.emailVerified && !u.disabled ? String(u.email || '').toLowerCase() : '';
+}
+function permitido(correo, acc) {
+  if ((acc.bloqueados || []).indexOf(correo) >= 0) return false;
+  return /@sistronic\.com\.co$/.test(correo) || (acc.externos || []).indexOf(correo) >= 0;
+}
+
+/* ---------- Repaso cada 10 minutos ---------- */
+function repasar() {
+  var P = PropertiesService.getScriptProperties(), ahora = Date.now();
+  var desde = Math.max(Number(P.getProperty('INICIO')) || ahora, (Number(P.getProperty('REPASO')) || ahora) - 20 * 60000, ahora - 2 * DIA);
+  var cx = contexto(leer('config/acceso') || {}), iso = new Date(desde).toISOString(), fallo = false;
+  [['solicitudes', 'enviadoMs', desde], ['solicitudes', 'decididoEn', iso], ['legalizaciones', 'enviadoMs', desde], ['legalizaciones', 'decididoEn', iso], ['colab', 'mod', desde]].forEach(function (b) {
+    buscar(b[0], b[1], b[2]).forEach(function (d) { try { procesar(b[0], d.id, d.x, cx); } catch (e) { fallo = true; console.error(b[0] + ' ' + d.id + ': ' + e); } });
+  });
+  if (!fallo) P.setProperty('REPASO', String(ahora)); // si algo falló, el próximo repaso vuelve a mirar desde el mismo punto
+  if (ahora - (Number(P.getProperty('LIMPIEZA')) || 0) > DIA) { limpiar(); P.setProperty('LIMPIEZA', String(ahora)); }
+}
+// Las constancias de avisos enviados se borran a los 30 días
+function limpiar() {
+  buscar('avisosEnviados', 'f', Date.now() - 30 * DIA, 'LESS_THAN', 200).forEach(function (d) { api('delete', FS + DOCS + '/avisosEnviados/' + encodeURIComponent(d.id)); });
+}
+
+/* ---------- Qué aviso sale y a quién (igual que la campana de la app) ---------- */
+function contexto(acc) { return { acc: acc, emp: leer('config/empresa') || {}, inicio: Number(PropertiesService.getScriptProperties().getProperty('INICIO')) || 0 }; }
+function eventos(c, id, x, cx) {
+  var emp = cx.emp, acc = cx.acc, ev = [], d = {};
+  try { d = JSON.parse(x.d || '{}'); } catch (e) {}
+  var quien = String(x.nombre || String(x.email || '').split('@')[0]), cons = '';
+  function poner(pre, key, t, para, titulo, cuerpo) { ev.push({ id: pre + id, key: key, t: Number(t) || Date.parse(t) || 0, para: para, titulo: titulo, cuerpo: cuerpo.filter(Boolean).join(' · ') }); }
+  if (c === 'solicitudes') {
+    cons = x.consecutivo ? ' ' + x.consecutivo : '';
+    var tit = [d.cliente, d.cot ? 'COT ' + d.cot : '', d.ciudad], paso2 = Number(x.paso) === 2, a1 = x.aprob1;
+    if (x.estado === 'pendiente' && !paso2) {
+      var m = emp.liderDe || {}, lid = typeof x.lider === 'string' ? x.lider : x.email in m ? m[x.email] : emp.liderBase || '';
+      poner('S', 'p' + x.enviadoMs, x.enviadoMs, [lid, ADMIN], '📝 ' + quien + ' envió una solicitud de viáticos' + cons, tit);
+    } else if (x.estado === 'pendiente') {
+      var rev = (emp.revisores || [REVISOR_BASE]).filter(function (e) { return !(a1 && a1.por === e); });
+      poner('S', 'p' + x.enviadoMs + (a1 ? 'r' : ''), a1 ? a1.fecha : x.enviadoMs, rev, a1 ? '📝 Solicitud' + cons + ' de ' + quien + ' lista para su revisión' : '📝 ' + quien + ' envió una solicitud de viáticos' + cons, tit);
+      if (a1) poner('MS', 'p2' + a1.fecha, a1.fecha, [x.email], '👍 ' + (String(a1.nombre || '').split(' ')[0] || 'Su líder') + ' aprobó su solicitud' + cons, ['Pasó a revisión de Administración']);
+    } else if (/^(aprobado|devuelto)$/.test(x.estado) && x.decididoEn) {
+      poner('MS', x.estado + x.decididoEn, x.decididoEn, [x.email], x.estado === 'aprobado' ? '✔ Le aprobaron la solicitud de viáticos' + cons : '↩ Le devolvieron la solicitud' + cons, x.estado === 'devuelto' && x.nota ? ['Motivo: ' + x.nota] : tit);
+    }
+  } else if (c === 'legalizaciones') {
+    cons = x.cons ? ' ' + x.cons : '';
+    var lt = d.servicios ? '🧰 Servicios diarios' : [d.cliente || 'Sin cliente', d.cot ? 'COT ' + d.cot : ''].filter(Boolean).join(' · '), colab = x.colab || [];
+    if (x.estado === 'pendiente') {
+      var rl = emp.revLegDe || { adm: REVISOR_BASE, ing: REVISOR_BASE }, para = x.ruta ? [rl[x.ruta]] : (acc.aprobadores || []).concat(ADMIN);
+      poner('L', 'p' + x.enviadoMs, x.enviadoMs, para.filter(function (e) { return colab.indexOf(e) < 0; }), '✅ ' + quien + ' envió una legalización', [lt, 'Toque para revisarla y aprobarla']);
+    } else if (/^(aprobado|devuelto)$/.test(x.estado) && x.decididoEn) {
+      poner('ML', x.estado + x.decididoEn, x.decididoEn, [x.email], x.estado === 'devuelto' ? '↩ Le devolvieron la legalización' : x.ruta ? '✔ Revisaron su legalización' + cons : '✔ Le aprobaron la legalización', [lt, x.estado === 'devuelto' && x.nota ? 'Motivo: ' + x.nota : '']);
+      if (x.estado === 'aprobado' && x.ruta && !(x.nc && x.nc.num)) poner('N', 'r' + x.decididoEn, x.decididoEn, (acc.contadores || []).concat(ADMIN), '🧾 Legalización' + cons + ' de ' + quien + ' lista para nota contable', [lt, 'Toque para poner la nota contable']);
+    }
+  } else if (c === 'colab') {
+    var ct = ([x.cliente, x.cot ? 'COT ' + x.cot : ''].filter(Boolean).join(' · ') || 'un viaje') + (x.servicio ? ' - ' + x.servicio : '');
+    (x.colab || []).forEach(function (e) { var f = (x.agregado || {})[e]; if (f) poner('CO', String(f), f, [e], '👥 ' + quien + ' lo agregó como colaborador', ['Ya puede registrar gastos en ' + ct]); });
+  }
+  ev.forEach(function (v) { // nadie recibe avisos de lo suyo (salvo las respuestas) ni quien está bloqueado
+    var suyo = /^M/.test(v.id.slice(0, v.id.length - id.length));
+    v.para = v.para.map(function (e) { return String(e || '').toLowerCase(); }).filter(function (e, i, l) { return e && l.indexOf(e) === i && (suyo || e !== x.email) && permitido(e, acc); });
+  });
+  return ev;
+}
+function procesar(c, id, x, cx) {
+  var n = 0, ahora = Date.now();
+  eventos(c, id, x, cx).forEach(function (v) {
+    if (v.t < cx.inicio || v.t < ahora - 2 * DIA) return;
+    v.para.forEach(function (correo) {
+      var eq = equipos(correo); if (!eq.length) return;
+      var k = huella(v.id + '|' + v.key + '|' + correo);
+      if (!apartar(k)) return; // ya se envió (o lo está enviando otra ejecución)
+      var r = 0; try { r = enviarA(correo, v, eq); } catch (e) { soltar(k); throw e; }
+      if (r) n += r; else if (equipos(correo).length) { soltar(k); throw new Error('no se pudo enviar'); } // el repaso lo intenta otra vez
+    });
+  });
+  return n;
+}
+function apartar(k) {
+  var r = api('post', FS + DOCS + '/avisosEnviados?documentId=' + k, { fields: { f: { integerValue: String(Date.now()) } } }, [409]);
+  return r.codigo !== 409;
+}
+function soltar(k) { api('delete', FS + DOCS + '/avisosEnviados/' + k); }
+function huella(s) { return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8).map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join(''); }
+
+/* ---------- Envío ---------- */
+// equipos/{correo} = { idEquipo: { tok, eq, f } }: lo escribe la app de esa persona en cada celular o PC donde activa los avisos
+function equipos(correo) {
+  var o = leer('equipos/' + correo) || {}, l = [];
+  Object.keys(o).forEach(function (k) { if (o[k] && typeof o[k].tok === 'string' && o[k].tok) l.push({ k: k, tok: o[k].tok }); });
+  return l.slice(0, 20);
+}
+function enviarA(correo, v, eq) {
+  var n = 0;
+  (eq || equipos(correo)).forEach(function (q) {
+    var r = enviarFCM(q.tok, v);
+    if (r.codigo === 200) n++;
+    else if (r.codigo === 404) quitarEquipo(correo, q.k); // ese equipo ya no recibe (cerró sesión o quitó el permiso)
+    else console.warn('Envío a ' + correo + ' (' + r.codigo + '): ' + r.texto.slice(0, 300));
+  });
+  return n;
+}
+function enviarFCM(tok, v, soloRevisar) {
+  var m = { message: { token: tok, data: { titulo: String(v.titulo).slice(0, 150), cuerpo: String(v.cuerpo || '').slice(0, 300), id: String(v.id) }, webpush: { headers: { Urgency: 'high', TTL: '172800' } } } };
+  if (soloRevisar) m.validate_only = true;
+  return api('post', 'https://fcm.googleapis.com/v1/projects/' + PROYECTO + '/messages:send', m, 'todos');
+}
+function quitarEquipo(correo, k) {
+  if (!/^[A-Za-z0-9]{1,20}$/.test(k)) return;
+  api('patch', FS + DOCS + '/equipos/' + encodeURIComponent(correo) + '?updateMask.fieldPaths=' + encodeURIComponent('`' + k + '`'), { fields: {} });
+}
+
+/* ---------- Firebase ---------- */
+function api(metodo, url, cuerpo, acepta) {
+  var o = { method: metodo, muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + llave() } };
+  if (!PropertiesService.getScriptProperties().getProperty('CLAVE_SERVICIO')) o.headers['x-goog-user-project'] = PROYECTO;
+  if (cuerpo) { o.contentType = 'application/json'; o.payload = JSON.stringify(cuerpo); }
+  var r = UrlFetchApp.fetch(url, o), c = r.getResponseCode(), t = r.getContentText();
+  if (c >= 300 && acepta !== 'todos' && (acepta || []).indexOf(c) < 0) throw new Error('Google respondió ' + c + ': ' + t.slice(0, 300));
+  return { codigo: c, texto: t };
+}
+// Normalmente usa el permiso de proyectos1@. Si Google no lo acepta para enviar, se guarda una clave de servicio en
+// Configuración del proyecto › Propiedades de la secuencia de comandos, con el nombre CLAVE_SERVICIO (nunca en este archivo).
+function llave() {
+  var j = PropertiesService.getScriptProperties().getProperty('CLAVE_SERVICIO'); if (!j) return ScriptApp.getOAuthToken();
+  var ca = CacheService.getScriptCache(), t = ca.get('llave'); if (t) return t;
+  var s = JSON.parse(j), h = Math.floor(Date.now() / 1000), b = function (x) { return Utilities.base64EncodeWebSafe(x).replace(/=+$/, ''); };
+  var f = b(JSON.stringify({ alg: 'RS256', typ: 'JWT' })) + '.' + b(JSON.stringify({ iss: s.client_email, scope: 'https://www.googleapis.com/auth/datastore https://www.googleapis.com/auth/firebase.messaging', aud: 'https://oauth2.googleapis.com/token', iat: h, exp: h + 3600 }));
+  var r = UrlFetchApp.fetch('https://oauth2.googleapis.com/token', { method: 'post', payload: { grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: f + '.' + b(Utilities.computeRsaSha256Signature(f, s.private_key)) } });
+  t = JSON.parse(r.getContentText()).access_token; ca.put('llave', t, 3000); return t;
+}
+function leer(ruta) {
+  var r = api('get', FS + DOCS + '/' + ruta.split('/').map(encodeURIComponent).join('/'), null, [404]);
+  return r.codigo === 404 ? null : campos(JSON.parse(r.texto).fields);
+}
+function buscar(col, campo, desde, op, tope) {
+  var v = typeof desde === 'number' ? { integerValue: String(desde) } : { stringValue: desde };
+  var q = { structuredQuery: { from: [{ collectionId: col }], where: { fieldFilter: { field: { fieldPath: campo }, op: op || 'GREATER_THAN_OR_EQUAL', value: v } }, limit: tope || 100 } };
+  return JSON.parse(api('post', FS + DOCS + ':runQuery', q).texto).filter(function (r) { return r.document; }).map(function (r) { return { id: r.document.name.split('/').pop(), x: campos(r.document.fields) }; });
+}
+function campos(f) { var o = {}; Object.keys(f || {}).forEach(function (k) { o[k] = valor(f[k]); }); return o; }
+function valor(v) {
+  if ('stringValue' in v) return v.stringValue;
+  if ('integerValue' in v) return Number(v.integerValue);
+  if ('doubleValue' in v) return v.doubleValue;
+  if ('booleanValue' in v) return v.booleanValue;
+  if ('timestampValue' in v) return v.timestampValue;
+  if ('mapValue' in v) return campos(v.mapValue.fields);
+  if ('arrayValue' in v) return (v.arrayValue.values || []).map(valor);
+  return null;
+}

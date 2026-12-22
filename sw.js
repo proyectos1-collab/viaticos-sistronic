@@ -1,4 +1,4 @@
-const CACHE = 'viaticos-v160';
+const CACHE = 'viaticos-v161';
 const FILES = ['./vendor/jszip.min.js', './vendor/jsqr.min.js', './vendor/plantilla.xlsx', './', './index.html', './manifest.webmanifest', './vendor/xlsx.full.min.js', './vendor/pdf.min.mjs', './vendor/pdf.worker.min.mjs', './vendor/firebase.mjs', './icons/icon-192.png', './icons/icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
@@ -14,6 +14,12 @@ self.addEventListener('fetch', e => {
     const t = setTimeout(() => guardada().then(dar), 3000);
     red.then(r => { clearTimeout(t); dar(r); }).catch(() => { clearTimeout(t); guardada().then(r => { if (r) dar(r); else if (!listo) { listo = true; ok(Response.error()); } }); });
   }));
+});
+// 1.59: aviso que llega con la app cerrada (servicio-avisos). Siempre se muestra: iPhone quita el permiso si llega uno y no se ve nada.
+self.addEventListener('push', e => {
+  let d = {}; try { d = (e.data.json() || {}).data || {}; } catch {}
+  const id = String(d.id || 'aviso');
+  e.waitUntil(self.registration.showNotification(d.titulo || 'Viáticos Sistronic', { body: d.cuerpo || 'Tiene un aviso nuevo en la app', tag: 'viaticos-' + id, icon: './icons/icon-192.png', badge: './icons/icon-192.png', data: { noti: id } }));
 });
 // v85: al tocar una notificación se abre la app (o se trae al frente) en esa solicitud o legalización
 self.addEventListener('notificationclick', e => {

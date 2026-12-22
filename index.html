@@ -1144,7 +1144,7 @@ function quitarViajesVacios() {
   return S.viajes.length !== antes;
 }
 // v114: colaboradores. CO.activo = la hoja de gasto está abierta sobre el viaje de otra persona (CO.v, que no está en S.viajes)
-const CO = { activo: false, v: null, k: '', lista: {}, mias: {}, subsMias: {}, own: {}, sal: {}, pubH: {}, imp: {}, vistos: 0 };
+const CO = { activo: false, v: null, k: '', lista: {}, mias: {}, subsMias: {}, own: {}, sal: {}, pubH: {}, pushC: {}, imp: {}, vistos: 0 };
 const vEd = () => (CO.activo && CO.v) || viaje();
 
 /* ---------- Cálculos (equivalentes a las fórmulas del Excel) ---------- */
@@ -1514,7 +1514,7 @@ function notiRevisar(fuente, items) {
 async function notiSistema(it) {
   if (notiPermiso() !== 'granted') { if (document.visibilityState === 'visible') toast(it.titulo); return; }
   const op = { body: it.cuerpo || '', tag: 'viaticos-' + it.id, icon: './icons/icon-192.png', badge: './icons/icon-192.png', data: { noti: it.id }, renotify: true };
-  try { const r = await navigator.serviceWorker.getRegistration(); if (r) { await r.showNotification(it.titulo, op); return; } } catch (e) { console.warn('notificación', e); }
+  try { const r = await navigator.serviceWorker.getRegistration(); if (r) { if (pushActivo() && it.id !== 'prueba' && (await r.getNotifications({ tag: op.tag })).length) return; await r.showNotification(it.titulo, op); return; } } catch (e) { console.warn('notificación', e); }
   try { new Notification(it.titulo, op); } catch {}
 }
 async function notiActivar() {
@@ -1523,13 +1523,16 @@ async function notiActivar() {
   try { if (p === 'default') p = await Notification.requestPermission(); } catch {}
   if (p === 'granted') { toast('Notificaciones activadas en este equipo'); notiSistema({ id: 'prueba', titulo: '🔔 Notificaciones activadas', cuerpo: 'Así le llegarán los avisos de solicitudes y legalizaciones.', ir: {} }); }
   else if (p === 'denied') toast('Las notificaciones están bloqueadas. Actívelas en los ajustes del navegador para este sitio.', 4500);
+  if (p === 'granted') pushConectar();
   render(); try { const sh = $('.avisos-sheet'); if (sh) abrirAvisos(); } catch {}
 }
 // 1.35: al abrir una notificación queda leída y sale de la campana (ya no hay "Notificaciones anteriores")
 function notiAbrir(id) {
   notiCargar(); const it = NOTI.lista.find(x => x.id === id); if (!it) return;
-  it.leido = true; notiGuardar(); cerrarSheet(); cerrarMenu();
-  const ir = it.ir || {};
+  it.leido = true; notiGuardar(); notiNavegar(it.ir || {});
+}
+function notiNavegar(ir) {
+  cerrarSheet(); cerrarMenu();
   if (ir.encuesta) { encAbrir(); render(); return; }
   if (ir.colab) { if (modoAdmin) ponerModoAdmin(false); render(); abrirColab(ir.colab); return; }
   if (ir.panel) {
@@ -1559,6 +1562,108 @@ function notiMisLegs(l) {
 }
 function notiMisSols(o) {
   notiRevisar('misSols', Object.values(o).filter(x => (/^(aprobado|devuelto)$/.test(x.estado) && x.decididoEn) || (solPaso(x) === 2 && x.aprob1)).map(x => solPaso(x) === 2 ? { id: 'MS' + x._id, key: 'p2' + x.aprob1.fecha, t: x.aprob1.fecha, titulo: `👍 ${String(x.aprob1.nombre || '').split(' ')[0] || 'Su líder'} aprobó su solicitud${x.consecutivo ? ' ' + x.consecutivo : ''}`, cuerpo: 'Pasó a revisión de Administración', ir: { sol: x._id } } : ({ id: 'MS' + x._id, key: x.estado + x.decididoEn, t: x.decididoEn, titulo: x.estado === 'aprobado' ? `✔ Le aprobaron la solicitud de viáticos${x.consecutivo ? ' ' + x.consecutivo : ''}` : `↩ Le devolvieron la solicitud${x.consecutivo ? ' ' + x.consecutivo : ''}`, cuerpo: [x.estado === 'aprobado' && x.totalAprobado ? 'Anticipo aprobado ' + fmtCOP(x.totalAprobado) : notiSolTitulo(x), x.estado === 'devuelto' && x.nota ? 'Motivo: ' + x.nota : ''].filter(Boolean).join(' · '), ir: { sol: x._id } })));
+}
+/* ----- 1.59: avisos con la app cerrada -----
+   Cada equipo con permiso se registra en equipos/{correo}. Cuando alguien envía, aprueba o devuelve algo, la app le avisa al servicio de
+   Apps Script (carpeta servicio-avisos), que lee la base central, decide a quién le toca y manda la notificación; la muestra sw.js.
+   config/avisos (solo el administrador principal): { url, vapid, todos, prueba: [correos] }. Sin eso, todo sigue como antes. */
+const PUSH = { cfg: null, estado: '', msg: '', pend: null, M: null, ms: null, form: null, prueba: '' };
+const pushUrlOk = u => /^https:\/\/script\.google\.com\/(a\/macros\/[a-z0-9.-]+|macros)\/s\/[A-Za-z0-9_-]{20,200}\/exec$/.test(u);
+const pushVapidOk = k => /^[A-Za-z0-9_-]{80,100}$/.test(k);
+const pushListo = () => !!(PUSH.cfg && pushUrlOk(PUSH.cfg.url || '') && pushVapidOk(PUSH.cfg.vapid || ''));
+const pushParaMi = () => pushListo() && (PUSH.cfg.todos === true || (PUSH.cfg.prueba || []).includes(correoActual()));
+const pushActivo = () => PUSH.estado === 'ok' && pushParaMi();
+function pushEquipo() {
+  const u = navigator.userAgent, q = /iPhone|iPad/.test(u) ? 'iPhone' : /Android/.test(u) ? 'Android' : /Windows/.test(u) ? 'PC Windows' : /Mac/.test(u) ? 'Mac' : 'Equipo';
+  return q + (/Edg\//.test(u) ? ' · Edge' : /Chrome\//.test(u) ? ' · Chrome' : '');
+}
+async function pushMensajeria() {
+  if (!PUSH.ms) {
+    PUSH.M = PUSH.M || await import(new URL('vendor/firebase-avisos.mjs', location.href).href);
+    if (!(await PUSH.M.isSupported())) throw new Error(/iPhone|iPad/.test(navigator.userAgent) ? 'En iPhone agregue primero la app a la pantalla de inicio y ábrala desde ahí.' : 'Este navegador no recibe avisos con la app cerrada.');
+    PUSH.ms = PUSH.M.getMessaging(PUSH.M.initializeApp(FB_CONFIG, 'avisos'));
+  }
+  return PUSH.ms;
+}
+async function pushConectar() {
+  if (PUSH.pend || !fbListo() || !pushParaMi() || inIframe || notiPermiso() !== 'granted') return PUSH.pend;
+  const email = FBX.email;
+  PUSH.pend = (async () => {
+    try {
+      const ms = await pushMensajeria(); let antes = ''; try { antes = localStorage.getItem('push:cuenta') || ''; } catch {}
+      if (antes && antes !== email) await PUSH.M.deleteToken(ms); // en este equipo estaba otra cuenta: que no le sigan llegando aquí los avisos de ella
+      const tok = await PUSH.M.getToken(ms, { vapidKey: PUSH.cfg.vapid, serviceWorkerRegistration: await navigator.serviceWorker.ready });
+      if (!tok) throw new Error('El navegador no dio el registro.');
+      if (FBX.email !== email) return;
+      const h = tok + '|' + new Date().toISOString().slice(0, 7); let ya = ''; try { ya = localStorage.getItem('push:reg:' + email) || ''; } catch {}
+      if (ya !== h) await FBX.M.setDoc(FBX.M.doc(FBX.db, 'equipos', email), { [lectEquipo()]: { tok, eq: pushEquipo(), f: new Date().toISOString() } }, { merge: true });
+      try { localStorage.setItem('push:reg:' + email, h); localStorage.setItem('push:cuenta', email); } catch {}
+      PUSH.estado = 'ok'; PUSH.msg = '';
+    } catch (e) { console.warn('avisos con la app cerrada', e); PUSH.estado = 'error'; PUSH.msg = e && e.code === 'permission-denied' ? 'Falta pegar en Firebase las reglas 1.59.' : (e && e.message) || 'No se pudo activar'; }
+    finally { PUSH.pend = null; if (tab === 'config' && !document.activeElement?.closest('#push-cfg')) render(); }
+  })();
+  return PUSH.pend;
+}
+// Al cerrar sesión este equipo deja de recibir los avisos de esa cuenta
+function pushSalir() {
+  let c = ''; try { c = localStorage.getItem('push:cuenta') || ''; } catch {}
+  PUSH.estado = ''; PUSH.cfg = null; if (!c) return;
+  pushMensajeria().then(ms => PUSH.M.deleteToken(ms)).then(() => { try { localStorage.removeItem('push:cuenta'); localStorage.removeItem('push:reg:' + c); } catch {} }).catch(e => console.warn('avisos', e));
+}
+async function pushLlamar(q) {
+  const u = FBX.auth && FBX.auth.currentUser; if (!u || !pushListo()) return null;
+  const r = await fetch(PUSH.cfg.url, { method: 'POST', body: JSON.stringify({ ...q, t: await u.getIdToken() }), headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, keepalive: true });
+  return r.json();
+}
+// "Mire este documento": si falla no pasa nada, el servicio repasa cada 10 minutos
+function pushAvisar(c, id) { if (pushListo()) pushLlamar({ c, id }).catch(e => console.warn('servicio de avisos', e)); }
+async function pushProbar() {
+  PUSH.prueba = '⏳ Cierre la app ahora: el aviso llega en unos 15 segundos.'; render();
+  try { const r = await pushLlamar({ c: 'prueba' }); PUSH.prueba = r && r.ok ? '✔ Aviso enviado a sus equipos.' : '⚠ ' + ((r && r.error) || 'No se pudo enviar'); }
+  catch (e) { console.warn('prueba de aviso', e); PUSH.prueba = '⚠ El servicio de avisos no respondió. Revise el enlace y que esté publicado para "Cualquier persona".'; }
+  render();
+}
+function vPushEstado() {
+  if (!pushParaMi() || notiPermiso() !== 'granted') return '';
+  return `<div class="note ${PUSH.estado === 'ok' ? 'ok' : ''}" style="margin:0">${PUSH.estado === 'ok' ? '📲 En este equipo también le llegan con la app cerrada.' + (/Windows|Macintosh/.test(navigator.userAgent) ? ' En el PC, el navegador debe seguir activo.' : '') : PUSH.estado === 'error' ? '⚠ Con la app cerrada todavía no: ' + esc(PUSH.msg) : '<span class="spin"></span> Activando los avisos con la app cerrada…'}</div>
+    ${PUSH.prueba ? `<p class="hint" style="margin:0">${esc(PUSH.prueba)}</p>` : ''}
+    <div class="row">${PUSH.estado === 'ok' ? '<button class="btn" data-act="push-probar">Enviar un aviso de prueba</button>' : ''}${PUSH.estado === 'error' ? '<button class="btn" data-act="push-reintentar">Intentar otra vez</button>' : ''}</div>`;
+}
+function vPushCfg() {
+  const c = PUSH.form || PUSH.cfg || {};
+  return `<h2>Avisos con la app cerrada</h2><div class="card form" id="push-cfg">
+    <p class="hint" style="margin:0">Notificaciones en el celular y en el PC aunque la app esté cerrada. Las envía el servicio de Apps Script de esta cuenta, sin costo.</p>
+    <label class="field"><span>Enlace del servicio (termina en /exec)</span><input id="push-url" inputmode="url" autocapitalize="off" value="${esc(c.url || '')}" placeholder="https://script.google.com/macros/s/…/exec"></label>
+    <label class="field"><span>Clave pública de Firebase (certificado push web)</span><input id="push-vapid" autocapitalize="off" value="${esc(c.vapid || '')}"></label>
+    <label class="field"><span>Cuentas de la prueba (separadas por coma)</span><input id="push-prueba" autocapitalize="off" value="${esc(c.pruebaTxt != null ? c.pruebaTxt : (c.prueba || [ADMIN_CORREO]).join(', '))}"></label>
+    ${PUSH.cfg && PUSH.cfg.todos ? '<div class="note ok" style="margin:0">Activos para todas las cuentas.</div>' : pushListo() ? '<div class="note ok" style="margin:0">En prueba: solo para las cuentas de arriba.</div>' : ''}
+    <div class="row"><button class="btn primary" data-act="push-guardar">Guardar para la prueba</button></div></div>`;
+}
+// Lo que se va escribiendo se conserva aunque la pantalla se vuelva a pintar (sincronización, avisos…)
+document.addEventListener('input', e => {
+  const k = { 'push-url': 'url', 'push-vapid': 'vapid', 'push-prueba': 'pruebaTxt' }[e.target && e.target.id]; if (!k) return;
+  PUSH.form = { ...(PUSH.form || PUSH.cfg || {}), [k]: e.target.value };
+});
+async function pushGuardar() {
+  const url = ($('#push-url')?.value || '').trim(), vapid = ($('#push-vapid')?.value || '').trim(), prueba = [...new Set(($('#push-prueba')?.value || '').split(/[,;\s]+/).map(x => x.trim().toLowerCase()).filter(correoValido))].slice(0, 20);
+  PUSH.form = { url, vapid, prueba };
+  if (!pushUrlOk(url)) { toast('El enlace debe empezar por https://script.google.com/ y terminar en /exec'); return; }
+  if (!pushVapidOk(vapid)) { toast('Revise la clave pública: son unas 87 letras y números, sin espacios'); return; }
+  if (!fbListo()) { toast('Sin conexión con la base central. Intente otra vez en un momento.'); return; }
+  try { await FBX.M.setDoc(FBX.M.doc(FBX.db, 'config', 'avisos'), { url, vapid, prueba, todos: !!(PUSH.cfg && PUSH.cfg.todos), actualizado: new Date().toISOString() }); PUSH.form = null; toast('Guardado. Ahora active las notificaciones en cada equipo.'); }
+  catch (e) { toast(e && e.code === 'permission-denied' ? 'Falta pegar en Firebase las reglas 1.59.' : fbErrTxt(e), 5000); }
+  render();
+}
+// Al tocar un aviso que llegó con la app cerrada, ese aviso puede no estar en la campana de este equipo: el destino sale de su id
+function notiIrDe(id) {
+  const m = /^(MS|ML|CO|S|L|N)(.+)$/.exec(String(id || '')); if (!m || !m[2].includes('__')) return null;
+  const x = m[2]; return m[1] === 'S' ? { panel: 'sol', id: x } : m[1] === 'L' || m[1] === 'N' ? { panel: 'leg', id: x } : m[1] === 'MS' ? { sol: x } : m[1] === 'CO' ? { colab: x } : { viaje: x.split('__').slice(1).join('__').split(':')[0] };
+}
+function notiAbrirPush(id, n = 0) {
+  notiCargar(); if (NOTI.lista.some(x => x.id === id)) { notiAbrir(id); return; }
+  const ir = notiIrDe(id); if (!ir) return;
+  const hay = ir.panel === 'sol' ? !!SOL.todas[ir.id] : ir.panel === 'leg' ? ADM.fichas.some(f => f.fs === ir.id) : ir.sol ? !!SOL.mias[ir.sol] : ir.colab ? !!CO.lista[ir.colab] : !!(S && S.viajes.some(v => v.id === ir.viaje));
+  if (hay && (!ir.panel || tienePanel())) notiNavegar(ir); else if (n < 25) setTimeout(() => notiAbrirPush(id, n + 1), 1000); // la app se está abriendo
 }
 /* ----- v94: encuesta (Google Forms) -----
    El administrador pega el enlace en Configuración y la activa. A cada cuenta le llega una vez el aviso (campana y celular)
@@ -1640,7 +1745,7 @@ function encGuardar() {
 }
 function vNotiActivar(enConfig) {
   const p = notiPermiso(); if (p === 'no') return enConfig ? '<p class="hint" style="margin:0">Este navegador no permite notificaciones.</p>' : '';
-  if (p === 'granted') return enConfig ? '<div class="note ok" style="margin:0">🔔 Activadas en este equipo. Le llegan con la app abierta o en segundo plano; si la cerró, las ve al abrirla.</div>' : '';
+  if (p === 'granted') return enConfig ? '<div class="note ok" style="margin:0">🔔 Activadas en este equipo.' + (pushActivo() ? '' : ' Le llegan con la app abierta o en segundo plano; si la cerró, las ve al abrirla.') + '</div>' + vPushEstado() : '';
   if (p === 'denied') return enConfig ? '<div class="note" style="margin:0">🔕 Bloqueadas en este navegador. Para recibirlas, permita las notificaciones de este sitio en los ajustes del navegador.</div>' : '';
   let no = false; try { no = !enConfig && localStorage.getItem(notiK('noti:ahorano')) === '1'; } catch {} if (no) return '';
   return `<div class="note noti-act">🔔 <b>Active las notificaciones</b> para que le llegue un aviso al celular cuando ${esAdmin() ? 'alguien envíe una solicitud o legalización' : 'le aprueben o devuelvan una solicitud o legalización'}.<div class="row" style="margin-top:8px"><button class="btn primary" data-act="noti-activar">Activar</button>${enConfig ? '' : '<button class="btn" data-act="noti-ahorano">Ahora no</button>'}</div></div>`;
@@ -5851,7 +5956,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.60 (22/12/2026)';
+const APP_VERSION = '1.61 (22/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -5930,6 +6035,7 @@ function vConfig() {
   if (esAdminPrincipal() && enAndroidGoogle()) h += `<h2>Base central</h2><div class="card form" id="uso">${vUsoCupo()}</div><div class="card form" id="copia">${vCopiaCfg()}</div>`;
   if (esAdminPrincipal() && enAndroidGoogle()) h += vLimpCfg();
   if (esAdminPrincipal() && enAndroidGoogle()) h += vHistCfg();
+  if (esAdminPrincipal()) h += vPushCfg();
   if (esAdminPrincipal()) h += vDriveComunCfg();
   if (esAdminPrincipal()) h += vPorDiaCfg();
   if (puede('emp')) h += vAvisoCentralCfg() + vEncuestaCfg() + vKmCfg();
@@ -6715,11 +6821,12 @@ async function fbConectar() {
 // Si faltaban los permisos o se cayó la conexión, vuelve a intentar (p. ej. cuando el administrador ya pegó las reglas)
 function fbReintentar() { if (FBX.estado === 'permisos' && FBX.M && FBX.auth && FBX.auth.currentUser) { FBX.estado = 'ok'; fbEscuchar(); fbPublicarUsuario(true); } else if (!fbListo()) fbConectar(); }
 function fbParar() { for (const f of FBX.subs) { try { f(); } catch {} } FBX.subs = []; colabParar(); FBX.usr = null; FBX.remotoAct = undefined; FBX.recs = {}; FBX.recsListo = false; FBX.usrH = ''; FBX.accesoH = ''; }
-function fbSalir() { fbParar(); FBX.estado = ''; FBX.email = ''; try { if (FBX.auth) FBX.M.signOut(FBX.auth); } catch {} }
+function fbSalir() { try { pushSalir(); } catch {} fbParar(); FBX.estado = ''; FBX.email = ''; try { if (FBX.auth) FBX.M.signOut(FBX.auth); } catch {} }
 function fbEscuchar() {
   fbParar(); const M = FBX.M, db = FBX.db;
   FBX.subs.push(M.onSnapshot(M.doc(db, 'config', 'empresa'), d => { FBX.remotoAct = d.exists() ? String(d.data().actualizado || '') : ''; FBX.remotoCfg = d.exists() ? d.data() : null; if (d.exists()) fbAplicarCentral(d.data()); try { notiEncuesta(); } catch (e) { console.error(e); } if (esAdminPrincipal()) fbSubirConfig(); }, fbFallo));
   if (esAdminPrincipal() || puede('usr') || veAnticipos() || vePagos()) FBX.subs.push(M.onSnapshot(M.collection(db, 'usuarios'), sn => fbUsuarios(sn).catch(console.error), fbFallo));
+  FBX.subs.push(M.onSnapshot(M.doc(db, 'config', 'avisos'), d => { PUSH.cfg = d.exists() ? d.data() : null; pushConectar(); }, e => console.warn('avisos', e && e.code))); // 1.59
   fbEscucharDatos(); fbEscucharMisLegs(); fbEscucharMisSols(); colabEscuchar();
   if (!tienePanel() && (vePagos() || veAnticipos())) fbEscucharLegs(); // 1.45: anticipos por persona también mira las legalizaciones revisadas
   fbEscucharPagos(); // 1.40: sin permiso, solo los pagos de sus propias legalizaciones
@@ -6921,6 +7028,7 @@ async function fsPublicarLeg(datos, fichaId, driveId) {
     // v1.20: ruta (quién la revisa según el anticipo); con merge se conserva el consecutivo LG si ya lo tenía (devuelta después de revisada)
     await M.setDoc(M.doc(FBX.db, 'legalizaciones', legId(email, fichaId)), { email, fichaId, driveId, colab: co.correos, colabRes: co.res, viajeId: datos.viajeId, corteId: datos.corteId || '', clase: datos.clase, estado: 'pendiente',
       enviado: datos.enviado, enviadoMs: Date.parse(datos.enviado) || Date.now(), enviadoSrv: M.serverTimestamp(), envios: Number(datos.envios) || 1, nota: '', decididoPor: '', decididoEn: '', firmado: '', aprob: null, nombre: datos.trabajador || '', ruta: await legRutaPara(email, datos.anticipos), d: JSON.stringify(datos) }, { merge: true });
+    pushAvisar('legalizaciones', legId(email, fichaId));
   } catch (e) { console.warn('legalización en la base central', e); }
 }
 // Aprobadores: todas las legalizaciones, en vivo
@@ -6986,7 +7094,7 @@ async function legTomarConsecutivo(f, campos) {
 }
 async function fsDecidirLeg(f, props, aprob) {
   if (!f.fs || !fbListo()) return;
-  try { await FBX.M.setDoc(FBX.M.doc(FBX.db, 'legalizaciones', f.fs), { estado: props.estado, nota: props.nota || '', decididoPor: props.decididoPor, decididoEn: props.decididoEn, firmado: props.firmado || '', aprob: aprob || null }, { merge: true }); }
+  try { await FBX.M.setDoc(FBX.M.doc(FBX.db, 'legalizaciones', f.fs), { estado: props.estado, nota: props.nota || '', decididoPor: props.decididoPor, decididoEn: props.decididoEn, firmado: props.firmado || '', aprob: aprob || null }, { merge: true }); pushAvisar('legalizaciones', f.fs); }
   catch (e) { console.warn('decisión en la base central', e); }
 }
 /* ----- v114: colaboradores en el viaje de otra persona -----
@@ -7065,7 +7173,7 @@ function colabPublicar(v, k) {
     colab: (v.colab || []).slice(0, 30), agregado: v.colabF || {}, estado: (v.revision && v.revision.estado) || 'abierto',
     resumen: (v.gastos || []).slice(-300).map(g => ({ id: g.id, fecha: g.fecha || '', concepto: g.concepto || '', sub: g.sub || '', proveedor: g.proveedor || '', razon: g.razon || '', valor: Number(g.valor) || 0, factura: g.factura || '', nit: g.nit || '', cufe: g.cufe || '', por: g.por || '' })) };
   const h = JSON.stringify(d); if (CO.pubH[k] === h) return; CO.pubH[k] = h;
-  FBX.M.setDoc(FBX.M.doc(FBX.db, 'colab', k), { ...d, mod: Date.now() }).catch(e => { delete CO.pubH[k]; console.warn('colaboradores', e); });
+  FBX.M.setDoc(FBX.M.doc(FBX.db, 'colab', k), { ...d, mod: Date.now() }).then(() => { if (d.colab.some(e => Date.now() - (Number(d.agregado[e]) || 0) < 864e5) && CO.pushC[k] !== d.colab.join()) { CO.pushC[k] = d.colab.join(); pushAvisar('colab', k); } }).catch(e => { delete CO.pubH[k]; console.warn('colaboradores', e); });
 }
 async function colabFoto(k, id) {
   try { const sn = await conTope(FBX.M.getDocFromServer(FBX.M.doc(FBX.db, 'colab', k, 'fotos', id)), 15000); const s = sn && sn.exists() ? sn.data().src : ''; return /^data:image\//.test(s || '') ? s : ''; }
@@ -8782,6 +8890,7 @@ async function solEnviar() {
     S.perfil = Object.assign(S.perfil || {}, { trabajador: d.responsable, cedula: d.cedula || (S.perfil && S.perfil.cedula) || '' }); guardar();
     SOL.mias[docId] = { ...doc, _id: docId }; SOL.form = null; SOL.abierta = docId; SOL.enviando = false;
     toast(`Solicitud ${doc.consecutivo} enviada ${doc.paso === 2 ? 'a revisión de Administración' : doc.lider ? 'a ' + nombreCorto(doc.lider) + (porPerfil() ? '' : ' (líder de su área)') : 'al administrador'}`, 3500); render(); window.scrollTo(0, 0);
+    pushAvisar('solicitudes', docId);
     const para = solQuienSigue(doc);
     if (para.length && GW.valido()) GW.mail(para, `Solicitud de viáticos ${doc.consecutivo}: ${d.responsable} · ${solTitulo(d)}`, solCorreoHTML({ ...doc, _id: docId }, d, `<b>${esc(d.responsable)}</b> envió la solicitud de viáticos <b>${esc(doc.consecutivo)}</b>.`, doc.paso === 2 ? 'Le toca la <b>revisión de Administración</b>: con su firma en REVISÓ queda aprobada.' : 'Le toca el <b>paso 1</b> (aprobación del líder). Después pasa a revisión de Administración.')).catch(e => console.warn('aviso solicitud', e));
   } catch (e) { SOL.enviando = false; console.warn('enviar solicitud', e); toast(e && e.code === 'permission-denied' ? 'La base central no aceptó la solicitud. El administrador debe actualizar las reglas de Firebase.' : (e && e.message) || 'No se pudo enviar la solicitud', 5000); render(); }
@@ -8910,6 +9019,7 @@ async function solDecidir(estado, nota) {
       upd.aj = cambio ? JSON.stringify(l) : ''; upd.totalAprobado = solTotalLin(l);
     }
     await FBX.M.setDoc(FBX.M.doc(FBX.db, 'solicitudes', x._id), upd, { merge: true });
+    pushAvisar('solicitudes', x._id);
     Object.assign(x, upd); SOL.decidiendo = false; SOL.devolviendo = false; SOL.ajuste = null; SOL.pideFirma = false;
     toast(p1 ? `Solicitud ${x.consecutivo} aprobada: pasó a revisión de Administración` : estado === 'aprobado' ? `Solicitud ${x.consecutivo} aprobada` : `Solicitud ${x.consecutivo} devuelta al trabajador`);
     if (p1) {
@@ -9188,6 +9298,9 @@ document.addEventListener('click', async e => {
     case 'noti-ir': notiAbrir(t.dataset.id); break;
     case 'noti-leidas': notiLeerTodas(); abrirAvisos(); break;
     case 'noti-activar': notiActivar(); break;
+    case 'push-guardar': pushGuardar(); break;
+    case 'push-probar': pushProbar(); break;
+    case 'push-reintentar': PUSH.estado = ''; pushConectar(); render(); break;
     case 'noti-ahorano': try { localStorage.setItem(notiK('noti:ahorano'), '1'); } catch {} pintarAvisosBtn(); if ($('.avisos-sheet')) abrirAvisos(); break;
     case 'sol-ir': if (modoAdmin) ponerModoAdmin(false); tab = 'solicitudes'; SOL.abierta = ''; render(); window.scrollTo(0, 0); break;
     case 'sol-nueva-menu': if (modoAdmin) ponerModoAdmin(false); tab = 'solicitudes'; SOL.abierta = ''; cfgAbierta = false; // sigue en 'sol-nueva'
@@ -9919,7 +10032,7 @@ function tqAviso() {
   // Guía de la clave de IA: no depende de que la sincronización termine (puede quedar esperando un toque)
   leerModoAdmin(); navRestaurar(); if (tienePanel()) setTimeout(admCargar, 1500);
   try { const q = new URLSearchParams(location.search), sq = (q.get('sol') || '').slice(0, 200); if (sq) { q.delete('sol'); history.replaceState(history.state, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash); try { sessionStorage.setItem('solCorreo', sq); } catch {} } SOL.correo = sq || (() => { try { return sessionStorage.getItem('solCorreo') || ''; } catch { return ''; } })(); if (SOL.correo) setTimeout(solDesdeCorreo, 300); } catch {}
-  try { const q = new URLSearchParams(location.search), n = q.get('noti'); if (n) { q.delete('noti'); history.replaceState(history.state, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash); setTimeout(() => notiAbrir(n), 2500); } } catch {}
+  try { const q = new URLSearchParams(location.search), n = q.get('noti'); if (n) { q.delete('noti'); history.replaceState(history.state, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash); setTimeout(() => notiAbrirPush(n), 2500); } } catch {}
   setTimeout(cargarAprobadores, 2000); setTimeout(() => { reverificarExterno(); cargarExternosAdmin(); }, 3000); setInterval(() => { if (document.visibilityState === 'visible') cargarAprobadores(); }, 600000);
   // Enlace desde la app de Órdenes de servicio (?os=3201&cliente=Abbott&cot=34-2): abre "Registrar gasto" con la OS ya puesta
   try {
@@ -9967,7 +10080,7 @@ function tqAviso() {
     // Actualización automática: busca versión nueva al abrir y al volver a la app, y recarga cuando el service worker nuevo toma control
     const habia = !!navigator.serviceWorker.controller; let recargado = false;
     navigator.serviceWorker.addEventListener('controllerchange', () => { if (habia && !recargado) { recargado = true; location.reload(); } });
-    navigator.serviceWorker.addEventListener('message', e => { const d = e.data || {}; if (d.noti) notiAbrir(d.noti); }); // toque en una notificación del celular
+    navigator.serviceWorker.addEventListener('message', e => { const d = e.data || {}; if (d.noti) notiAbrirPush(d.noti); }); // toque en una notificación del celular
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
       reg.update().catch(() => {});
       document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
