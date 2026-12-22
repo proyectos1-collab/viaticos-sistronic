@@ -15,6 +15,12 @@ self.addEventListener('fetch', e => {
     red.then(r => { clearTimeout(t); dar(r); }).catch(() => { clearTimeout(t); guardada().then(r => { if (r) dar(r); else if (!listo) { listo = true; ok(Response.error()); } }); });
   }));
 });
+// 1.59: aviso que llega con la app cerrada (servicio-avisos). Siempre se muestra: iPhone quita el permiso si llega uno y no se ve nada.
+self.addEventListener('push', e => {
+  let d = {}; try { d = (e.data.json() || {}).data || {}; } catch {}
+  const id = String(d.id || 'aviso');
+  e.waitUntil(self.registration.showNotification(d.titulo || 'Viáticos Sistronic', { body: d.cuerpo || 'Tiene un aviso nuevo en la app', tag: 'viaticos-' + id, icon: './icons/icon-192.png', badge: './icons/icon-192.png', data: { noti: id } }));
+});
 // v85: al tocar una notificación se abre la app (o se trae al frente) en esa solicitud o legalización
 self.addEventListener('notificationclick', e => {
   e.notification.close();

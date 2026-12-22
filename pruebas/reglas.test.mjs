@@ -93,6 +93,13 @@ await t('cada persona escribe su propio uso', assertSucceeds(setDoc(doc(db(ANA),
 await t('nadie escribe el uso de otro', assertFails(setDoc(doc(db(ANA), 'uso', LUIS), { abc: { d: '2026-12-01', n: 10 } })));
 await t('el administrador lee el uso', assertSucceeds(getDoc(doc(db(ADM), 'uso', ANA))));
 await t('un trabajador no lee el uso de otros', assertFails(getDoc(doc(db(LUIS), 'uso', ANA))));
+await t('1.59: cada persona registra sus equipos', assertSucceeds(setDoc(doc(db(ANA), 'equipos', ANA), { abc: { tok: 'x' } }, { merge: true })));
+await t('1.59: nadie registra equipos de otro', assertFails(setDoc(doc(db(ANA), 'equipos', LUIS), { abc: { tok: 'x' } })));
+await t('1.59: nadie lee los equipos de otro', assertFails(getDoc(doc(db(LUIS), 'equipos', ANA))));
+await t('1.59: solo el administrador principal configura los avisos', assertFails(setDoc(doc(db(LUIS), 'config/avisos'), { url: 'x' })));
+await t('1.59: el administrador principal sí', assertSucceeds(setDoc(doc(db(ADM), 'config/avisos'), { url: 'x' })));
+await t('1.59: todos leen la configuración de avisos', assertSucceeds(getDoc(doc(db(ANA), 'config/avisos'))));
+await t('1.59: nadie toca las constancias del servicio', assertFails(setDoc(doc(db(ANA), 'avisosEnviados/x'), { f: 1 })));
 console.log('Punto 13: facturas repetidas entre personas');
 const fac = (e, est) => ({ email: e, nombre: 'x', estado: est, gid: 'g1', valor: 1000 });
 await t('registrar una factura propia', assertSucceeds(setDoc(doc(db(ANA), 'facturas', 'N_900_F1'), fac(ANA, 'asignada'))));
