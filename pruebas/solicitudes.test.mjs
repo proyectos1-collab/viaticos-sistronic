@@ -30,10 +30,19 @@ const sol = async id => { let r; await env.withSecurityRulesDisabled(async c => 
 // 1. Ana envía
 const pa = await abrir(ANA);
 t('Ana: lider de su área = Luis', await pa.evaluate(() => liderDe(correoActual())) === LUIS);
-await pa.evaluate(() => { tab = 'solicitudes'; SOL.form = solNuevoForm({ ciudad: 'Bogotá', responsable: 'Ana Prueba', cliente: 'Abbott', servicio: 'Mantenimiento', cot: '2231', lineas: [{ c: 'Alimentación', v: 60000, n: 5 }, { c: 'Alojamiento', v: 200000, n: 4 }] }); return solEnviar(); });
+// 1.60: OS obligatoria y fecha automática
+await pa.evaluate(() => { tab = 'solicitudes'; SOL.form = solNuevoForm({ ciudad: 'Bogotá', responsable: 'Ana Prueba', cliente: 'Abbott', servicio: 'Mantenimiento', lineas: [{ c: 'Alimentación', v: 60000, n: 5 }] }); render(); });
+t('sin OS no se puede enviar y avisa qué falta', await pa.evaluate(() => document.querySelector('#sf-ok').disabled && document.querySelector('#sf-falta').textContent === 'Falta: OS No.'), await pa.evaluate(() => document.querySelector('#sf-falta').textContent));
+t('la fecha sale puesta y no se puede cambiar', await pa.evaluate(() => { const i = document.querySelector('#sf-fecha'); return i.readOnly && i.value === fmtFecha(todayISO()) && !document.querySelector('[data-sf="fecha"]'); }));
+if (SHOT) await pa.screenshot({ path: path.join(SHOT, 'celular-falta-os.png') });
+if (SHOT) { await pa.setViewportSize({ width: 1280, height: 760 }); await pa.waitForTimeout(400); await pa.screenshot({ path: path.join(SHOT, 'computador-falta-os.png') }); await pa.setViewportSize({ width: 420, height: 900 }); }
+await pa.fill('[data-sf="os"]', '3201');
+t('con la OS ya se puede enviar (la COT sigue opcional)', await pa.evaluate(() => !document.querySelector('#sf-ok').disabled && !SOL.form.cot));
+await pa.evaluate(() => { tab = 'solicitudes'; SOL.form = solNuevoForm({ ciudad: 'Bogotá', responsable: 'Ana Prueba', cliente: 'Abbott', servicio: 'Mantenimiento', cot: '2231', os: '3201', fecha: '2020-01-01', lineas: [{ c: 'Alimentación', v: 60000, n: 5 }, { c: 'Alojamiento', v: 200000, n: 4 }] }); return solEnviar(); });
 await pa.waitForFunction(() => Object.keys(SOL.mias).length && !SOL.enviando, null, { timeout: 15000 }).catch(() => {});
 const idA = await pa.evaluate(() => Object.keys(SOL.mias)[0]); 
 let x = await sol(idA); t('enviada en paso 1 con líder Luis', x && x.paso === 1 && x.lider === LUIS, JSON.stringify(x && { paso: x.paso, lider: x.lider }));
+t('queda con la OS y con la fecha del día en que se envió', JSON.parse(x.d).os === '3201' && JSON.parse(x.d).fecha === await pa.evaluate(() => todayISO()), x.d);
 // 2. Luis (líder) aprueba paso 1
 const pl = await abrir(LUIS);
 await pl.waitForFunction(id => SOL.todas[id], idA, { timeout: 15000 }).catch(() => {});
@@ -63,7 +72,7 @@ t('a Ana se le creó el viaje con el anticipo', await pa.evaluate(id => S.viajes
 const pdf = await pa.evaluate(async id => { const x = SOL.mias[id]; const f = solFirmas(x); return { rev: f.rev && f.rev.por, apr: f.apr && f.apr.por }; }, idA);
 t('firmas FO-AD-02: REVISÓ Administración, APROBÓ Luis', pdf.rev === APR && pdf.apr === LUIS, JSON.stringify(pdf));
 // 4. Luis (líder) pide: directo a Administración
-await pl.evaluate(() => { tab = 'solicitudes'; ponerModoAdmin(false); SOL.form = solNuevoForm({ ciudad: 'Cali', responsable: 'Luis Líder', cliente: 'Amcor', servicio: 'Visita', lineas: [{ c: 'Alimentación', v: 50000, n: 2 }] }); return solEnviar(); });
+await pl.evaluate(() => { tab = 'solicitudes'; ponerModoAdmin(false); SOL.form = solNuevoForm({ ciudad: 'Cali', responsable: 'Luis Líder', cliente: 'Amcor', servicio: 'Visita', os: '3202', lineas: [{ c: 'Alimentación', v: 50000, n: 2 }] }); return solEnviar(); });
 await pl.waitForFunction(() => Object.keys(SOL.mias).length && !SOL.enviando, null, { timeout: 15000 }).catch(() => {});
 const idL = await pl.evaluate(() => Object.keys(SOL.mias)[0]); x = await sol(idL);
 t('la del líder va directo al paso 2', x && x.paso === 2 && !x.lider, JSON.stringify(x && { paso: x.paso }));
@@ -85,7 +94,7 @@ let E = await emp(); t('al marcar el perfil Administración, revisores = Adminis
 await pd.evaluate(() => render()); await pd.waitForTimeout(300);
 if (SHOT) await pd.screenshot({ path: path.join(SHOT, 'revision-por-perfil.png'), fullPage: true });
 t('pantalla: casilla del perfil Administración marcada', await pd.evaluate(() => !!document.querySelector('[data-rev-perfil="adm"]:checked')));
-await pl.evaluate(() => { SOL.form = solNuevoForm({ ciudad: 'Pasto', responsable: 'Luis Líder', cliente: 'Nestlé', servicio: 'Visita', lineas: [{ c: 'Alimentación', v: 40000, n: 2 }] }); return solEnviar(); });
+await pl.evaluate(() => { SOL.form = solNuevoForm({ ciudad: 'Pasto', responsable: 'Luis Líder', cliente: 'Nestlé', servicio: 'Visita', os: '3202', lineas: [{ c: 'Alimentación', v: 40000, n: 2 }] }); return solEnviar(); });
 await pl.waitForFunction(n => Object.keys(SOL.mias).length > n && !SOL.enviando, 1, { timeout: 15000 }).catch(() => {});
 const idM = await pl.evaluate(idL => Object.keys(SOL.mias).find(k => k !== idL), idL);
 const pm = await abrir(MARIA);
