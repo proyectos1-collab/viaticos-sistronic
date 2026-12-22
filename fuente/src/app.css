@@ -583,6 +583,7 @@ input:disabled, select:disabled { opacity: .7; }
 .tq-diag summary { cursor: pointer; color: var(--muted); }
 
 /* Solicitud de viáticos FO-AD-02 (v78) */
+.sol-form input.sol-auto { background: var(--blue-bg); cursor: default; }
 .sol-cons { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: var(--blue-bg); border-radius: 10px; padding: 8px 12px; font-size: 13px; margin-bottom: 10px; }
 .sol-form { margin-bottom: 12px; }
 .sol-t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
