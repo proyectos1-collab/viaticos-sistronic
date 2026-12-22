@@ -4718,7 +4718,7 @@ function vAprobaciones() {
 function panelTitulo() {
   vistaPermitida();
   const vi = ADM.vista || 'leg', tp = ADM.tipo || 'leg';
-  if (vi === 'curso') return [cursoTodo() ? '🟢 Gastos en tiempo real' : '🟢 Proyectos en curso', cursoTodo() ? 'Todos los viajes y servicios' : 'Viajes sin enviar a revisión'];
+  if (vi === 'curso') return [cursoTodo() ? '🟢 Gastos en tiempo real' : '🟢 Proyectos en curso', 'Viajes y servicios por estado'];
   if (vi === 'rep') return ['📈 Reportes', 'Gastos por cliente, persona, proyecto u OS'];
   if (tp === 'sol') { const n = puede('apS') ? solPend() : 0; return ['📝 Solicitudes de viáticos', puede('apS') ? (n ? n + ' por aprobar' : 'Sin pendientes por aprobar') : 'Solicitudes de todos']; }
   const n = puede('apL') ? admPend() : 0, nc = esConta() ? ncPend() : 0;
@@ -5031,7 +5031,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.63 (22/12/2026)';
+const APP_VERSION = '1.64 (22/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -6429,7 +6429,7 @@ function abrirColab(k, refresco) {
   </div></div>`;
 }
 /* Viajes de todos (para "En curso" y "Reportes"): datos/{correo}/recs de cada persona, solo viajes y gastos */
-const CURSO = { on: false, usr: {}, recs: {}, subs: {}, fP: '', fC: '', abierto: '' };
+const CURSO = { on: false, usr: {}, recs: {}, subs: {}, fP: '', fC: '', fE: '', fT: '', abierto: '' };
 function cursoIniciar() {
   if (CURSO.on || !fbListo() || !tienePanel()) return;
   CURSO.on = true; CURSO.gsub = {}; const M = FBX.M;
@@ -6503,41 +6503,64 @@ async function cursoArchivar(id, si) {
   catch (e) { toast(e.message || 'No se pudo guardar'); }
   CURSO.guardando = false; render(); window.scrollTo(0, 0);
 }
-const enCurso = x => !(x.v.revision && /^(enviado|aprobado)$/.test(x.v.revision.estado));
 const estGasto = (v, g) => { const k = g.corte ? (v.cortes || []).find(c => c.id === g.corte) : null, r = (k && k.revision) || v.revision; return r && r.estado ? r.estado : 'sin'; };
 const EST_TXT = { sin: 'Sin enviar', enviado: 'Enviada', aprobado: 'Aprobada', devuelto: 'Devuelta' };
+/* 1.64 (pedido de Andres): Proyectos en curso se filtra por estado y por tipo (proyecto o servicios diarios).
+   El estado sale de la legalización de la base central: el viaje de la persona solo cambia cuando ella abre la app. */
+const CU_EST = [['todas', 'Todas'], ['sin', 'Sin enviar'], ['enviado', 'Enviadas'], ['devuelto', 'Devueltas'], ['aprobado', 'Aprobadas'], ['cerrado', 'Cerradas']];
+const CU_TIPO = [['', 'Todos'], ['pro', 'Proyectos'], ['serv', SERV]];
+const CU_CHIP = { sin: ['SIN ENVIAR', ''], enviado: ['ENVIADA', 'st-SIS'], devuelto: ['DEVUELTA', 'st-PENDIENTE'], aprobado: ['APROBADA', 'st-LEGALIZADO'], cerrado: ['CERRADA', 'st-LEGALIZADO'] };
+const cuFiltroEst = () => CURSO.fE || (cursoTodo() ? 'todas' : 'sin');
+const cuPasaEst = (est, f) => f === 'todas' || est === f || (f === 'sin' && est === 'devuelto'); // una devuelta también está sin enviar
+const cuPasaTipo = (v, f) => !f || (f === 'serv') === esServ(v);
+function cuFichas() { // legalizaciones de cada viaje, de la más nueva a la más vieja
+  const m = new Map(); for (const f of ADM.fichas || []) { const k = duenoFicha(f) + '|' + (f.d.viajeId || f.p.viajeId), l = m.get(k); if (l) l.push(f); else m.set(k, [f]); } return m;
+}
+function cuEstado(x, fichas) {
+  const v = x.v, fs = fichas.get(x.e + '|' + v.id) || [], tot = fs.find(f => f.d.clase !== 'parcial'), r = v.revision || {};
+  if (tot) return tot.p.estado === 'aprobado' ? (legCerrada(tot) ? 'cerrado' : 'aprobado') : tot.p.estado === 'devuelto' ? 'devuelto' : 'enviado';
+  if (r.estado === 'aprobado') return r.rev && r.nc && r.nc.num ? 'cerrado' : 'aprobado';
+  if (r.estado === 'enviado' || r.estado === 'devuelto') return r.estado;
+  // Solo cortes parciales: el viaje sigue abierto; si el último envío de un corte fue devuelto, hay que corregirlo
+  const vistos = new Set(); for (const f of fs) { const c = f.d.corteId || f.p.corteId; if (vistos.has(c)) continue; vistos.add(c); if (f.p.estado === 'devuelto') return 'devuelto'; }
+  return 'sin';
+}
+const cuChip = (est, v) => { const [t, c] = CU_CHIP[est]; return `<span class="chip ${c}">${est === 'sin' && cortesDe(v).length ? 'CON CORTES' : t}</span>`; };
 function vCurso() {
   if (!fbListo()) return '<div class="note">Esta vista necesita la base central. Revise su conexión.</div>';
-  if (CURSO.abierto) { const [e, id] = CURSO.abierto.split('|'), x = cursoTodos().find(y => y.e === e && y.v.id === id); if (x) return vCursoDetalle(x); CURSO.abierto = ''; }
-  const todos0 = cursoTodo() ? cursoTodos() : cursoTodos().filter(enCurso), nOcultos = todos0.filter(cursoOculto).length, todos = todos0.filter(x => !!CURSO.verOcultos === cursoOculto(x)), per = [...new Map(todos.map(x => [x.e, x.nombre])).entries()].sort((a, b) => a[1].localeCompare(b[1])), cli = [...new Set(todos.map(x => x.v.cliente || (esServ(x.v) ? SERV : '')).filter(Boolean))].sort();
-  const l = todos.filter(x => (!CURSO.fP || x.e === CURSO.fP) && (!CURSO.fC || (x.v.cliente || (esServ(x.v) ? SERV : '')) === CURSO.fC))
+  if (CURSO.abierto) { const [e, id] = CURSO.abierto.split('|'), x = cursoTodos().find(y => y.e === e && y.v.id === id); if (x) return vCursoDetalle(x, cuEstado(x, cuFichas())); CURSO.abierto = ''; }
+  const fichas = cuFichas(), fE = cuFiltroEst(), todos0 = cursoTodos().map(x => ({ ...x, est: cuEstado(x, fichas) })), nOcultos = todos0.filter(cursoOculto).length, todos = todos0.filter(x => !!CURSO.verOcultos === cursoOculto(x)), per = [...new Map(todos.map(x => [x.e, x.nombre])).entries()].sort((a, b) => a[1].localeCompare(b[1])), cli = [...new Set(todos.map(x => x.v.cliente || (esServ(x.v) ? SERV : '')).filter(Boolean))].sort();
+  const base = todos.filter(x => (!CURSO.fP || x.e === CURSO.fP) && (!CURSO.fC || (x.v.cliente || (esServ(x.v) ? SERV : '')) === CURSO.fC));
+  const l = base.filter(x => cuPasaEst(x.est, fE) && cuPasaTipo(x.v, CURSO.fT))
     .map(x => { const g = empleadoTotal(x.v.gastos), a = anticipoReal(x.v), uv = (x.u.viajes || []).find(y => y.id === x.v.id) || {}, ult = x.v.gastos.map(y => y.fecha || '').sort().pop() || ''; return { ...x, g, a, dias: uv.pendiente > 0 && !uv.enRevision ? uv.dias || 0 : 0, ult }; })
     .sort((a, b) => (b.ult || '').localeCompare(a.ult || ''));
   const X = diasRecordatorio();
   const tot = { g: sum(l, x => x.g), s: sum(l, x => sum(x.v.gastos.filter(g => g.pagadoPor === 'Sistronic'), g => Number(g.valor) || 0)), a: sum(l, x => x.a) };
   let h = cursoTodo() ? `<div class="note ok" style="margin:10px 0">🟢 <b>En vivo.</b> Gastos y costos de todos los viajes y servicios (sin enviar, enviados y aprobados). Cada gasto aparece aquí apenas la persona lo registra.</div>
   <div class="adm-kpis"><div><small>Costo total</small><b class="num">${fmtCOP(tot.g + tot.s)}</b></div><div><small>Gastado (empleado)</small><b class="num">${fmtCOP(tot.g)}</b></div><div><small>Pagado por Sistronic</small><b class="num">${fmtCOP(tot.s)}</b></div><div><small>Anticipos</small><b class="num">${fmtCOP(tot.a)}</b></div></div>`
-    : `<div class="note ok" style="margin:10px 0">🟢 <b>En vivo.</b> Viajes y servicios que todavía no se han enviado a revisión. Solo para consultar: se aprueba únicamente lo que la persona envía.</div>
+    : `<div class="note ok" style="margin:10px 0">🟢 <b>En vivo.</b> Viajes y servicios de todos, según su estado. Solo para consultar: se aprueba en Legalizaciones, cuando la persona la envía.</div>`;
+  const nE = f => base.filter(x => cuPasaTipo(x.v, CURSO.fT) && cuPasaEst(x.est, f)).length, nT = f => base.filter(x => cuPasaEst(x.est, fE) && cuPasaTipo(x.v, f)).length;
+  h += `<div class="seg cu-seg" role="group" aria-label="Estado">${CU_EST.map(([k, t]) => `<button type="button" data-act="cu-est" data-f="${k}" aria-pressed="${fE === k}">${t} <b>${nE(k)}</b></button>`).join('')}</div>
+  <div class="seg cu-seg" role="group" aria-label="Tipo">${CU_TIPO.map(([k, t]) => `<button type="button" data-act="cu-tipo" data-f="${k}" aria-pressed="${CURSO.fT === k}">${t} <b>${nT(k)}</b></button>`).join('')}</div>
   <div class="row" style="gap:8px;margin:0 0 10px;flex-wrap:nowrap"><select id="cu-p" style="flex:1;min-width:0"><option value="">Todas las personas</option>${per.map(([e, n]) => `<option value="${esc(e)}" ${CURSO.fP === e ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select><select id="cu-c" style="flex:1;min-width:0"><option value="">Todos los clientes</option>${cli.map(c => `<option ${CURSO.fC === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>`;
-  if (cursoTodo()) h += vCursoAlcance();
+  if (/^(todas|aprobado|cerrado)$/.test(fE)) h += vCursoAlcance();
   if (nOcultos || CURSO.verOcultos) h += `<div class="row" style="margin:0 0 10px"><button class="btn" data-act="cu-ocultos">${CURSO.verOcultos ? '← Volver a los proyectos en curso' : `🗂️ Ver los quitados de la lista (${nOcultos})`}</button></div>`;
-  if (!l.length) return h + `<div class="empty">${CURSO.verOcultos ? 'No hay proyectos quitados de la lista.' : ''}${CURSO.verOcultos ? '' : Object.keys(CURSO.recs).length ? (cursoTodo() ? 'No hay viajes con estos filtros.' : 'No hay viajes sin enviar con estos filtros.') : '<span class="spin"></span> Cargando los viajes de todos…'}<br><small>Aquí salen las personas que ya abrieron la versión 69 o una más nueva.</small></div>`;
-  const chipCu = (x, r, ks) => { const e = x.v.revision && x.v.revision.estado; return e === 'aprobado' ? '<span class="chip st-LEGALIZADO">APROBADA</span>' : e === 'enviado' ? '<span class="chip st-SIS">ENVIADA</span>' : `<span class="chip ${r ? 'st-PENDIENTE' : ''}">${r ? 'DEVUELTA' : ks ? 'CON CORTES' : 'SIN ENVIAR'}</span>`; };
-  h += `<div class="list adm-list">${l.map(x => { const r = x.v.revision && x.v.revision.estado === 'devuelto', ks = cortesDe(x.v).length; return `<button class="item adm-item" data-act="cu-abrir" data-id="${esc(x.e + '|' + x.v.id)}">
+  if (!l.length) return h + `<div class="empty">${CURSO.verOcultos ? 'No hay proyectos quitados de la lista.' : ''}${CURSO.verOcultos ? '' : Object.keys(CURSO.recs).length ? 'No hay viajes con estos filtros.' : '<span class="spin"></span> Cargando los viajes de todos…'}<br><small>Aquí salen las personas que ya abrieron la versión 69 o una más nueva.</small></div>`;
+  h += `<div class="list adm-list">${l.map(x => `<button class="item adm-item" data-act="cu-abrir" data-id="${esc(x.e + '|' + x.v.id)}">
     <span class="t">${esc(x.nombre)}</span><span class="a num">${fmtCOP(x.g)}</span>
     <span class="s">${esc(tituloViaje(x.v))}${x.v.ciudad ? ' · ' + esc(x.v.ciudad) : ''}</span><span class="s" style="text-align:right">Anticipo ${fmtCOP(x.a)}</span>
-    <span class="s" style="grid-column:1/-1;margin-top:3px">${chipCu(x, r, ks)} ${x.a > 0 && x.g > x.a ? '<b style="color:#b3261e">Gastó más que el anticipo</b>' : X > 0 && x.dias > X ? `<b>⏰ ${x.dias} días sin legalizar</b>` : x.ult ? 'Último gasto ' + fechaCorta(x.ult) : 'Sin gastos'} · ${x.v.gastos.length} gasto${x.v.gastos.length === 1 ? '' : 's'}</span></button>`; }).join('')}</div>`;
+    <span class="s" style="grid-column:1/-1;margin-top:3px">${cuChip(x.est, x.v)} ${x.a > 0 && x.g > x.a ? '<b style="color:#b3261e">Gastó más que el anticipo</b>' : X > 0 && x.dias > X ? `<b>⏰ ${x.dias} días sin legalizar</b>` : x.ult ? 'Último gasto ' + fechaCorta(x.ult) : 'Sin gastos'} · ${x.v.gastos.length} gasto${x.v.gastos.length === 1 ? '' : 's'}</span></button>`).join('')}</div>`;
   return h;
 }
-function vCursoDetalle(x) {
+function vCursoDetalle(x, est) {
   const v = x.v, gs = [...v.gastos].sort((a, b) => (a.fecha || '').localeCompare(b.fecha || '')), I = { g: empleadoTotal(v.gastos), s: sum(v.gastos.filter(g => g.pagadoPor === 'Sistronic'), g => Number(g.valor) || 0), a: anticipoReal(v) };
   return `<button class="btn adm-volver" data-act="cu-volver">← Volver a la lista</button>
-  <div class="card adm-cab"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:nowrap"><b>${esc(tituloViaje(v))}</b><span class="chip">${esc(EST_TXT[(v.revision && v.revision.estado) || 'sin'])}</span></div>
+  <div class="card adm-cab"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:nowrap"><b>${esc(tituloViaje(v))}</b>${cuChip(est, v)}</div>
   <div class="adm-quien">${esc(x.nombre)}<small>${esc(x.e)}</small></div>
   <div class="adm-kpis"><div><small>Gastado (empleado)</small><b class="num">${fmtCOP(I.g)}</b></div><div><small>Anticipo</small><b class="num">${fmtCOP(I.a)}</b></div><div><small>Pagado por Sistronic</small><b class="num">${fmtCOP(I.s)}</b></div></div>
   <div class="hint">${esc([v.servicio && v.servicio !== SERV ? v.servicio : '', v.ciudad, v.inicio ? fechaCorta(v.inicio) + ' a ' + fechaCorta(v.fin) : ''].filter(Boolean).join(' · '))}</div></div>
   <h2>Gastos (${gs.length})</h2><div class="tbl-wrap"><table><tr><th>Fecha</th><th>Concepto</th><th>Proveedor</th><th class="r">Valor</th></tr>${gs.map(g => `<tr><td>${fechaCorta(g.fecha)}</td><td>${esc(g.sub || g.concepto || '')}</td><td>${esc(g.proveedor || '')}${g.pagadoPor === 'Sistronic' ? ' <small>(Sistronic)</small>' : ''}</td><td class="r">${fmtCOP(g.valor)}</td></tr>`).join('') || '<tr><td colspan="4">Sin gastos todavía.</td></tr>'}</table></div>
-  <p class="hint">Solo para consultar. Cuando la persona envíe la legalización aparecerá en "Por aprobar".</p>
+  <p class="hint">Solo para consultar. ${est === 'enviado' ? 'La legalización ya está enviada: se revisa en Legalizaciones.' : est === 'aprobado' ? 'La legalización ya está aprobada.' : est === 'cerrado' ? 'La legalización ya está cerrada, con su nota contable.' : 'Cuando la persona envíe la legalización aparecerá en Legalizaciones.'}</p>
   ${!administra() ? '' : cursoOculto(x) ? `<div class="card form"><b>Este proyecto está quitado de la lista.</b><button class="btn" data-act="cu-mostrar" data-id="${esc(x.e + '|' + v.id)}" ${CURSO.guardando ? 'disabled' : ''}>↩ Volver a mostrarlo en Proyectos en curso</button></div>`
     : `<div class="card form"><button class="btn ${CURSO.borrar ? 'danger' : ''}" data-act="cu-quitar" data-id="${esc(x.e + '|' + v.id)}" ${CURSO.guardando ? 'disabled' : ''}>${CURSO.guardando ? '<span class="spin"></span> Guardando…' : CURSO.borrar ? '¿Quitarlo? Toque otra vez' : '🗑️ Quitar de Proyectos en curso'}</button><p class="hint" style="margin:0">Deja de salir en esta lista para todos los del panel. El viaje y los gastos de ${esc(x.nombre)} no se borran, y se puede volver a mostrar.</p></div>`}`;
 }
@@ -8455,7 +8478,9 @@ document.addEventListener('click', async e => {
     case 'copia-ver': COPIA.msg = ''; COPIA.estado = 'abriendo'; render(); try { COPIA.lista = await copiaListar(); COPIA.estado = ''; } catch (er) { COPIA.estado = 'error'; COPIA.msg = 'No se pudo ver la carpeta de copias: ' + (er.message || er); } render(); break;
     case 'copia-recuperar': copiaRecuperar(); break;
     case 'cu-historial': cursoCargarHistorial(); render(); break;
-    case 'cu-ocultos': CURSO.verOcultos = !CURSO.verOcultos; CURSO.abierto = ''; render(); window.scrollTo(0, 0); break;
+    case 'cu-est': CURSO.fE = t.dataset.f; render(); break;
+    case 'cu-tipo': CURSO.fT = t.dataset.f; render(); break;
+    case 'cu-ocultos': CURSO.verOcultos = !CURSO.verOcultos; CURSO.fE = CURSO.verOcultos ? 'todas' : ''; CURSO.fT = ''; CURSO.abierto = ''; render(); window.scrollTo(0, 0); break;
     case 'cu-volver': CURSO.borrar = ''; CURSO.abierto = ''; render(); window.scrollTo(0, 0); break;
     case 'rp-excel': repExcel().catch(e => toast(e.message || 'No se pudo crear el Excel')); break;
     case 'adm-recargar': admCargar(); break;
