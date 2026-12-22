@@ -18,6 +18,7 @@ Revisan, antes de publicar, lo que no puede fallar:
 - `aprobador.test.mjs`: 1.52, la solicitud toma el aprobador de la base central (lo que revisan las reglas) y en Quién aprueba el administrador ve cuando la base central quedó con otro aprobador y lo vuelve a guardar.
 - `cruce-inicio.test.mjs`: 1.55, el saldo a favor que se cruzó con el anticipo de un viaje se descuenta en el Inicio, va como línea en la legalización (Excel y ficha) y queda fijo al enviarla, así al revisar el viaje ya no se suelta (caso Jaime: $318.002 de LG-0005 con el anticipo de $500.000).
 - `mes-carpeta.test.mjs`: 1.56, en Servicios diarios el mes de la carpeta de Drive y del Excel sale de la primera factura del viaje (no de la fecha de inicio); si se borra la factura de un mes, la carpeta se renombra (caso Sebastián).
+- `bloqueo-drive.test.mjs`: 1.58, los Excel y PDF de Drive son de solo lectura: la app los desbloquea antes de cambiarles el contenido o el nombre, reintenta si falla y, si no puede, dice el motivo en español (caso AGOFER). Un solo PDF de facturas por viaje: si cambia la COT o el nombre se actualiza el mismo, y los repetidos van a la papelera.
 
 Corren solas en GitHub en cada cambio que se propone para publicar (pestaña "Actions"). Para correrlas a mano: `cd pruebas && npm install && npm run todo` (necesita Java).
 
