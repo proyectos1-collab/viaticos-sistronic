@@ -704,13 +704,21 @@ function vPushCfg() {
     <label class="field"><span>Clave pública de Firebase (certificado push web)</span><input id="push-vapid" autocapitalize="off" value="${esc(c.vapid || '')}"></label>
     <label class="field"><span>Cuentas de la prueba (separadas por coma)</span><input id="push-prueba" autocapitalize="off" value="${esc(c.pruebaTxt != null ? c.pruebaTxt : (c.prueba || [ADMIN_CORREO]).join(', '))}"></label>
     ${PUSH.cfg && PUSH.cfg.todos ? '<div class="note ok" style="margin:0">Activos para todas las cuentas.</div>' : pushListo() ? '<div class="note ok" style="margin:0">En prueba: solo para las cuentas de arriba.</div>' : ''}
-    <div class="row"><button class="btn primary" data-act="push-guardar">Guardar para la prueba</button></div></div>`;
+    <div class="row"><button class="btn ${pushListo() ? '' : 'primary'}" data-act="push-guardar">${PUSH.cfg && PUSH.cfg.todos ? 'Guardar cambios' : 'Guardar para la prueba'}</button>${pushListo() && !PUSH.cfg.todos ? '<button class="btn primary" data-act="push-todos">Activar para todas las cuentas</button>' : ''}</div>
+    ${PUSH.cfg && PUSH.cfg.todos ? '<p class="hint" style="margin:0">A quien ya tenía las notificaciones activadas le llegan solas al abrir la app. Los demás ven el aviso "Active las notificaciones".</p>' : ''}</div>`;
 }
 // Lo que se va escribiendo se conserva aunque la pantalla se vuelva a pintar (sincronización, avisos…)
 document.addEventListener('input', e => {
   const k = { 'push-url': 'url', 'push-vapid': 'vapid', 'push-prueba': 'pruebaTxt' }[e.target && e.target.id]; if (!k) return;
   PUSH.form = { ...(PUSH.form || PUSH.cfg || {}), [k]: e.target.value };
 });
+async function pushTodos() {
+  if (!esAdminPrincipal() || !pushListo()) return;
+  if (!fbListo()) { toast('Sin conexión con la base central. Intente otra vez en un momento.'); return; }
+  try { await FBX.M.setDoc(FBX.M.doc(FBX.db, 'config', 'avisos'), { todos: true, actualizado: new Date().toISOString() }, { merge: true }); toast('Listo: los avisos con la app cerrada quedan para todas las cuentas.'); }
+  catch (e) { toast(fbErrTxt(e), 5000); }
+  render();
+}
 async function pushGuardar() {
   const url = ($('#push-url')?.value || '').trim(), vapid = ($('#push-vapid')?.value || '').trim(), prueba = [...new Set(($('#push-prueba')?.value || '').split(/[,;\s]+/).map(x => x.trim().toLowerCase()).filter(correoValido))].slice(0, 20);
   PUSH.form = { url, vapid, prueba };
@@ -5023,7 +5031,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.61 (22/12/2026)';
+const APP_VERSION = '1.63 (22/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -8366,6 +8374,7 @@ document.addEventListener('click', async e => {
     case 'noti-leidas': notiLeerTodas(); abrirAvisos(); break;
     case 'noti-activar': notiActivar(); break;
     case 'push-guardar': pushGuardar(); break;
+    case 'push-todos': pushTodos(); break;
     case 'push-probar': pushProbar(); break;
     case 'push-reintentar': PUSH.estado = ''; pushConectar(); render(); break;
     case 'noti-ahorano': try { localStorage.setItem(notiK('noti:ahorano'), '1'); } catch {} pintarAvisosBtn(); if ($('.avisos-sheet')) abrirAvisos(); break;
