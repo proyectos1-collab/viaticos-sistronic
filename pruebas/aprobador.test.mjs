@@ -59,5 +59,17 @@ if (SHOT) await pd.screenshot({ path: path.join(SHOT, '2-arreglado.png'), fullPa
 await pa.waitForTimeout(1500);
 const re = await pa.evaluate(async id => { const x = SOL.mias[id]; SOL.form = { ...solNuevoForm({ ciudad: 'Cali', responsable: 'Ana Prueba', cliente: 'Amcor', servicio: 'Visita', cot: '1', os: '2', lineas: [{ c: 'Alimentación', v: 50000, n: 2 }] }), id: x.id }; await solEnviar(); return SOL.mias[id] && SOL.mias[id].lider; }, idA);
 t('al reenviar le llega a Luis', re === LUIS, re);
+// 5. 1.62: elegir en "Lo aprueba" con las áreas viejas guardadas deja a cada perfil con su aprobador (antes todos caían en el de Ingeniería)
+await pd.evaluate(async () => {
+  window.guardarCentral = parcial => guardarCentralFB(parcial); // sin Drive en la prueba
+  await guardarAreas({ liderPerfil: { ing: 'luis@sistronic.com.co', lider: 'administracion@sistronic.com.co', adm: 'proyectos1@sistronic.com.co' } }, 'ok');
+});
+await pd.waitForTimeout(1500);
+const E2 = await emp();
+t('las áreas viejas siguen guardadas en la configuración', !!E2.areas, JSON.stringify(Object.keys(E2)));
+t('cada persona queda con el aprobador de su perfil', E2.liderDe[ANA] === LUIS && E2.liderDe[LUIS] === APR && E2.liderDe[APR] === ADM, JSON.stringify(E2.liderDe));
+t('los líderes siguen siendo líderes', [LUIS, APR].every(e => E2.lideres.includes(e)), JSON.stringify(E2.lideres));
+await pd.evaluate(() => render()); await pd.waitForTimeout(300);
+t('no sale ningún aviso de la base central', await pd.evaluate(() => !/En la base central/.test(document.body.innerText)));
 console.log('errores:', errs); t('sin errores en la página', !errs.length, errs.join(' | '));
 console.log(`${ok} bien, ${mal} mal`); await b.close(); srv.close(); await env.cleanup(); process.exit(mal ? 1 : 0);
