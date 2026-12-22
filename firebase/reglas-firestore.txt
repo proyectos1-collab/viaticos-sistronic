@@ -20,6 +20,7 @@ rules_version = '2';
 //   de la legalización de otra persona; un pago no se edita ni se borra: se anula con motivo y queda en el historial.
 // + v1.57: el saldo a favor ya no se cruza solo: quien registra pagos lo cruza a mano con un anticipo sin legalizar (pagosSaldo con medio
 //   'Cruce con anticipo' y el viaje: campos nuevos viaje y viaje_txt).
+// + v1.59: avisos con la app cerrada: config/avisos (solo el administrador principal) y equipos/{correo} (cada persona registra los suyos).
 // + v1.38: un colaborador puede salir del viaje de otra persona (se quita él mismo; deja constancia en colab/{k}/salidas).
 // Se pegan en Firebase › Firestore Database › Reglas y se tocan "Publicar".
 service cloud.firestore {
@@ -276,6 +277,17 @@ service cloud.firestore {
         && request.resource.data.anulado.por == correo() && request.resource.data.anulado.motivo is string
         && request.resource.data.anulado.motivo.size() > 0 && request.resource.data.anulado.motivo.size() <= 300;
       allow delete: if esAdmin();
+    }
+    // v1.59: celulares y PC donde cada persona recibe avisos con la app cerrada. Cada quien ve y cambia solo los suyos;
+    // el servicio de avisos los lee con el permiso de proyectos1@.
+    match /equipos/{e} {
+      allow read: if permitido() && e == correo();
+      allow write: if permitido() && e == correo();
+    }
+    // v1.59: enlace del servicio de avisos; solo lo cambia el administrador principal
+    match /config/avisos {
+      allow read: if permitido();
+      allow write: if esAdmin();
     }
     // Perfil y resumen de cada persona: lo escribe solo esa persona; lo leen ella, los aprobadores y el administrador
     match /usuarios/{e} {

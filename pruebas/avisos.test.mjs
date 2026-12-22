@@ -1,0 +1,128 @@
+// 1.59: avisos con la app cerrada: el servicio de Apps Script (con Google simulado), el registro del equipo, la llamada desde la app y el aviso de sw.js. Correr con npm run todo.
+import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
+import { doc, setDoc, getDoc } from 'firebase/firestore';
+import { chromium } from 'playwright';
+import fs from 'fs'; import http from 'http'; import path from 'path'; import vm from 'vm'; import crypto from 'crypto';
+import { fileURLToPath } from 'url';
+const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), SHOT = process.env.OUT || ''; if (SHOT) fs.mkdirSync(SHOT, { recursive: true });
+const ADM = 'proyectos1@sistronic.com.co', ANA = 'ana@sistronic.com.co', LUIS = 'luis@sistronic.com.co', APR = 'administracion@sistronic.com.co', EXT = 'externo@gmail.com';
+let ok = 0, mal = 0; const t = (n, c, d = '') => { if (c) { ok++; console.log('  ✔', n); } else { mal++; console.log('  ✖', n, d); } };
+
+/* ---------- 1. El servicio, con Firebase y FCM simulados ---------- */
+console.log('Servicio de Apps Script');
+const BD = new Map(), envios = [], props = {}, cache = {}; let fcm = () => 200;
+const aV = v => v == null ? { nullValue: null } : typeof v === 'string' ? { stringValue: v } : typeof v === 'boolean' ? { booleanValue: v } : typeof v === 'number' ? { integerValue: String(v) } : Array.isArray(v) ? { arrayValue: { values: v.map(aV) } } : { mapValue: { fields: aF(v) } };
+const aF = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, aV(v)]));
+const resp = (c, o = {}) => ({ getResponseCode: () => c, getContentText: () => JSON.stringify(o) });
+const BASE = 'https://firestore.googleapis.com/v1/projects/viaticos-sistronic-4507d/databases/(default)/documents';
+const g = { console, JSON, Date,
+  PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k] ?? null, setProperty: (k, v) => { props[k] = v; } }) },
+  CacheService: { getScriptCache: () => ({ get: k => cache[k] ?? null, put: (k, v) => { cache[k] = v; } }) },
+  ScriptApp: { getOAuthToken: () => 'permiso', getProjectTriggers: () => [], newTrigger: () => ({ timeBased: () => ({ everyMinutes: () => ({ create() {} }) }) }) },
+  ContentService: { MimeType: { JSON: 1 }, createTextOutput: s => ({ s, setMimeType() { return this; } }) },
+  Utilities: { sleep() {}, DigestAlgorithm: {}, Charset: {}, computeDigest: (a, s) => [...new Int8Array(crypto.createHash('sha256').update(s).digest())] },
+  UrlFetchApp: { fetch(url, o) {
+    const b = o.payload ? JSON.parse(o.payload) : null;
+    if (url.includes('accounts:lookup')) { const m = /^correo:(\S+?)\.*$/.exec(b.idToken); return m ? resp(200, { users: [{ email: m[1], emailVerified: true }] }) : resp(400); }
+    if (url.includes('fcm.googleapis.com')) { const c = b.validate_only ? 400 : fcm(b.message.token); if (c === 200) envios.push(b.message); return resp(c); }
+    if (url.endsWith(':runQuery')) { const q = b.structuredQuery, f = q.where.fieldFilter, v = 'integerValue' in f.value ? Number(f.value.integerValue) : f.value.stringValue;
+      return resp(200, [...BD].filter(([k, x]) => k.startsWith(q.from[0].collectionId + '/') && typeof x[f.field.fieldPath] === typeof v && (f.op === 'LESS_THAN' ? x[f.field.fieldPath] < v : x[f.field.fieldPath] >= v)).map(([k, x]) => ({ document: { name: 'x/' + k, fields: aF(x) } }))); }
+    const u = new URL(url), r = decodeURIComponent(url.slice(BASE.length + 1).split('?')[0]);
+    if (o.method === 'get') return BD.has(r) ? resp(200, { fields: aF(BD.get(r)) }) : resp(404);
+    if (o.method === 'delete') { BD.delete(r); return resp(200); }
+    if (o.method === 'post') { const k = r + '/' + u.searchParams.get('documentId'); if (BD.has(k)) return resp(409); BD.set(k, { f: Number(b.fields.f.integerValue) }); return resp(200); }
+    if (o.method === 'patch') { delete BD.get(r)[u.searchParams.get('updateMask.fieldPaths').replace(/`/g, '')]; return resp(200); }
+  } } };
+vm.createContext(g); vm.runInContext(fs.readFileSync(path.join(RAIZ, 'servicio-avisos/Codigo.gs'), 'utf8'), g);
+const ses = e => ('correo:' + e).padEnd(120, '.'), llama = (e, q) => JSON.parse(g.doPost({ postData: { contents: JSON.stringify({ t: ses(e), ...q }) } }).s);
+const ahora = Date.now(), iso = d => new Date(ahora + d).toISOString();
+BD.set('config/empresa', { liderDe: { [ANA]: LUIS }, revisores: [APR], revLegDe: { adm: APR, ing: LUIS } });
+BD.set('config/acceso', { aprobadores: [LUIS, APR], contadores: [APR], bloqueados: ['malo@sistronic.com.co'], externos: [] });
+for (const e of [ANA, LUIS, APR, ADM]) BD.set('equipos/' + e, { pc: { tok: 'pc-' + e }, cel: { tok: 'cel-' + e } });
+g.instalar(); props.INICIO = String(ahora - 3600e3); g.comprobar();
+t('sesión falsa: no hace nada', JSON.parse(g.doPost({ postData: { contents: JSON.stringify({ t: 'x'.repeat(150), c: 'solicitudes', id: 'a' }) } }).s).ok === false);
+t('cuenta bloqueada: no hace nada', llama('malo@sistronic.com.co', { c: 'solicitudes', id: 'a' }).ok === false);
+t('correo externo sin autorizar: no hace nada', llama(EXT, { c: 'solicitudes', id: 'a' }).ok === false);
+t('no deja leer otras colecciones', llama(ANA, { c: 'config', id: 'acceso' }).ok === false);
+const S1 = ANA + '__s1', sol = { email: ANA, nombre: 'Ana Prueba', estado: 'pendiente', paso: 1, lider: LUIS, enviadoMs: ahora, enviado: iso(0), consecutivo: 'SV-0007', total: 1190000, d: JSON.stringify({ cliente: 'Abbott', cot: '2231', ciudad: 'Cali' }) };
+const tomar = () => envios.splice(0).map(m => m.token).sort().join();
+BD.set('solicitudes/' + S1, sol); llama(ANA, { c: 'solicitudes', id: S1 });
+t('solicitud nueva: a los dos equipos del líder y del administrador', envios.length === 4 && envios.every(m => /luis|proyectos1/.test(m.token) && m.data.id === 'S' + S1 && /SV-0007/.test(m.data.titulo)), JSON.stringify(envios));
+t('el aviso no muestra valores en pesos', !/1190000|1\.190|\$/.test(JSON.stringify(envios))); envios.length = 0;
+llama(ANA, { c: 'solicitudes', id: S1 }); g.repasar(); t('no se repite', !envios.length);
+Object.assign(sol, { paso: 2, aprob1: { por: LUIS, nombre: 'Luis Líder', fecha: iso(1000) }, decididoEn: iso(1000), decididoPor: LUIS }); llama(LUIS, { c: 'solicitudes', id: S1 });
+t('paso 2: a Administración y a quien pidió', tomar() === [`cel-${APR}`, `cel-${ANA}`, `pc-${APR}`, `pc-${ANA}`].sort().join());
+Object.assign(sol, { estado: 'aprobado', decididoEn: iso(2000) }); g.repasar();
+t('si la app no alcanzó a llamar, el repaso lo envía', tomar() === `cel-${ANA},pc-${ANA}`);
+const L1 = ANA + '__v1:final', leg = { email: ANA, nombre: 'Ana Prueba', estado: 'pendiente', ruta: 'ing', enviadoMs: ahora, colab: [], d: JSON.stringify({ cliente: 'Abbott', cot: '1' }) };
+BD.set('legalizaciones/' + L1, leg); llama(ANA, { c: 'legalizaciones', id: L1 });
+t('legalización: solo a quien le toca según la ruta', tomar() === `cel-${LUIS},pc-${LUIS}`);
+Object.assign(leg, { estado: 'aprobado', decididoEn: iso(3000), cons: 'LG-0009' }); llama(LUIS, { c: 'legalizaciones', id: L1 });
+{ const p = envios.map(m => m.data.id.slice(0, 2)); t('revisada: a quien la envió y a nota contable', p.filter(x => x === 'ML').length === 2 && p.filter(x => x[0] === 'N').length === 4, p.join()); envios.length = 0; }
+Object.assign(leg, { estado: 'devuelto', decididoEn: iso(4000), nota: 'Falta el recibo' }); fcm = () => 500; g.repasar();
+t('si Google falla queda pendiente', !envios.length); fcm = k => k.startsWith('cel') ? 404 : 200; g.repasar();
+t('y sale en el siguiente repaso, con el motivo', envios.length === 1 && /Falta el recibo/.test(envios[0].data.cuerpo), JSON.stringify(envios)); envios.length = 0;
+t('el equipo que ya no recibe se quita', !BD.get('equipos/' + ANA).cel && !!BD.get('equipos/' + ANA).pc); fcm = () => 200;
+BD.set('colab/' + ANA + '__v1', { email: ANA, nombre: 'Ana Prueba', cliente: 'Abbott', colab: [LUIS], agregado: { [LUIS]: ahora }, mod: ahora }); llama(ANA, { c: 'colab', id: ANA + '__v1' });
+t('colaborador agregado', envios.length === 2 && envios.every(m => /luis/.test(m.token))); envios.length = 0;
+BD.set('solicitudes/vieja', { ...sol, estado: 'devuelto', decididoEn: iso(-7200e3) }); llama(ANA, { c: 'solicitudes', id: 'vieja' }); t('no avisa de lo anterior a la instalación', !envios.length);
+t('aviso de prueba: solo a los equipos de quien lo pide', llama(LUIS, { c: 'prueba' }).enviados === 2 && envios.every(m => /luis/.test(m.token)));
+t('las pruebas seguidas se frenan', llama(LUIS, { c: 'prueba' }).ok === false);
+
+/* ---------- 2. La app ---------- */
+console.log('La app');
+const env = await initializeTestEnvironment({ projectId: 'viaticos-sistronic-4507d', firestore: { rules: fs.readFileSync(path.join(RAIZ, 'firebase/reglas-firestore.txt'), 'utf8'), host: '127.0.0.1', port: 8085 } });
+await env.clearFirestore();
+const URL_S = 'https://script.google.com/macros/s/AKfycbPRUEBAprueba1234567890/exec', VAPID = 'B' + 'a'.repeat(86);
+await env.withSecurityRulesDisabled(async c => { const d = c.firestore();
+  await setDoc(doc(d, 'config/empresa'), { admin: ADM, actualizado: '2030-01-01T00:00:00.000Z', aprobadores: [LUIS, APR], areas: { ing: { nombre: 'Ingeniería', lider: LUIS } }, areaDe: { [ANA]: 'ing' }, liderDe: { [ANA]: LUIS }, lideres: [LUIS], revisores: [APR], perfiles: { [LUIS]: 'lider', [APR]: 'adm' } });
+  await setDoc(doc(d, 'config/acceso'), { aprobadores: [LUIS, APR], bloqueados: [], externos: [], contadores: [], lectores: [], admins: [] });
+});
+const srv = http.createServer((q, r) => { let p = decodeURIComponent(q.url.split('?')[0]); if (p.endsWith('/')) p += 'index.html'; const f = path.join(RAIZ, p); if (!fs.existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'Content-Type': f.endsWith('.html') ? 'text/html' : /m?js$/.test(f) ? 'text/javascript' : 'application/octet-stream' }); fs.createReadStream(f).pipe(r); }).listen(8794);
+const b = await chromium.launch(), errs = [], llamadas = [];
+async function abrir(email, q = '', sw = 'block') {
+  const ctx = await b.newContext({ viewport: { width: 420, height: 900 }, serviceWorkers: sw, deviceScaleFactor: 2, permissions: ['notifications'] });
+  await ctx.route(/^https:\/\/[^/]*(googleapis|google\.com|gstatic)/, r => { if (r.request().url() === URL_S) { llamadas.push({ de: email, ...r.request().postDataJSON() }); return r.fulfill({ json: { ok: true, enviados: 1 }, headers: { 'Access-Control-Allow-Origin': '*' } }); } return r.abort(); });
+  await ctx.addInitScript(e => { window.FB_EMU = true; localStorage.setItem('g:email', e); localStorage.setItem('g:tok', JSON.stringify(['falso', Date.now() + 3600e3])); localStorage.setItem('g:scope', 'drive'); localStorage.setItem('ia:posponer:' + e, String(Date.now() + 864e5)); }, email);
+  const p = await ctx.newPage(); p.on('pageerror', e => errs.push(email + ': ' + e.message));
+  await p.goto('http://localhost:8794/' + q); await p.waitForFunction(() => typeof fbListo === 'function' && fbListo(), null, { timeout: 30000 });
+  await p.evaluate(() => { Object.defineProperty(Notification, 'permission', { get: () => 'granted' }); GW.valido = () => true; GW.mail = async () => ({}); window.BORRADOS = 0;
+    pushMensajeria = async () => { PUSH.M = { getToken: async (m, o) => 'tok-' + o.vapidKey.length, deleteToken: async () => { BORRADOS++; } }; return {}; };
+    if (!navigator.serviceWorker || !navigator.serviceWorker.controller) Object.defineProperty(navigator, 'serviceWorker', { value: { ready: Promise.resolve({}), getRegistration: async () => null }, configurable: true }); });
+  return p;
+}
+const leeEq = async e => { let r; await env.withSecurityRulesDisabled(async c => { r = (await getDoc(doc(c.firestore(), 'equipos', e))).data(); }); return r; };
+const hasta = (p, f, a) => p.waitForFunction(f, a, { timeout: 15000 }).then(() => true, () => false);
+
+const pm = await abrir(ADM);
+await pm.evaluate(() => { tab = 'config'; render(); });
+t('el administrador ve la sección', await pm.evaluate(() => !!document.querySelector('#push-cfg')));
+await pm.fill('#push-url', 'https://malo.com/exec'); await pm.fill('#push-vapid', VAPID); await pm.click('[data-act="push-guardar"]');
+t('no acepta un enlace que no sea de Apps Script', await pm.evaluate(() => !PUSH.cfg));
+await pm.fill('#push-url', URL_S); await pm.click('[data-act="push-guardar"]');
+t('al guardar, su equipo queda registrado', await hasta(pm, () => PUSH.estado === 'ok') && Object.values(await leeEq(ADM) || {}).some(x => x.tok === 'tok-87'));
+if (SHOT) { await pm.evaluate(() => { document.activeElement?.blur(); render(); }); await pm.locator('#push-cfg').screenshot({ path: path.join(SHOT, '1-configuracion.png') }); await pm.locator('[data-act="push-probar"]').locator('xpath=ancestor::div[contains(@class,"card")]').screenshot({ path: path.join(SHOT, '2-notificaciones.png') }); }
+await pm.click('[data-act="push-probar"]'); t('botón de prueba', await hasta(pm, () => /✔/.test(PUSH.prueba)) && llamadas.some(x => x.c === 'prueba'));
+
+const pa = await abrir(ANA); await hasta(pa, () => !!PUSH.cfg);
+await pa.evaluate(() => { tab = 'config'; render(); return pushConectar(); });
+t('en la prueba, las demás cuentas no se registran ni ven nada nuevo', !(await leeEq(ANA)) && await pa.evaluate(() => !document.querySelector('#push-cfg') && !/app cerrada/.test(document.body.innerText)));
+await pa.evaluate(() => { tab = 'solicitudes'; SOL.form = solNuevoForm({ ciudad: 'Cali', responsable: 'Ana Prueba', cliente: 'Abbott', servicio: 'Mantenimiento', cot: '2231', os: '3201', lineas: [{ c: 'Alimentación', v: 60000, n: 5 }] }); return solEnviar(); });
+const id = await pa.evaluate(() => Object.keys(SOL.mias)[0]); await pa.waitForTimeout(800);
+t('al enviar una solicitud la app llama al servicio', llamadas.some(x => x.de === ANA && x.c === 'solicitudes' && x.id === id && x.t));
+
+const pt = await abrir(ADM, '?noti=' + encodeURIComponent('S' + id));
+t('tocar el aviso con la app cerrada abre esa solicitud', await hasta(pt, x => modoAdmin && ADM.tipo === 'sol' && SOL.admAbierta === x, id));
+await pt.evaluate(() => fbSalir()); t('al cerrar sesión el equipo deja de recibir', await hasta(pt, () => BORRADOS > 0 && !localStorage.getItem('push:cuenta')));
+
+/* ---------- 3. sw.js muestra el aviso ---------- */
+const ctx = await b.newContext({ permissions: ['notifications'] }), pw = await ctx.newPage(), cdp = await ctx.newCDPSession(pw);
+await cdp.send('ServiceWorker.enable'); const regs = []; cdp.on('ServiceWorker.workerRegistrationUpdated', e => regs.push(...e.registrations));
+await pw.goto('http://localhost:8794/vendor/jsqr.min.js');
+t('la librería de avisos carga en el navegador', await pw.evaluate(async () => (await import('/vendor/firebase-avisos.mjs')).isSupported()));
+await pw.evaluate(async () => { await navigator.serviceWorker.register('/sw.js'); await navigator.serviceWorker.ready; });
+await cdp.send('ServiceWorker.deliverPushMessage', { origin: 'http://localhost:8794', registrationId: regs[0].registrationId, data: JSON.stringify({ data: { titulo: 'Hola', cuerpo: 'Prueba', id: 'S1' } }) });
+const nt = await pw.evaluate(async () => { const r = await navigator.serviceWorker.ready; for (let i = 0; i < 30; i++) { const l = await r.getNotifications(); if (l.length) return { t: l[0].title, b: l[0].body, d: l[0].data, g: l[0].tag }; await new Promise(z => setTimeout(z, 200)); } });
+t('sw.js muestra el aviso que llega', nt && nt.t === 'Hola' && nt.b === 'Prueba' && nt.d.noti === 'S1' && nt.g === 'viaticos-S1', JSON.stringify(nt));
+t('sin errores en la app', !errs.length, errs.join(' | '));
+console.log(`\n${ok} bien, ${mal} mal`); await b.close(); srv.close(); await env.cleanup(); process.exit(mal ? 1 : 0);
