@@ -901,3 +901,7 @@ button.rs-row { cursor: pointer; }
 .card.sol-correo{border:2px solid var(--brand,#082759);background:#f3f7ff}
 .card.sol-correo .btn{margin-top:2px}
 .leg-com{border:1px solid #c7d7f5;background:#f3f7ff;border-radius:10px;padding:10px 12px;margin:8px 0 10px}
+/* 1.64: filtros de Proyectos en curso */
+.cu-seg { margin: 0 0 8px; }
+.cu-seg button { font-size: 13.5px; padding: 7px 11px; }
+#cu-p, #cu-c { border: 1px solid var(--line); background: var(--surface); border-radius: 10px; padding: 8px 9px; min-height: 42px; }
