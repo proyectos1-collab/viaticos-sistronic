@@ -4258,18 +4258,51 @@ const GW = {
     const q = `name = '${this.q(nombre)}' and '${destino}' in parents and trashed = false`;
     const f = (await this.api('GET', `https://www.googleapis.com/drive/v3/files?${this.TODAS}&fields=files(id)&q=${encodeURIComponent(q)}`)).files || [];
     let res;
-    const xlsx = /\.(xlsx|pdf)$/i.test(nombre), restr = ro => this.api('PATCH', `https://www.googleapis.com/drive/v3/files/${f.length ? f[0].id : res.id}?supportsAllDrives=true&fields=id`, JSON.stringify({ contentRestrictions: [ro ? { readOnly: true, reason: 'Legalización enviada desde la app Viáticos Sistronic. No modificar.' } : { readOnly: false }] }), 'application/json; charset=UTF-8').catch(() => {});
-    if (f.length && xlsx) await restr(false);
-    if (f.length) res = await this.api('PATCH', `https://www.googleapis.com/upload/drive/v3/files/${f[0].id}?uploadType=media&supportsAllDrives=true&fields=id,webViewLink`, new Blob([bytes], { type: mime }), mime);
+    const xlsx = /\.(xlsx|pdf)$/i.test(nombre), razon = 'Legalización enviada desde la app Viáticos Sistronic. No modificar.';
+    if (f.length) {
+      const poner = () => this.api('PATCH', `https://www.googleapis.com/upload/drive/v3/files/${f[0].id}?uploadType=media&supportsAllDrives=true&fields=id,webViewLink`, new Blob([bytes], { type: mime }), mime);
+      res = xlsx ? await conArchivoLibre(f[0].id, poner, razon) : await poner();
+    }
     else {
       const b = 'viaticos' + Date.now();
       const body = new Blob([`--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name: nombre, parents: [destino] })}\r\n--${b}\r\nContent-Type: ${mime}\r\n\r\n`, bytes, `\r\n--${b}--`]);
       res = await this.api('POST', 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,webViewLink', body, 'multipart/related; boundary=' + b);
     }
-    if (xlsx && res && res.id) await restr(true);
+    if (xlsx && !f.length && res && res.id) await bloqueoDrive(res.id, razon).catch(() => {});
     return { id: res.id || '', link: res.webViewLink || '', ruta: (carpeta || 'Viáticos') + (sub ? ' / ' + String(sub).split('/').join(' / ') : ''), carpetaLink: 'https://drive.google.com/drive/folders/' + destino };
   }
 };
+/* 1.58: los Excel y PDF de la app quedan en Drive como "solo lectura", y así Drive no deja cambiar ni el contenido ni el NOMBRE (error 403
+   "content restriction"). Todo cambio a un archivo que ya existe pasa por conArchivoLibre: quita el bloqueo, hace el cambio y lo vuelve a poner.
+   Si Drive lo sigue viendo bloqueado (falló el internet u otro equipo lo volvió a bloquear en ese instante) se reintenta, y si no se puede
+   se dice el motivo en español. */
+const bloqueoDrive = (id, razon) => GW.api('PATCH', `https://www.googleapis.com/drive/v3/files/${id}?supportsAllDrives=true&fields=id`, JSON.stringify({ contentRestrictions: [razon ? { readOnly: true, reason: razon } : { readOnly: false }] }), 'application/json; charset=UTF-8');
+const BLOQUEO_ESPERAS = [1000, 3000];
+async function conArchivoLibre(id, cambiar, razon) {
+  let res;
+  for (let i = 0; ; i++) {
+    let libre = false, falla = null;
+    try { await bloqueoDrive(id, ''); libre = true; } catch (e) { falla = e; }
+    try { res = await cambiar(); break; }
+    catch (e) {
+      const bloqueado = e.status === 403 && /content restriction/i.test(e.message || '');
+      if (bloqueado && i < BLOQUEO_ESPERAS.length) { await new Promise(ok => setTimeout(ok, BLOQUEO_ESPERAS[i])); continue; }
+      if (libre && razon) await bloqueoDrive(id, razon).catch(() => {});
+      throw bloqueado ? await errorBloqueo(id, falla) : e;
+    }
+  }
+  if (razon) await bloqueoDrive(id, razon).catch(() => {});
+  return res;
+}
+async function errorBloqueo(id, falla) {
+  let f = {}; try { f = await GW.api('GET', `https://www.googleapis.com/drive/v3/files/${id}?supportsAllDrives=true&fields=name,capabilities(canRemoveContentRestriction),contentRestrictions(restrictingUser(displayName))`); } catch {}
+  const quien = (((f.contentRestrictions || [])[0] || {}).restrictingUser || {}).displayName, arch = f.name ? `El archivo "${f.name}"` : 'El archivo';
+  const msg = (f.capabilities || {}).canRemoveContentRestriction === false || (falla && falla.status === 403)
+    ? `${arch} está bloqueado como solo lectura en Drive${quien ? ' por ' + quien : ''} y su cuenta no tiene permiso para desbloquearlo. Pida que lo desbloqueen en Drive (clic derecho › Información del archivo › Desbloquear) e intente otra vez.`
+    : falla ? `${arch} está bloqueado como solo lectura en Drive y no se pudo desbloquear${falla.status ? ` (Drive respondió ${falla.status})` : ' porque falló la conexión'}. Espere un minuto e intente otra vez.`
+    : `${arch} sigue bloqueado como solo lectura en Drive. Puede que la cuenta esté abierta en otro equipo que lo está actualizando. Espere un minuto e intente otra vez.`;
+  return Object.assign(new Error(msg), { status: 403 });
+}
 GW.mail = function (l, asunto, html) {
   const mime = `To: ${l.join(', ')}\r\nSubject: =?UTF-8?B?${utf8B64(asunto)}?=\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${utf8B64(html).replace(/.{76}/g, '$&\r\n')}`;
   const raw = utf8B64(mime).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -4787,7 +4820,8 @@ function firmaVivo(v) {
   const { driveVivo, ...r } = v; let mov = []; try { mov = movimientosAnt(v); } catch {}
   const { logo, ...emp } = empresaCfg(); return hashStr(JSON.stringify([r, mov, emp, String(logo || '').length, carpetaProyecto(v), 'pd142', 'aj154'])); // 1.42: 'pd142' hace que cada viaje en curso vuelva a subir su Excel una vez (gastos por día solo con días con gastos); 1.54: 'aj154', texto ajustado en las celdas
 }
-const firmaPDFVivo = v => hashStr(JSON.stringify(vistaAbierta(v).gastos.filter(g => g.foto).map(g => [g.id, g.fotoV, g.valor, g.proveedor, g.razon, g.concepto, g.fecha, g.detalle])));
+// 1.58: el PDF lleva por dentro el cliente, la COT, el servicio, las fechas y el nombre: si algo de eso cambia se vuelve a armar (antes solo se renombraba)
+const firmaPDFVivo = v => { const vx = vistaAbierta(v); return hashStr(JSON.stringify([nombreFacturasPDF(vx), vx.cliente, vx.cot, vx.servicio, vx.inicio, vx.fin, vx.trabajador, ...vx.gastos.filter(g => g.foto).map(g => [g.id, g.fotoV, g.valor, g.proveedor, g.razon, g.concepto, g.sub, g.fecha, g.detalle, g.factura, g.nit, g.pagadoPor])])); };
 const vivoPendiente = v => { const st = vivoLS(v.id); return !v.driveVivo || st.firma !== firmaVivo(v) || st.pdf !== firmaPDFVivo(v); };
 // Espera a que paren los cambios (ms), pero nunca más de 90 s desde el primer cambio; los avisos cortos (viaje nuevo) no se corren
 let vivoLimite = 0, vivoPrimero = 0, vivoCorto = false;
@@ -4987,19 +5021,32 @@ async function nombreLibre(carpeta, nombre, propio) {
   const m = nombre.match(/^(.*?)(\.[^.]+)$/) || [nombre, nombre, ''];
   for (let i = 1; i < 20; i++) {
     const n = i === 1 ? nombre : `${m[1]} (${i})${m[2]}`;
-    if (!(await hijosDe(carpeta, ` and name = '${GW.q(n)}'`)).some(f => f.id !== propio)) return n;
+    if (!(await hijosDe(carpeta, ` and name = '${GW.q(n)}'`)).some(f => ![].concat(propio).includes(f.id))) return n; // propio: un id o varios
   }
   return nombre;
 }
 // Sube o reemplaza un archivo por id (mismo archivo y mismo enlace). Si no existe, lo crea.
 async function subirPorId(bytes, nombre, mime, carpeta, id, props) {
-  const restr = (fid, ro) => GW.api('PATCH', `${DRIVE}/${fid}?supportsAllDrives=true&fields=id`, JSON.stringify({ contentRestrictions: [ro ? { readOnly: true, reason: 'Archivo actualizado por la app Viáticos Sistronic. No modificar.' } : { readOnly: false }] }), JSON_CT).catch(() => {});
+  const razon = 'Archivo actualizado por la app Viáticos Sistronic. No modificar.';
   const b = 'viaticos' + Date.now(), cuerpo = meta => new Blob([`--${b}\r\nContent-Type: ${JSON_CT}\r\n\r\n${JSON.stringify(meta)}\r\n--${b}\r\nContent-Type: ${mime}\r\n\r\n`, bytes, `\r\n--${b}--`]);
   let res;
-  if (id) { await restr(id, false); res = await GW.api('PATCH', `https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=multipart&supportsAllDrives=true&fields=id,webViewLink`, cuerpo({ name: nombre }), 'multipart/related; boundary=' + b); }
-  else res = await GW.api('POST', 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,webViewLink', cuerpo(props ? { name: nombre, parents: [carpeta], appProperties: props } : { name: nombre, parents: [carpeta] }), 'multipart/related; boundary=' + b);
-  await restr(res.id, true);
+  if (id) res = await conArchivoLibre(id, () => GW.api('PATCH', `https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=multipart&supportsAllDrives=true&fields=id,webViewLink`, cuerpo(props ? { name: nombre, appProperties: props } : { name: nombre }), 'multipart/related; boundary=' + b), razon);
+  else {
+    res = await GW.api('POST', 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,webViewLink', cuerpo(props ? { name: nombre, parents: [carpeta], appProperties: props } : { name: nombre, parents: [carpeta] }), 'multipart/related; boundary=' + b);
+    await bloqueoDrive(res.id, razon).catch(() => {});
+  }
   return { id: res.id, link: res.webViewLink || '' };
+}
+/* 1.58: un solo PDF de facturas por viaje (pedido de Andres, caso AGOFER: quedaron "COT_Pdte…" y "COT_N_A…"). Devuelve los PDF de facturas de ESTE
+   viaje que hay en su carpeta: los que llevan su marca y, de versiones anteriores (sin marca), solo los propios cuando la carpeta no la usa otro viaje.
+   Con cortes, o si la legalización ya se envió alguna vez, los que no llevan marca no se tocan. */
+async function pdfsDelViaje(v, carpetaId) {
+  const q = `'${carpetaId}' in parents and mimeType = 'application/pdf' and trashed = false`;
+  const fs = (await GW.api('GET', `${DRIVE}?${GW.TODAS}&pageSize=100&orderBy=${encodeURIComponent('modifiedTime desc')}&fields=files(id,name,ownedByMe,appProperties)&q=${encodeURIComponent(q)}`)).files || [];
+  const marca = f => (f.appProperties || {}).viajeVivoPdf || '', deOtro = f => S.viajes.some(x => x.id !== v.id && x.driveVivo && x.driveVivo.pdfId === f.id);
+  const solo = !v.revision && !cortesDe(v).length && !S.viajes.some(x => x.id !== v.id && ((x.driveVivo && x.driveVivo.carpetaId === carpetaId) || carpetaProyecto(x) === carpetaProyecto(v)));
+  const suyos = fs.filter(f => marca(f) === v.id), viejos = fs.filter(f => solo && !marca(f) && f.ownedByMe && !deOtro(f) && /^(COT_|Servicios diarios ).* - Facturas( \(\d+\))?\.pdf$/.test(f.name));
+  return [...suyos, ...viejos];
 }
 // Pone al día la carpeta, el Excel y el PDF de un viaje. Devuelve true si cambió v.driveVivo.
 async function vivoViaje(v, forzar) {
@@ -5028,24 +5075,27 @@ async function vivoViaje(v, forzar) {
     const r = await subirPorId(await zipCrcFix(new Uint8Array(await blob.arrayBuffer())), n, XLSX_MIME, dv.carpetaId, fx0 && fx0.id, { viajeVivo: v.id });
     Object.assign(dv, { xlsxId: r.id, xlsxNombre: n, xlsxBase: nombre, xlsxLink: r.link || dv.xlsxLink || '' });
   }
-  // PDF de facturas: solo si cambiaron las fotos (o el nombre del viaje)
+  // PDF de facturas: solo si cambiaron las fotos o los datos del viaje (firmaPDFVivo)
   const conFotos = vx.gastos.some(g => g.foto), nomP = nombreFacturasPDF(vx);
   let fp0 = dv.pdfId ? await vivoGet(dv.pdfId, 'id,name,trashed') : null;
   if (!conFotos || vacio) { if (fp0) await aPapelera(fp0.id); delete dv.pdfId; delete dv.pdfNombre; delete dv.pdfLink; delete dv.pdfBase; }
   else if (st.pdf !== fp || !fp0) {
     VIVO[v.id] = { estado: 'subiendo', msg: 'Armando el PDF de facturas…' }; pintarVivo();
-    const { bytes } = await pdfFacturas(vx, vx.gastos);
-    const n = fp0 && dv.pdfBase === nomP ? fp0.name : await nombreLibre(dv.carpetaId, nomP, fp0 && fp0.id);
-    const r = await subirPorId(bytes, n, 'application/pdf', dv.carpetaId, fp0 && fp0.id);
+    const { bytes } = await pdfFacturas(vx, vx.gastos), hay = await pdfsDelViaje(v, dv.carpetaId);
+    if (!fp0 && hay.length) fp0 = hay[0]; // se perdió el id (p. ej. otro equipo guardó el viaje mientras subía): se usa el que ya está y no se crea otro
+    const sobran = hay.filter(f => f.id !== (fp0 && fp0.id));
+    const n = fp0 && dv.pdfBase === nomP && !sobran.length ? fp0.name : await nombreLibre(dv.carpetaId, nomP, [fp0 && fp0.id, ...sobran.map(f => f.id)]);
+    const r = await subirPorId(bytes, n, 'application/pdf', dv.carpetaId, fp0 && fp0.id, { viajeVivoPdf: v.id });
     Object.assign(dv, { pdfId: r.id, pdfNombre: n, pdfBase: nomP, pdfLink: r.link || dv.pdfLink || '' });
-  } else if (dv.pdfBase !== nomP) { // solo cambió el nombre del viaje
-    const n = await nombreLibre(dv.carpetaId, nomP, fp0.id);
-    await GW.api('PATCH', `${DRIVE}/${fp0.id}?supportsAllDrives=true&fields=id`, JSON.stringify({ name: n }), JSON_CT);
-    Object.assign(dv, { pdfNombre: n, pdfBase: nomP });
+    // Los repetidos van a la papelera de Drive solo después de subir bien el PDF completo
+    // (y solo si este equipo tiene todas las fotos: si falta alguna, el repetido puede ser el único que la tiene)
+    let completo = true; if (sobran.length) for (const g of vx.gastos) if (g.foto && !(await DB.get('foto:' + g.id))) completo = false;
+    if (completo) for (const f of sobran) await conArchivoLibre(f.id, () => GW.api('PATCH', `${DRIVE}/${f.id}?supportsAllDrives=true&fields=id`, JSON.stringify({ trashed: true }), JSON_CT), '').catch(e => console.warn('PDF repetido', e));
   }
   vivoLS(v.id, { firma: fx, pdf: fp, fecha: Date.now() });
   VIVO[v.id] = { estado: 'ok' };
   v.driveVivo = dv;
+  const act = S.viajes.find(x => x.id === v.id); if (act && act !== v) act.driveVivo = dv; // 1.58: si la sincronización cambió la lista mientras subía, los ids no se pierden
   return JSON.stringify(dv) !== antes;
 }
 // Revisa todos los viajes con cambios. Uno a la vez.
@@ -5586,11 +5636,8 @@ async function editarExcelDrive(id, fn, mantener) {
   if (!zip.file('xl/worksheets/sheet4.xml') || !zip.file('xl/drawings/drawing3.xml')) throw new Error('El Excel no tiene el formato FO-AD-03');
   if (await fn(zip) === false) return false; // 1.27: nada que cambiar, no se sube
   const mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', bytes = await zipCrcFix(await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' }));
-  const restr = ro => GW.api('PATCH', `${DRIVE}/${id}?supportsAllDrives=true&fields=id`, JSON.stringify({ contentRestrictions: [ro ? { readOnly: true, reason: 'Legalización aprobada desde la app Viáticos Sistronic. No modificar.' } : { readOnly: false }] }), 'application/json; charset=UTF-8');
-  await restr(false).catch(() => {});
-  await GW.api('PATCH', `https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=media&supportsAllDrives=true&fields=id`, new Blob([bytes], { type: mime }), mime);
-  if (!mantener) await restr(true).catch(() => {});
-  else if (antes) await GW.api('PATCH', `${DRIVE}/${id}?supportsAllDrives=true&fields=id`, JSON.stringify({ contentRestrictions: [{ readOnly: true, reason: antes.reason || 'Archivo de la app Viáticos Sistronic. No modificar.' }] }), 'application/json; charset=UTF-8').catch(() => {});
+  const razon = !mantener ? 'Legalización aprobada desde la app Viáticos Sistronic. No modificar.' : antes ? antes.reason || 'Archivo de la app Viáticos Sistronic. No modificar.' : '';
+  await conArchivoLibre(id, () => GW.api('PATCH', `https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=media&supportsAllDrives=true&fields=id`, new Blob([bytes], { type: mime }), mime), razon);
 }
 /* 1.42: los Excel que ya están en Drive (en curso, enviados, revisados y aprobados) pasan a mostrar en "Gastos por día" solo los días
    con gastos. Solo se reacomoda esa tabla de la hoja Resumen: no cambian los gastos, las firmas, el consecutivo, la nota contable ni el estado. */
@@ -5803,7 +5850,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.57 (18/12/2026)';
+const APP_VERSION = '1.58 (22/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -8413,7 +8460,7 @@ async function exportarSiigo() {
 
 /* ---------- Toast ---------- */
 let toastT;
-function toast(msg, ms) { const t = $("#toast"); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, ms || 2600); }
+function toast(msg, ms) { const t = $("#toast"); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, ms || Math.max(2600, String(msg || '').length * 45)); } // 1.58: los mensajes largos se quedan más tiempo para alcanzar a leerlos
 
 /* ---------- Eventos ---------- */
 function moneyFormat(el) {
