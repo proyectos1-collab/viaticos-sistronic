@@ -1668,13 +1668,14 @@ async function pushGuardar() {
 }
 // Al tocar un aviso que llegó con la app cerrada, ese aviso puede no estar en la campana de este equipo: el destino sale de su id
 function notiIrDe(id) {
+  if (id === 'Rsol' || id === 'Rleg') return { panel: id.slice(1), id: '' }; // 1.65: recordatorio de lo que tiene por aprobar
   const m = /^(MS|ML|CO|S|L|N)(.+)$/.exec(String(id || '')); if (!m || !m[2].includes('__')) return null;
   const x = m[2]; return m[1] === 'S' ? { panel: 'sol', id: x } : m[1] === 'L' || m[1] === 'N' ? { panel: 'leg', id: x } : m[1] === 'MS' ? { sol: x } : m[1] === 'CO' ? { colab: x } : { viaje: x.split('__').slice(1).join('__').split(':')[0] };
 }
 function notiAbrirPush(id, n = 0) {
   notiCargar(); if (NOTI.lista.some(x => x.id === id)) { notiAbrir(id); return; }
   const ir = notiIrDe(id); if (!ir) return;
-  const hay = ir.panel === 'sol' ? !!SOL.todas[ir.id] : ir.panel === 'leg' ? ADM.fichas.some(f => f.fs === ir.id) : ir.sol ? !!SOL.mias[ir.sol] : ir.colab ? !!CO.lista[ir.colab] : !!(S && S.viajes.some(v => v.id === ir.viaje));
+  const hay = ir.panel && !ir.id ? tienePanel() : ir.panel === 'sol' ? !!SOL.todas[ir.id] : ir.panel === 'leg' ? ADM.fichas.some(f => f.fs === ir.id) : ir.sol ? !!SOL.mias[ir.sol] : ir.colab ? !!CO.lista[ir.colab] : !!(S && S.viajes.some(v => v.id === ir.viaje));
   if (hay && (!ir.panel || tienePanel())) notiNavegar(ir); else if (n < 25) setTimeout(() => notiAbrirPush(id, n + 1), 1000); // la app se está abriendo
 }
 /* ----- v94: encuesta (Google Forms) -----
@@ -5968,7 +5969,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.64 (22/12/2026)';
+const APP_VERSION = '1.65 (22/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {

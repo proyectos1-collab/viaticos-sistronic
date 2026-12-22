@@ -26,7 +26,7 @@ const g = { console, JSON, Date,
     if (url.includes('accounts:lookup')) { const m = /^correo:(\S+?)\.*$/.exec(b.idToken); return m ? resp(200, { users: [{ email: m[1], emailVerified: true }] }) : resp(400); }
     if (url.includes('fcm.googleapis.com')) { const c = b.validate_only ? 400 : fcm(b.message.token); if (c === 200) envios.push(b.message); return resp(c); }
     if (url.endsWith(':runQuery')) { const q = b.structuredQuery, f = q.where.fieldFilter, v = 'integerValue' in f.value ? Number(f.value.integerValue) : f.value.stringValue;
-      return resp(200, [...BD].filter(([k, x]) => k.startsWith(q.from[0].collectionId + '/') && typeof x[f.field.fieldPath] === typeof v && (f.op === 'LESS_THAN' ? x[f.field.fieldPath] < v : x[f.field.fieldPath] >= v)).map(([k, x]) => ({ document: { name: 'x/' + k, fields: aF(x) } }))); }
+      return resp(200, [...BD].filter(([k, x]) => k.startsWith(q.from[0].collectionId + '/') && typeof x[f.field.fieldPath] === typeof v && (f.op === 'EQUAL' ? x[f.field.fieldPath] === v : f.op === 'LESS_THAN' ? x[f.field.fieldPath] < v : x[f.field.fieldPath] >= v)).map(([k, x]) => ({ document: { name: 'x/' + k, fields: aF(x) } }))); }
     const u = new URL(url), r = decodeURIComponent(url.slice(BASE.length + 1).split('?')[0]);
     if (o.method === 'get') return BD.has(r) ? resp(200, { fields: aF(BD.get(r)) }) : resp(404);
     if (o.method === 'delete') { BD.delete(r); return resp(200); }
@@ -68,6 +68,31 @@ t('colaborador agregado', envios.length === 2 && envios.every(m => /luis/.test(m
 BD.set('solicitudes/vieja', { ...sol, estado: 'devuelto', decididoEn: iso(-7200e3) }); llama(ANA, { c: 'solicitudes', id: 'vieja' }); t('no avisa de lo anterior a la instalación', !envios.length);
 t('aviso de prueba: solo a los equipos de quien lo pide', llama(LUIS, { c: 'prueba' }).enviados === 2 && envios.every(m => /luis/.test(m.token)));
 t('las pruebas seguidas se frenan', llama(LUIS, { c: 'prueba' }).ok === false);
+
+// 1.65: recordatorio de lo que está sin aprobar
+{ for (const k of [...BD.keys()]) if (/^(solicitudes|legalizaciones|colab)\//.test(k)) BD.delete(k);
+  for (const e of [ANA, LUIS, APR, ADM]) BD.set('equipos/' + e, { pc: { tok: 'pc-' + e } });
+  const co = s => Date.parse(s + ':00-05:00'), cx = () => g.contexto(BD.get('config/acceso')), rec = s => { envios.length = 0; g.recordar(co(s), cx()); return Object.fromEntries(envios.splice(0).map(m => [m.token.slice(3), m.data])); };
+  const sl = (id, f, x = {}) => BD.set('solicitudes/' + ANA + '__' + id, { email: ANA, nombre: 'Ana', estado: 'pendiente', paso: 1, lider: LUIS, enviadoMs: co(f), d: '{}', ...x });
+  sl('a', '2027-01-15T09:00'); sl('b', '2027-01-18T09:00'); sl('nueva', '2027-01-19T07:00'); sl('dec', '2027-01-15T09:00', { estado: 'aprobado', decididoEn: '2027-01-15T15:00:00.000Z' });
+  sl('rev', '2027-01-10T09:00', { paso: 2, aprob1: { por: LUIS, fecha: new Date(co('2027-01-14T09:00')).toISOString() } });
+  BD.set('legalizaciones/' + ANA + '__v:final', { email: ANA, estado: 'pendiente', ruta: 'ing', enviadoMs: co('2027-01-14T10:00'), d: '{}' });
+  let r = rec('2027-01-19T07:50'); t('recordatorio: antes de las 8 no sale', !Object.keys(r).length);
+  r = rec('2027-01-19T10:00'); t('recordatorio: pasado el turno no sale', !Object.keys(r).length);
+  r = rec('2027-01-19T08:03');
+  t('recordatorio: un solo aviso con la cuenta y lo más antiguo', r[LUIS] && r[LUIS].titulo === '⏰ Tiene 2 aprobaciones pendientes' && r[LUIS].cuerpo === '1 solicitud y 1 legalización · La más antigua lleva 4 días' && r[LUIS].id === 'Rsol', JSON.stringify(r));
+  t('recordatorio: la revisión final se le recuerda a Administración', r[APR] && r[APR].titulo === '⏰ Tiene 1 aprobación pendiente' && r[APR].cuerpo === '1 solicitud · Lleva 4 días', JSON.stringify(r));
+  t('recordatorio: a nadie más', Object.keys(r).length === 2);
+  t('recordatorio: no se repite en el mismo turno', !Object.keys(rec('2027-01-19T08:13')).length);
+  t('recordatorio: sale otra vez a las 2 PM', !!rec('2027-01-19T14:05')[LUIS] && props.RECORDADO === '2027-01-19 14');
+  fcm = k => k.includes('luis') ? 500 : 200; r = rec('2027-01-20T08:01'); fcm = () => 200; const r2 = rec('2027-01-20T08:11');
+  t('recordatorio: si falla uno, solo a ese se le reintenta', !r[LUIS] && r[APR] && r2[LUIS] && !r2[APR], JSON.stringify([r, r2]));
+  t('recordatorio: ni sábado ni domingo', !Object.keys(rec('2027-01-23T08:01')).length && !Object.keys(rec('2027-01-24T08:01')).length);
+  const hab = f => g.diaHabil(new Date(f + 'T08:00:00Z')), fest = '2026-01-01 2026-01-12 2026-03-23 2026-04-02 2026-04-03 2026-05-01 2026-05-18 2026-06-08 2026-06-15 2026-06-29 2026-07-20 2026-08-07 2026-08-17 2026-10-12 2026-11-02 2026-11-16 2026-12-08 2026-12-25'.split(' ');
+  const no = []; for (let d = Date.UTC(2026, 0, 1); d < Date.UTC(2027, 0, 1); d += 864e5) { const x = new Date(d); if (x.getUTCDay() % 6 && !hab(x.toISOString().slice(0, 10))) no.push(x.toISOString().slice(0, 10)); }
+  t('recordatorio: los 18 festivos de Colombia de 2026', no.join() === fest.join(), no.join());
+  BD.clear(); BD.set('config/empresa', { liderDe: {} }); BD.set('config/acceso', {}); BD.set('equipos/' + ADM, { pc: { tok: 'pc-' + ADM } }); sl('sin', '2027-01-14T09:00', { lider: ANA });
+  t('recordatorio: si no hay quién apruebe, le llega al administrador', !!rec('2027-01-21T08:01')[ADM]); }
 
 /* ---------- 2. La app ---------- */
 console.log('La app');
@@ -119,6 +144,8 @@ if (SHOT) { await pm.evaluate(() => { document.activeElement?.blur(); render(); 
 
 const pt = await abrir(ADM, '?noti=' + encodeURIComponent('S' + id));
 t('tocar el aviso con la app cerrada abre esa solicitud', await hasta(pt, x => modoAdmin && ADM.tipo === 'sol' && SOL.admAbierta === x, id));
+await pt.evaluate(() => { ADM.tipo = 'sol'; ponerModoAdmin(false); tab = 'config'; notiAbrirPush('Rleg'); });
+t('1.65: tocar el recordatorio abre Aprobaciones', await pt.evaluate(() => modoAdmin && tab === 'inicio' && ADM.tipo === 'leg' && ADM.filtro === 'pendiente'));
 await pt.evaluate(() => fbSalir()); t('al cerrar sesión el equipo deja de recibir', await hasta(pt, () => BORRADOS > 0 && !localStorage.getItem('push:cuenta')));
 
 /* ---------- 3. sw.js muestra el aviso ---------- */

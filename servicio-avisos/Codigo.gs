@@ -1,9 +1,10 @@
-/* Avisos con la app cerrada — Viáticos Sistronic (1.59)
+/* Avisos con la app cerrada — Viáticos Sistronic (1.65)
    Servicio de Google Apps Script en la cuenta proyectos1@. No tiene costo ni necesita el plan Blaze.
    - La app le dice "mire este documento" cuando alguien envía, aprueba o devuelve algo (doPost).
    - El servicio lee el documento en Firebase, decide a quién le toca y envía la notificación con Firebase Cloud Messaging.
      El texto y los destinatarios salen siempre de la base central, nunca de lo que manda la app.
    - Cada 10 minutos (repasar) busca avisos que no se alcanzaron a enviar.
+   - De lunes a viernes, sin festivos, a las 8 AM y a las 2 PM les recuerda a los líderes lo que tienen sin aprobar (recordar).
    Este archivo es público (está en GitHub): aquí no va ninguna clave.
    Primer uso: ejecutar "instalar" y luego "comprobar". */
 var PROYECTO = 'viaticos-sistronic-4507d';
@@ -74,11 +75,55 @@ function repasar() {
     buscar(b[0], b[1], b[2]).forEach(function (d) { try { procesar(b[0], d.id, d.x, cx); } catch (e) { fallo = true; console.error(b[0] + ' ' + d.id + ': ' + e); } });
   });
   if (!fallo) P.setProperty('REPASO', String(ahora)); // si algo falló, el próximo repaso vuelve a mirar desde el mismo punto
+  try { recordar(ahora, cx); } catch (e) { console.error('recordatorio: ' + e); } // se intenta otra vez en el próximo repaso
   if (ahora - (Number(P.getProperty('LIMPIEZA')) || 0) > DIA) { limpiar(); P.setProperty('LIMPIEZA', String(ahora)); }
 }
 // Las constancias de avisos enviados se borran a los 30 días
 function limpiar() {
   buscar('avisosEnviados', 'f', Date.now() - 30 * DIA, 'LESS_THAN', 200).forEach(function (d) { api('delete', FS + DOCS + '/avisosEnviados/' + encodeURIComponent(d.id)); });
+}
+
+/* ---------- Recordatorio de lo que está sin aprobar: 8 AM y 2 PM ---------- */
+var HORAS_RECORDATORIO = [8, 14];
+function recordar(ahora, cx) {
+  var b = new Date(ahora - 5 * 36e5), hora = b.getUTCHours(); // hora de Colombia
+  var turno = HORAS_RECORDATORIO.filter(function (h) { return hora === h || hora === h + 1; })[0]; // hasta dos horas después, por si un repaso falla
+  if (turno === undefined || !diaHabil(b)) return 0;
+  var clave = b.toISOString().slice(0, 10) + ' ' + turno, P = PropertiesService.getScriptProperties();
+  if (P.getProperty('RECORDADO') === clave) return 0;
+  var por = {}, n = 0, fallo = false;
+  ['solicitudes', 'legalizaciones'].forEach(function (c) {
+    buscar(c, 'estado', 'pendiente', 'EQUAL', 1000).forEach(function (d) {
+      eventos(c, d.id, d.x, cx).forEach(function (v) {
+        if (!v.toca || !v.t || ahora - v.t < DIA) return; // solo lo que lleva más de un día esperando
+        v.toca.forEach(function (e) { var r = por[e] = por[e] || { solicitudes: 0, legalizaciones: 0, t: v.t }; r[c]++; r.t = Math.min(r.t, v.t); });
+      });
+    });
+  });
+  Object.keys(por).forEach(function (correo) {
+    var k = '';
+    try {
+      var eq = equipos(correo), r = por[correo], s = r.solicitudes, l = r.legalizaciones, dias = Math.floor((ahora - r.t) / DIA); if (!eq.length) return;
+      k = huella('R|' + clave + '|' + correo); if (!apartar(k)) return;
+      var m = enviarA(correo, { id: s ? 'Rsol' : 'Rleg', titulo: '⏰ Tiene ' + cuenta(s + l, 'aprobación pendiente', 'aprobaciones pendientes'),
+        cuerpo: [s ? cuenta(s, 'solicitud', 'solicitudes') : '', l ? cuenta(l, 'legalización', 'legalizaciones') : ''].filter(Boolean).join(' y ') + ' · ' + (s + l > 1 ? 'La más antigua lleva ' : 'Lleva ') + cuenta(dias, 'día', 'días') }, eq);
+      n += m; if (!m && equipos(correo).length) throw new Error('no se pudo enviar');
+    } catch (e) { fallo = true; if (k) soltar(k); console.error('recordatorio ' + correo + ': ' + e); }
+  });
+  if (!fallo) P.setProperty('RECORDADO', clave);
+  return n;
+}
+function cuenta(n, uno, varios) { return n + ' ' + (n === 1 ? uno : varios); }
+// Lunes a viernes sin festivos de Colombia (incluye los que la ley pasa al lunes y los que dependen de Pascua)
+function diaHabil(b) {
+  var s = b.getUTCDay(); if (s === 0 || s === 6) return false;
+  var a = b.getUTCFullYear(), hoy = Date.UTC(a, b.getUTCMonth(), b.getUTCDate());
+  if ([[1, 1], [5, 1], [7, 20], [8, 7], [12, 8], [12, 25]].some(function (f) { return Date.UTC(a, f[0] - 1, f[1]) === hoy; })) return false;
+  if ([[1, 6], [3, 19], [6, 29], [8, 15], [10, 12], [11, 1], [11, 11]].some(function (f) { var d = Date.UTC(a, f[0] - 1, f[1]); return d + (8 - new Date(d).getUTCDay()) % 7 * DIA === hoy; })) return false;
+  var g = a % 19, c = Math.floor(a / 100), h = (c - Math.floor(c / 4) - Math.floor((8 * c + 13) / 25) + 19 * g + 15) % 30;
+  var i = h - Math.floor(h / 28) * (1 - Math.floor(29 / (h + 1)) * Math.floor((21 - g) / 11)), j = (a + Math.floor(a / 4) + i + 2 - c + Math.floor(c / 4)) % 7, l = i - j;
+  var mes = 3 + Math.floor((l + 40) / 44), pascua = Date.UTC(a, mes - 1, l + 28 - 31 * Math.floor(mes / 4));
+  return ![-3, -2, 43, 64, 71].some(function (n) { return pascua + n * DIA === hoy; });
 }
 
 /* ---------- Qué aviso sale y a quién (igual que la campana de la app) ---------- */
@@ -87,16 +132,17 @@ function eventos(c, id, x, cx) {
   var emp = cx.emp, acc = cx.acc, ev = [], d = {};
   try { d = JSON.parse(x.d || '{}'); } catch (e) {}
   var quien = String(x.nombre || String(x.email || '').split('@')[0]), cons = '';
-  function poner(pre, key, t, para, titulo, cuerpo) { ev.push({ id: pre + id, key: key, t: Number(t) || Date.parse(t) || 0, para: para, titulo: titulo, cuerpo: cuerpo.filter(Boolean).join(' · ') }); }
+  // toca: a quién se le recuerda si no decide (al administrador solo si le corresponde a él)
+  function poner(pre, key, t, para, titulo, cuerpo, toca) { ev.push({ toca: toca, id: pre + id, key: key, t: Number(t) || Date.parse(t) || 0, para: para, titulo: titulo, cuerpo: cuerpo.filter(Boolean).join(' · ') }); }
   if (c === 'solicitudes') {
     cons = x.consecutivo ? ' ' + x.consecutivo : '';
     var tit = [d.cliente, d.cot ? 'COT ' + d.cot : '', d.ciudad], paso2 = Number(x.paso) === 2, a1 = x.aprob1;
     if (x.estado === 'pendiente' && !paso2) {
       var m = emp.liderDe || {}, lid = typeof x.lider === 'string' ? x.lider : x.email in m ? m[x.email] : emp.liderBase || '';
-      poner('S', 'p' + x.enviadoMs, x.enviadoMs, [lid, ADMIN], '📝 ' + quien + ' envió una solicitud de viáticos' + cons, tit);
+      poner('S', 'p' + x.enviadoMs, x.enviadoMs, [lid, ADMIN], '📝 ' + quien + ' envió una solicitud de viáticos' + cons, tit, [lid]);
     } else if (x.estado === 'pendiente') {
       var rev = (emp.revisores || [REVISOR_BASE]).filter(function (e) { return !(a1 && a1.por === e); });
-      poner('S', 'p' + x.enviadoMs + (a1 ? 'r' : ''), a1 ? a1.fecha : x.enviadoMs, rev, a1 ? '📝 Solicitud' + cons + ' de ' + quien + ' lista para su revisión' : '📝 ' + quien + ' envió una solicitud de viáticos' + cons, tit);
+      poner('S', 'p' + x.enviadoMs + (a1 ? 'r' : ''), a1 ? a1.fecha : x.enviadoMs, rev, a1 ? '📝 Solicitud' + cons + ' de ' + quien + ' lista para su revisión' : '📝 ' + quien + ' envió una solicitud de viáticos' + cons, tit, rev);
       if (a1) poner('MS', 'p2' + a1.fecha, a1.fecha, [x.email], '👍 ' + (String(a1.nombre || '').split(' ')[0] || 'Su líder') + ' aprobó su solicitud' + cons, ['Pasó a revisión de Administración']);
     } else if (/^(aprobado|devuelto)$/.test(x.estado) && x.decididoEn) {
       poner('MS', x.estado + x.decididoEn, x.decididoEn, [x.email], x.estado === 'aprobado' ? '✔ Le aprobaron la solicitud de viáticos' + cons : '↩ Le devolvieron la solicitud' + cons, x.estado === 'devuelto' && x.nota ? ['Motivo: ' + x.nota] : tit);
@@ -106,7 +152,7 @@ function eventos(c, id, x, cx) {
     var lt = d.servicios ? '🧰 Servicios diarios' : [d.cliente || 'Sin cliente', d.cot ? 'COT ' + d.cot : ''].filter(Boolean).join(' · '), colab = x.colab || [];
     if (x.estado === 'pendiente') {
       var rl = emp.revLegDe || { adm: REVISOR_BASE, ing: REVISOR_BASE }, para = x.ruta ? [rl[x.ruta]] : (acc.aprobadores || []).concat(ADMIN);
-      poner('L', 'p' + x.enviadoMs, x.enviadoMs, para.filter(function (e) { return colab.indexOf(e) < 0; }), '✅ ' + quien + ' envió una legalización', [lt, 'Toque para revisarla y aprobarla']);
+      poner('L', 'p' + x.enviadoMs, x.enviadoMs, para.filter(function (e) { return colab.indexOf(e) < 0; }), '✅ ' + quien + ' envió una legalización', [lt, 'Toque para revisarla y aprobarla'], (x.ruta ? [rl[x.ruta]] : acc.aprobadores || []).filter(function (e) { return colab.indexOf(e) < 0; }));
     } else if (/^(aprobado|devuelto)$/.test(x.estado) && x.decididoEn) {
       poner('ML', x.estado + x.decididoEn, x.decididoEn, [x.email], x.estado === 'devuelto' ? '↩ Le devolvieron la legalización' : x.ruta ? '✔ Revisaron su legalización' + cons : '✔ Le aprobaron la legalización', [lt, x.estado === 'devuelto' && x.nota ? 'Motivo: ' + x.nota : '']);
       if (x.estado === 'aprobado' && x.ruta && !(x.nc && x.nc.num)) poner('N', 'r' + x.decididoEn, x.decididoEn, (acc.contadores || []).concat(ADMIN), '🧾 Legalización' + cons + ' de ' + quien + ' lista para nota contable', [lt, 'Toque para poner la nota contable']);
@@ -117,7 +163,9 @@ function eventos(c, id, x, cx) {
   }
   ev.forEach(function (v) { // nadie recibe avisos de lo suyo (salvo las respuestas) ni quien está bloqueado
     var suyo = /^M/.test(v.id.slice(0, v.id.length - id.length));
-    v.para = v.para.map(function (e) { return String(e || '').toLowerCase(); }).filter(function (e, i, l) { return e && l.indexOf(e) === i && (suyo || e !== x.email) && permitido(e, acc); });
+    function validos(p) { return p.map(function (e) { return String(e || '').toLowerCase(); }).filter(function (e, i, l) { return e && l.indexOf(e) === i && (suyo || e !== x.email) && permitido(e, acc); }); }
+    v.para = validos(v.para);
+    if (v.toca) { v.toca = validos(v.toca); if (!v.toca.length) v.toca = validos([ADMIN]); } // sin aprobador válido: que no quede olvidada
   });
   return ev;
 }
