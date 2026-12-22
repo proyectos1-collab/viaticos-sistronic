@@ -5023,7 +5023,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.59 (22/12/2026)';
+const APP_VERSION = '1.61 (22/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -7796,7 +7796,8 @@ function solFormDe(x) {
 }
 // Días sugeridos: el alojamiento son las noches (un día menos); lo demás, todos los días del viaje
 const solDiasDe = (c, dias) => /alojamiento|hotel|hosped/i.test(c) ? Math.max(1, dias - 1) : dias;
-const SOL_OBLIG = { ciudad: 'Ciudad', fecha: 'Fecha', responsable: 'Responsable', cliente: 'Cliente', servicio: 'Actividad / servicio', inicio: 'Fecha de salida' };
+// 1.60: la OS es obligatoria (el Comercial sigue sin COT ni OS) y la fecha de la solicitud la pone la app: el día en que se envía
+const SOL_OBLIG = { ciudad: 'Ciudad', responsable: 'Responsable', cliente: 'Cliente', servicio: 'Actividad / servicio', os: 'OS No.', inicio: 'Fecha de salida' };
 const SOL_OBLIG_COM = { cliente: 'Cliente / empresa', motivo: 'Motivo de la visita', ciudad: 'Ciudad', inicio: 'Fecha de salida', fin: 'Fecha de regreso' };
 function solFalta(f) {
   if (f.com) {
@@ -7822,11 +7823,11 @@ function vSolForm() {
   ${prev && prev.estado === 'devuelto' ? `<div class="note">↩ Devuelta${prev.nota ? ': ' + esc(prev.nota) : ''}. Corrija y toque <b>Reenviar a aprobación</b>.</div>` : ''}
   <div class="form card sol-form">
     <label class="field"><span>Viaje</span><select data-sf="viajeId"><option value="">Crear un viaje nuevo cuando se apruebe</option>${solViajesElegibles().map(v => `<option value="${v.id}" ${v.id === f.viajeId ? 'selected' : ''}>Usar: ${esc(tituloViaje(v))} · ${fmtFecha(v.inicio)}</option>`).join('')}</select></label>
-    <div class="grid2">${inp('ciudad', 'Ciudad')}${inp('fecha', 'Fecha', 'date')}</div>
+    <div class="grid2">${inp('ciudad', 'Ciudad')}<label class="field"><span>Fecha (automática)</span><input type="text" id="sf-fecha" class="sol-auto" value="${fmtFecha(todayISO())}" readonly tabindex="-1"></label></div>
     <div class="grid2">${inp('responsable', 'Responsable')}${inp('cedula', 'Cédula', 'text', 'inputmode="numeric"')}</div>
     <div class="grid2">${inp('cliente', 'Cliente', 'text', 'list="dl-clientes"')}${inp('cot', 'COT (opcional)')}</div>
     ${inp('servicio', 'Actividad / servicio', 'text', 'list="dl-proyectos"')}
-    <div class="grid2">${inp('os', 'OS No. (opcional)')}${centrosCosto().length ? `<label class="field"><span>Centro de costo *</span><select data-sf="centroCosto"><option value="">— Elija —</option>${[...new Set([...centrosCosto(), ...(f.centroCosto ? [f.centroCosto] : [])])].map(c => `<option ${c === f.centroCosto ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>` : '<span></span>'}</div>
+    <div class="grid2">${inp('os', 'OS No.')}${centrosCosto().length ? `<label class="field"><span>Centro de costo *</span><select data-sf="centroCosto"><option value="">— Elija —</option>${[...new Set([...centrosCosto(), ...(f.centroCosto ? [f.centroCosto] : [])])].map(c => `<option ${c === f.centroCosto ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>` : '<span></span>'}</div>
     <div class="grid2">${inp('inicio', 'Fecha de salida', 'date')}${inp('fin', 'Fecha de regreso', 'date')}</div>
     <p class="hint" style="margin:-4px 0 0" id="sf-dias">${dias} día${dias === 1 ? '' : 's'} de viaje</p>
     <div class="sol-lins"><div class="sol-lins-h"><b>Conceptos</b><span class="hint" style="margin:0">valor unitario × días</span></div>
@@ -7933,7 +7934,8 @@ async function solEnviar() {
     const prev = SOL.mias[docId];
     if (prev && !['pendiente', 'devuelto'].includes(prev.estado)) throw new Error('Esta solicitud ya fue ' + SOL_EST[prev.estado][0].toLowerCase() + ': no se puede cambiar.');
     const lineas = f.lineas.filter(a => a.c && Number(a.v) > 0 && Number(a.n) > 0).map(a => ({ c: a.c, det: String(a.det || '').trim(), v: Number(a.v), n: Number(a.n) }));
-    if (f.com) Object.assign(f, { servicio: solServicioCom(f), fecha: todayISO(), cot: '', os: '', centroCosto: '', viajeId: '' });
+    f.fecha = todayISO();
+    if (f.com) Object.assign(f, { servicio: solServicioCom(f), cot: '', os: '', centroCosto: '', viajeId: '' });
     const d = { ver: 1, ciudad: f.ciudad.trim(), fecha: f.fecha, responsable: f.responsable.trim(), cedula: String(f.cedula || '').trim(), cliente: f.cliente.trim(), cot: String(f.cot || '').trim(), servicio: f.servicio.trim(), os: String(f.os || '').trim(),
       ...(f.com ? { com: 1, motivo: String(f.motivo || '').trim(), contacto: String(f.contacto || '').trim() } : {}),
       inicio: f.inicio, fin: f.fin || f.inicio, dias: solDias(f.inicio, f.fin), centroCosto: f.centroCosto || '', destino: f.destino === 'tarjeta' ? 'tarjeta' : 'empleado', viajeId: f.viajeId || '', lineas, total: solTotalLin(lineas), firma: S.firma || '' };
