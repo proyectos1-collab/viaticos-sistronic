@@ -4918,7 +4918,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.60 (22/12/2026)';
+const APP_VERSION = '1.62 (22/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -5590,7 +5590,8 @@ function limpiarCentral(d) {
   { const r = o.revLeg || {}, a = r.adm || REV_LEG_BASE; o.revLegDe = { adm: a, ing: r.ing || a };
     // 1.51 (pedido de Andres): las legalizaciones del perfil Comercial las revisa quien aprueba ese perfil ("Lo aprueba"), con cualquier anticipo
     const cid = idComercial(o.perfilesDef), c = cid && o.liderPerfil ? o.liderPerfil[cid] || '' : ''; if (c) o.revLegDe.com = c; }
-  if (o.areas || o.areaDe) {
+  // 1.62: las áreas viejas solo cuentan si todavía no se eligió aprobador por perfil; antes borraban liderDe y todo caía en liderBase (el líder de Ingeniería)
+  if (!o.liderPerfil && (o.areas || o.areaDe)) {
     const A = o.areas || areasBase(); o.liderDe = {};
     for (const [e, a] of Object.entries(o.areaDe || {})) if (A[a] && A[a].lider && A[a].lider !== e) o.liderDe[e] = A[a].lider;
     o.lideres = [...new Set(Object.values(A).map(a => a.lider).filter(Boolean))];
