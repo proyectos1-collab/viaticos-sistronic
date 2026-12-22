@@ -702,10 +702,15 @@ function vPushCfg() {
     <p class="hint" style="margin:0">Notificaciones en el celular y en el PC aunque la app esté cerrada. Las envía el servicio de Apps Script de esta cuenta, sin costo.</p>
     <label class="field"><span>Enlace del servicio (termina en /exec)</span><input id="push-url" inputmode="url" autocapitalize="off" value="${esc(c.url || '')}" placeholder="https://script.google.com/macros/s/…/exec"></label>
     <label class="field"><span>Clave pública de Firebase (certificado push web)</span><input id="push-vapid" autocapitalize="off" value="${esc(c.vapid || '')}"></label>
-    <label class="field"><span>Cuentas de la prueba (separadas por coma)</span><input id="push-prueba" autocapitalize="off" value="${esc((c.prueba || [ADMIN_CORREO]).join(', '))}"></label>
+    <label class="field"><span>Cuentas de la prueba (separadas por coma)</span><input id="push-prueba" autocapitalize="off" value="${esc(c.pruebaTxt != null ? c.pruebaTxt : (c.prueba || [ADMIN_CORREO]).join(', '))}"></label>
     ${PUSH.cfg && PUSH.cfg.todos ? '<div class="note ok" style="margin:0">Activos para todas las cuentas.</div>' : pushListo() ? '<div class="note ok" style="margin:0">En prueba: solo para las cuentas de arriba.</div>' : ''}
     <div class="row"><button class="btn primary" data-act="push-guardar">Guardar para la prueba</button></div></div>`;
 }
+// Lo que se va escribiendo se conserva aunque la pantalla se vuelva a pintar (sincronización, avisos…)
+document.addEventListener('input', e => {
+  const k = { 'push-url': 'url', 'push-vapid': 'vapid', 'push-prueba': 'pruebaTxt' }[e.target && e.target.id]; if (!k) return;
+  PUSH.form = { ...(PUSH.form || PUSH.cfg || {}), [k]: e.target.value };
+});
 async function pushGuardar() {
   const url = ($('#push-url')?.value || '').trim(), vapid = ($('#push-vapid')?.value || '').trim(), prueba = [...new Set(($('#push-prueba')?.value || '').split(/[,;\s]+/).map(x => x.trim().toLowerCase()).filter(correoValido))].slice(0, 20);
   PUSH.form = { url, vapid, prueba };

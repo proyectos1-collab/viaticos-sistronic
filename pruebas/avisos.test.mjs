@@ -99,8 +99,10 @@ await pm.evaluate(() => { tab = 'config'; render(); });
 t('el administrador ve la sección', await pm.evaluate(() => !!document.querySelector('#push-cfg')));
 await pm.fill('#push-url', 'https://malo.com/exec'); await pm.fill('#push-vapid', VAPID); await pm.click('[data-act="push-guardar"]');
 t('no acepta un enlace que no sea de Apps Script', await pm.evaluate(() => !PUSH.cfg));
-await pm.fill('#push-url', URL_S); await pm.click('[data-act="push-guardar"]');
-t('al guardar, su equipo queda registrado', await hasta(pm, () => PUSH.estado === 'ok') && Object.values(await leeEq(ADM) || {}).some(x => x.tok === 'tok-87'));
+await pm.fill('#push-url', URL_S); await pm.evaluate(() => render());
+t('lo escrito se conserva si la pantalla se vuelve a pintar', await pm.inputValue('#push-url') === URL_S && await pm.inputValue('#push-vapid') === VAPID);
+await pm.click('[data-act="push-guardar"]');
+t('al guardar, su equipo queda registrado', await hasta(pm, () => PUSH.estado === 'ok') && Object.values(await leeEq(ADM) || {}).some(x => x.tok === 'tok-87'), await pm.evaluate(() => JSON.stringify({ e: PUSH.estado, m: PUSH.msg, c: PUSH.cfg, p: notiPermiso(), t: $('#toast').textContent })));
 if (SHOT) { await pm.evaluate(() => { document.activeElement?.blur(); render(); }); await pm.locator('#push-cfg').screenshot({ path: path.join(SHOT, '1-configuracion.png') }); await pm.locator('[data-act="push-probar"]').locator('xpath=ancestor::div[contains(@class,"card")]').screenshot({ path: path.join(SHOT, '2-notificaciones.png') }); }
 await pm.click('[data-act="push-probar"]'); t('botón de prueba', await hasta(pm, () => /✔/.test(PUSH.prueba)) && llamadas.some(x => x.c === 'prueba'));
 
@@ -116,7 +118,8 @@ t('tocar el aviso con la app cerrada abre esa solicitud', await hasta(pt, x => m
 await pt.evaluate(() => fbSalir()); t('al cerrar sesión el equipo deja de recibir', await hasta(pt, () => BORRADOS > 0 && !localStorage.getItem('push:cuenta')));
 
 /* ---------- 3. sw.js muestra el aviso ---------- */
-const ctx = await b.newContext({ permissions: ['notifications'] }), pw = await ctx.newPage(), cdp = await ctx.newCDPSession(pw);
+// el Chromium recortado que usa Playwright por defecto no muestra notificaciones: aquí se usa el completo
+const b2 = await chromium.launch({ channel: 'chromium' }), ctx = await b2.newContext({ permissions: ['notifications'] }), pw = await ctx.newPage(), cdp = await ctx.newCDPSession(pw);
 await cdp.send('ServiceWorker.enable'); const regs = []; cdp.on('ServiceWorker.workerRegistrationUpdated', e => regs.push(...e.registrations));
 await pw.goto('http://localhost:8794/vendor/jsqr.min.js');
 t('la librería de avisos carga en el navegador', await pw.evaluate(async () => (await import('/vendor/firebase-avisos.mjs')).isSupported()));
@@ -125,4 +128,4 @@ await cdp.send('ServiceWorker.deliverPushMessage', { origin: 'http://localhost:8
 const nt = await pw.evaluate(async () => { const r = await navigator.serviceWorker.ready; for (let i = 0; i < 30; i++) { const l = await r.getNotifications(); if (l.length) return { t: l[0].title, b: l[0].body, d: l[0].data, g: l[0].tag }; await new Promise(z => setTimeout(z, 200)); } });
 t('sw.js muestra el aviso que llega', nt && nt.t === 'Hola' && nt.b === 'Prueba' && nt.d.noti === 'S1' && nt.g === 'viaticos-S1', JSON.stringify(nt));
 t('sin errores en la app', !errs.length, errs.join(' | '));
-console.log(`\n${ok} bien, ${mal} mal`); await b.close(); srv.close(); await env.cleanup(); process.exit(mal ? 1 : 0);
+console.log(`\n${ok} bien, ${mal} mal`); await b2.close(); await b.close(); srv.close(); await env.cleanup(); process.exit(mal ? 1 : 0);
