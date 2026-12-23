@@ -69,8 +69,20 @@ const X = await p.evaluate(async bueno => {
 t('se corrigió una sola vez el Excel de la LG-0012', X.n === 1 && X.id === 'xl-k2', JSON.stringify(X));
 t('quedó idéntico al correcto en todas sus hojas, con firma, LG y protección', X.n && !X.dif.length && X.lg, JSON.stringify(X));
 excel = Buffer.from(await p.evaluate(() => SUB[0] ? SUB[0][1] : []));
-const otra = await p.evaluate(async () => { const n = SUB.length; FICHAS_DRIVE.clear(); CONS_ARREGLADOS.clear(); vFichaDetalle(ADM.fichas.find(x => x.cons === 'LG-0012')); await new Promise(r => setTimeout(r, 2500)); return SUB.length - n; });
+const otra = await p.evaluate(async () => { const n = SUB.length; FICHAS_DRIVE.clear(); CONS_ARREGLADOS.clear(); delete CORTE_XL[ADM.fichas.find(x => x.cons === 'LG-0012').id]; vFichaDetalle(ADM.fichas.find(x => x.cons === 'LG-0012')); await new Promise(r => setTimeout(r, 2500)); return SUB.length - n; });
 t('si se vuelve a abrir, ya no hay nada que cambiar', otra === 0 && bajadas >= 2, String([otra, bajadas]));
+// 1.69: se ve en pantalla si quedó, y si no, por qué
+const ver = () => p.evaluate(() => $('#corte-xl').innerText.replace(/\s+/g, ' '));
+const abrirF = v => p.evaluate(async v => { const f = ADM.fichas.find(x => x.cons === 'LG-0012'); GW.valido = () => v; delete CORTE_XL[f.id]; FICHAS_DRIVE.clear(); ADM.abierta = f.id; $('#main').innerHTML = vFichaDetalle(f); await new Promise(r => setTimeout(r, 300)); }, v);
+await abrirF(true); await p.waitForFunction(() => /ya está corregido/.test($('#corte-xl').innerText), null, { timeout: 8000 }).catch(() => {});
+t('1.69: dice que el Excel ya está corregido', /ya está corregido/.test(await ver()), await ver());
+await abrirF(false); t('1.69: sin permiso de Google no lo intenta solo y ofrece el botón', /Toque el botón/.test(await ver()) && await p.locator('[data-act="corte-xl"]').count() === 1, await ver());
+const guardado = excel; excel = null; await p.evaluate(() => { GW.valido = () => true; });
+await p.evaluate(() => $('[data-act="corte-xl"]').click()); await p.waitForFunction(() => /No se pudo/.test($('#corte-xl').innerText), null, { timeout: 8000 }).catch(() => {});
+t('1.69: si falla dice el motivo y deja reintentar', /No se pudo corregir el Excel de Drive: .+Corregir el Excel/.test(await ver()), await ver());
+if (OUT) { await p.evaluate(() => $('#corte-xl').scrollIntoView({ block: 'center' })); await p.screenshot({ path: OUT + '/2-aviso.png' }); }
+excel = guardado; await p.evaluate(() => $('[data-act="corte-xl"]').click()); await p.waitForFunction(() => /ya está corregido/.test($('#corte-xl').innerText), null, { timeout: 8000 }).catch(() => {});
+t('1.69: al reintentar queda corregido', /ya está corregido/.test(await ver()), await ver());
 const cola = await p.evaluate(async () => { const l = []; await Promise.all([1, 2].map(i => editarExcelDrive('xl-k2', async () => { l.push('a' + i); await new Promise(r => setTimeout(r, 100)); l.push('b' + i); return false; }, true))); return l.join(); });
 t('dos cambios al mismo Excel van uno detrás del otro', cola === 'a1,b1,a2,b2', cola);
 t('sin errores en la página', !errs.length, errs.join(' | '));
