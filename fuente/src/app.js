@@ -4813,10 +4813,27 @@ async function corteSinDeuda(zip) {
   return true;
 }
 const CONS_ARREGLADOS = new Set(), FICHAS_DRIVE = new Set(); // legalizaciones cuyo Excel ya se revisó al abrirlas
-async function corteArreglarDrive(f) {
+/* 1.69: en la pantalla se ve si el Excel ya quedó corregido o por qué no, con un botón para volver a intentar (con ese toque Google deja
+   renovar el permiso, que dura una hora). */
+const CORTE_XL = {};
+function vCorteXL(f) {
+  const x = CORTE_XL[f.id]; if (!x) return '<div id="corte-xl"></div>';
+  const b = '<div class="row" style="margin-top:6px"><button class="btn primary" data-act="corte-xl">Corregir el Excel</button></div>';
+  return `<div id="corte-xl">${x.e === 'va' ? '<div class="note"><span class="spin"></span> Corrigiendo el Excel de Drive…</div>' : x.e === 'ok' ? '<div class="note ok">✔ El Excel de Drive ya está corregido. Si lo tenía abierto o descargado, ciérrelo y ábralo otra vez con el botón de arriba.</div>'
+    : x.e === 'google' ? `<div class="note">El Excel de Drive todavía trae la deuda del corte anterior. Toque el botón para corregirlo.${b}</div>` : `<div class="note">⚠ No se pudo corregir el Excel de Drive: ${esc(x.msg)}${b}</div>`}</div>`;
+}
+async function corteArreglarDrive(f, tocado) {
   if (!f.d.corteAnt || !puede('apL')) return;
-  let n = 0; for (const a of (f.d.archivos || []).filter(a => a.id && !a.pdf && /\.xlsx$/i.test(a.nombre || '') && !/^Resumen de cortes/i.test(a.nombre || ''))) if (await editarExcelDrive(a.id, corteSinDeuda, true) !== false) n++;
-  if (n) toast('✔ El Excel de Drive quedó solo con lo de este corte');
+  const poner = (e, msg) => { CORTE_XL[f.id] = { e, msg }; const el = $('#corte-xl'); if (el && ADM.abierta === f.id) el.outerHTML = vCorteXL(f); };
+  if ((CORTE_XL[f.id] || {}).e === 'va') return;
+  if (!GW.valido() && !tocado) return poner('google');
+  poner('va');
+  try {
+    await GW.pedir();
+    const xs = (f.d.archivos || []).filter(a => a.id && !a.pdf && /\.xlsx$/i.test(a.nombre || '') && !/^Resumen de cortes/i.test(a.nombre || '')); if (!xs.length) throw new Error('la legalización no tiene un Excel en Drive');
+    for (const a of xs) await editarExcelDrive(a.id, corteSinDeuda, true);
+    poner('ok');
+  } catch (e) { console.warn('Excel del corte', e); poner('mal', (e && e.message) || 'falló la conexión'); }
 }
 async function consArreglarDrive(f) {
   if (!f || !f.cons || CONS_ARREGLADOS.has(f.id) || !puede('apL')) return; CONS_ARREGLADOS.add(f.id);
@@ -4827,7 +4844,7 @@ async function consArreglarDrive(f) {
 // 1.66: por revisar y con las cuentas de antes (traslados o cruces adentro): la app de la persona la pone al día sola (legPonerAlDia)
 const fichaVieja = f => f.p.estado === 'pendiente' && !f.d.cuentas && f.d.clase !== 'final' && ((f.d.descuentos || []).length > 0 || (f.d.anticipos || []).some(a => /^Gastos pagados con el anticipo de /.test(a.nota || '')));
 function vFichaDetalle(f) {
-  if (!FICHAS_DRIVE.has(f.id)) { FICHAS_DRIVE.add(f.id); setTimeout(() => consArreglarDrive(f).then(() => corteArreglarDrive(f)).catch(e => { FICHAS_DRIVE.delete(f.id); console.warn('Excel del corte', e); }), 0); }
+  if (!FICHAS_DRIVE.has(f.id)) { FICHAS_DRIVE.add(f.id); setTimeout(() => (GW.valido() ? consArreglarDrive(f) : Promise.resolve()).then(() => corteArreglarDrive(f)), 0); }
   const d = f.d, p = f.p, fila = (k, x) => x === '' || x == null ? '' : `<tr><td>${esc(k)}</td><td><b>${x}</b></td></tr>`;
   let h = `<button class="btn adm-volver" data-act="adm-volver">← Volver a la lista</button>
   <div class="card adm-cab"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:nowrap"><b>${esc(d.tipoLeg)}${f.cons ? ' · ' + esc(f.cons) : ''}</b><span class="chip ${legEst(f)[1]}">${legEst(f)[0].toUpperCase()}</span></div>
@@ -4842,7 +4859,7 @@ function vFichaDetalle(f) {
   if (d.extra && d.extra.length) h += `<div class="note">💱🚗 <b>Gastos calculados (moneda extranjera o kilometraje):</b><br>${d.extra.map(x => `${esc(fmtFecha(x.fecha))} · ${esc(x.desc)}: ${fmtCOP(x.valor)} = ${esc(x.txt)}`).join('<br>')}</div>`;
   if (d.fdup && d.fdup.length) h += `<div class="note dup">⚠ <b>${d.fdup.length === 1 ? 'Una factura de esta legalización también la registró otra persona' : d.fdup.length + ' facturas de esta legalización también las registró otra persona'}:</b><br>${d.fdup.map(x => `Factura ${esc(x.factura)} de ${esc(x.proveedor)} por ${fmtCOP(x.valor)}: también la tiene ${esc(x.quien)}`).join('<br>')}</div>`;
   if (d.descuentos && d.descuentos.length) h += `<h2>De dónde sale el anticipo para este viaje</h2><div class="card">${vDescuentosAnt(d)}</div>`;
-  if (d.corteAnt) h += `<div class="hint corte-ant">El corte anterior quedó con <b>${fmtCOP(d.corteAnt)}</b> a favor del trabajador. Se paga o se cruza con esa legalización; aquí no se suma.</div>`;
+  if (d.corteAnt) h += `<div class="hint corte-ant">El corte anterior quedó con <b>${fmtCOP(d.corteAnt)}</b> a favor del trabajador. Se paga o se cruza con esa legalización; aquí no se suma.</div>${vCorteXL(f)}`;
   if (fichaVieja(f)) h += '<div class="note" id="leg-vieja">Se envió con las cuentas de antes. No hay que devolverla: se actualiza sola, con el anticipo completo y solo sus gastos, cuando la persona abra la app con internet. Después se puede revisar.</div>';
   { const cs = cruDeViaje(duenoFicha(f), d); if (cs.length && d.clase !== 'parcial') h += vCruL({ valor: sum(cs, x => x.valor), legs: cs.map(x => ({ cons: (String(x.leg_txt || '').match(/LG-\d+/) || [])[0] || '' })) }); }
   if (d.lineas) h += `<h2>Formato FO-AD-03</h2><div class="tbl-wrap"><table><tr><th>Concepto</th><th class="r">Cant.</th><th>Factura</th><th class="r">Valor</th></tr>${d.lineas.map(l => `<tr><td>${esc(l.d)}</td><td class="r">${l.n}</td><td>${esc(l.f)}</td><td class="r">${fmtCOP(l.t)}</td></tr>`).join('')}<tr class="tot"><td colspan="3"><b>Total</b></td><td class="r"><b>${fmtCOP(d.total)}</b></td></tr></table></div>`;
@@ -5108,7 +5125,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.68 (23/12/2026)';
+const APP_VERSION = '1.69 (23/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -8649,6 +8666,7 @@ document.addEventListener('click', async e => {
     case 'adm-login': GW.pedir().then(() => { ADM.error = ''; admCargar(); }).catch(e => toast(e.message)); break;
     case 'adm-abrir': ADM.abierta = t.dataset.id; ADM.devolviendo = false; ADM.ncEditando = false; ADM.ncMsg = ''; render(); window.scrollTo(0, 0); break;
     case 'adm-volver': ADM.abierta = ''; ADM.devolviendo = false; ADM.ncEditando = false; ADM.ncMsg = ''; render(); window.scrollTo(0, 0); break;
+    case 'corte-xl': { const f = ADM.fichas.find(x => x.id === ADM.abierta); if (f) corteArreglarDrive(f, true); break; }
     case 'adm-link': { const f = ADM.fichas.find(x => x.id === ADM.abierta); if (!f) break; const u = t.dataset.i === 'carpeta' ? f.d.carpetaLink : (f.d.archivos[Number(t.dataset.i)] || {}).link; if (u) Android.openUrl(u); break; }
     case 'adm-aprobar': admDecidir('aprobado', ''); break;
     case 'adm-devolver': ADM.devolviendo = true; render(); setTimeout(() => { const x = $('#adm-nota'); if (x) { x.focus(); x.scrollIntoView({ block: 'center' }); } }, 50); break;
