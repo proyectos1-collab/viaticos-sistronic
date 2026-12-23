@@ -1048,8 +1048,9 @@ function anticiposDe(v) {
    proyecto (el más antiguo con saldo). Queda en el gasto: g.antDe = viaje dueño del anticipo, g.antMonto = valor cubierto.
    El gasto sigue en la legalización de su viaje; el anticipo "se mueve" con él: el dueño lo descuenta y el viaje lo recibe.
    1.66 (pedido de Andres, caso Jaime): la app ya no reparte anticipos sola. Cada legalización lleva su anticipo completo y solo sus gastos, y
-   Administración decide después qué saldo se cruza con qué anticipo. Un traslado viejo solo cuenta si alguna de las dos legalizaciones ya se revisó. */
-const revAprob = x => !!(x && x.revision && x.revision.estado === 'aprobado');
+   Administración decide después qué saldo se cruza con qué anticipo. Un traslado viejo solo cuenta si alguna de las dos legalizaciones se revisó con las cuentas
+   de antes (las que se revisan con las nuevas llevan revision.cta = 2). */
+const revAprob = x => !!(x && x.revision && x.revision.estado === 'aprobado' && !x.revision.cta);
 const trasVale = (g, x) => !!g.antDe && Number(g.antMonto) > 0 && (revAprob(x) || revAprob(corteDeGasto(g)) || revAprob(S.viajes.find(y => y.id === g.antDe)));
 const nomViaje = x => x ? tituloViaje(x).replace('🧰 ', '') : 'otro viaje';
 function movimientosAnt(v) {
@@ -1186,7 +1187,7 @@ function cruceMemo() {
 function cruceDe(v) {
   if (!v || v._corte || !S) return null;
   const v0 = S.viajes.find(x => x.id === v.id); if (!v0) return null;
-  if (!viajeAbierto(v0) && v0.cruce && Number(v0.cruce.valor) > 0) return v0.cruce; // enviada antes de la 1.66
+  if (revAprob(v0) && v0.cruce && Number(v0.cruce.valor) > 0) return v0.cruce; // revisada antes de la 1.66
   const c = cruceMemo()[v0.id]; return c && c.valor > 0 ? c : null;
 }
 const cruceValor = v => { const c = cruceDe(v); return c ? Number(c.valor) || 0 : 0; };
@@ -5526,7 +5527,7 @@ function datosFicha(d) {
     servicios: esServ(v0), trabajador: v0.trabajador || '', cedula: v0.cedula || '', email: correoActual(), cliente: v0.cliente || '', cot: v0.cot || '', os: v0.os || '', servicio: v0.servicio || '', ciudad: v0.ciudad || '',
     inicio: v.inicio || '', fin: v.fin || '', enviado: new Date().toISOString(), archivos: [...(d.archivos || []), ...pdfSubidos.map(p => ({ ...p, pdf: true }))], carpetaLink: d.carpetaLink || '', ruta: d.ruta || '' };
   { const ta = totalesAnticipo(v0); base.anticipos = anticiposYMov(v0).filter(a => a.mov !== 'usado').map(a => ({ fecha: a.fecha || '', valor: Number(a.valor) || 0, destino: a.destino === 'tarjeta' ? 'tarjeta' : 'empleado', nota: a.nota || '' })); base.antEmpleado = ta.empleado; base.antTarjeta = ta.tarjeta; }
-  base.centro = v0.centroCosto || '';
+  base.centro = v0.centroCosto || ''; base.cuentas = 2; // 1.66: anticipo completo y solo los gastos del viaje
   { const C = solComparar(v0); if (C) base.sol = { cons: C.cons, sol: C.sol, leg: C.leg }; }
   base.nGastos = conValor(v).length; base.nFotos = v.gastos.filter(g => g.foto).length;
   { const fd = conValor(v).filter(g => g.fdup); if (fd.length) base.fdup = fd.map(g => ({ factura: g.factura || '', proveedor: g.proveedor || g.razon || '', valor: Number(g.valor) || 0, quien: quienTq(g.fdup) })); }
@@ -5607,6 +5608,7 @@ async function aplicarDecisiones(l) {
       if (p.clase === 'final' || !k) hubo = aplicar(v, () => { marcarRevision(v, p.estado, p.nota || ''); v.revision.fecha = p.decididoEn; v.revision.por = p.decididoPor || ''; }) || hubo;
       if (k) hubo = aplicar(k, () => { k.revision = { estado: p.estado, nota: p.nota || '', fecha: p.decididoEn, por: p.decididoPor || '' }; }) || hubo;
       if (f._aprob) for (const o of [p.clase === 'final' || !k ? v : null, k].filter(Boolean)) if (o.revision && o.revision.estado === 'aprobado' && (o.revision.firmaAprob !== f._aprob.firma || o.revision.fecha !== p.decididoEn || (o.revision.cons || '') !== (f._aprob.cons || ''))) { o.revision.firmaAprob = f._aprob.firma; o.revision.aprobNombre = f._aprob.nombre || ''; o.revision.fecha = p.decididoEn; o.revision.por = p.decididoPor || o.revision.por || ''; o.revision.rev = !!f._aprob.rev; o.revision.cons = f._aprob.cons || ''; if (o.revision.cons && o === v && p.clase !== 'corte') v.consecutivo = o.revision.cons; firmas++; }
+      if (p.cta && p.estado === 'aprobado') for (const o of [p.clase === 'final' || !k ? v : null, k].filter(Boolean)) if (revAprob(o)) { o.revision.cta = 2; firmas++; } // 1.66: revisada con las cuentas nuevas
       if (hubo) cambios.push(`${p.estado === 'aprobado' ? (f._aprob && f._aprob.rev ? '✔ Revisada' + (f._aprob.cons ? ' ' + f._aprob.cons : '') : '✔ Aprobada') : '↩ Devuelta'}: ${k && p.clase !== 'final' ? nombreCorte(k) + ' de ' : ''}${tituloViaje(v).replace('🧰 ', '')}${quien ? ' (' + quien + ')' : ''}`);
     }
   if (cambios.length || firmas) { await guardar(); render(); if (cambios.length) toast(cambios.join(' · ')); }
@@ -5743,8 +5745,8 @@ async function consArreglarDrive(f) {
   let n = 0; for (const a of xs) { try { if (await editarExcelDrive(a.id, zip => consEnCuadro(zip, f.cons)) !== false) n++; } catch (e) { console.warn('consecutivo en el cuadro', e); } }
   if (n) toast(`✔ El consecutivo ${f.cons} quedó dentro del cuadro en el Excel de Drive`);
 }
-// 1.66: por revisar y con las cuentas de antes (traslados o cruces adentro): hay que devolverla para que salga con el anticipo completo
-const fichaVieja = f => f.p.estado === 'pendiente' && ((f.d.descuentos || []).length > 0 || (f.d.anticipos || []).some(a => /^Gastos pagados con el anticipo de /.test(a.nota || '')));
+// 1.66: por revisar y con las cuentas de antes (traslados o cruces adentro): la app de la persona la pone al día sola (legPonerAlDia)
+const fichaVieja = f => f.p.estado === 'pendiente' && !f.d.cuentas && f.d.clase !== 'final' && ((f.d.descuentos || []).length > 0 || (f.d.anticipos || []).some(a => /^Gastos pagados con el anticipo de /.test(a.nota || '')));
 function vFichaDetalle(f) {
   setTimeout(() => consArreglarDrive(f), 0);
   const d = f.d, p = f.p, fila = (k, x) => x === '' || x == null ? '' : `<tr><td>${esc(k)}</td><td><b>${x}</b></td></tr>`;
@@ -5761,7 +5763,7 @@ function vFichaDetalle(f) {
   if (d.extra && d.extra.length) h += `<div class="note">💱🚗 <b>Gastos calculados (moneda extranjera o kilometraje):</b><br>${d.extra.map(x => `${esc(fmtFecha(x.fecha))} · ${esc(x.desc)}: ${fmtCOP(x.valor)} = ${esc(x.txt)}`).join('<br>')}</div>`;
   if (d.fdup && d.fdup.length) h += `<div class="note dup">⚠ <b>${d.fdup.length === 1 ? 'Una factura de esta legalización también la registró otra persona' : d.fdup.length + ' facturas de esta legalización también las registró otra persona'}:</b><br>${d.fdup.map(x => `Factura ${esc(x.factura)} de ${esc(x.proveedor)} por ${fmtCOP(x.valor)}: también la tiene ${esc(x.quien)}`).join('<br>')}</div>`;
   if (d.descuentos && d.descuentos.length) h += `<h2>De dónde sale el anticipo para este viaje</h2><div class="card">${vDescuentosAnt(d)}</div>`;
-  if (fichaVieja(f)) h += '<div class="note" id="leg-vieja">Se envió antes de la versión 1.66. Devuélvala para que la persona la reenvíe con el anticipo completo y solo sus gastos; el cruce lo hace después Administración.</div>';
+  if (fichaVieja(f)) h += '<div class="note" id="leg-vieja">Se envió con las cuentas de antes. No hay que devolverla: se actualiza sola, con el anticipo completo y solo sus gastos, cuando la persona abra la app con internet. Después se puede revisar.</div>';
   { const cs = cruDeViaje(duenoFicha(f), d); if (cs.length && d.clase !== 'parcial') h += vCruL({ valor: sum(cs, x => x.valor), legs: cs.map(x => ({ cons: (String(x.leg_txt || '').match(/LG-\d+/) || [])[0] || '' })) }); }
   if (d.lineas) h += `<h2>Formato FO-AD-03</h2><div class="tbl-wrap"><table><tr><th>Concepto</th><th class="r">Cant.</th><th>Factura</th><th class="r">Valor</th></tr>${d.lineas.map(l => `<tr><td>${esc(l.d)}</td><td class="r">${l.n}</td><td>${esc(l.f)}</td><td class="r">${fmtCOP(l.t)}</td></tr>`).join('')}<tr class="tot"><td colspan="3"><b>Total</b></td><td class="r"><b>${fmtCOP(d.total)}</b></td></tr></table></div>`;
   if (d.cortes) h += `<h2>Cortes del proyecto</h2><div class="tbl-wrap"><table><tr><th>Corte</th><th class="r">Gastos</th><th class="r">Legalizado</th><th class="r">Saldo</th><th>Estado</th></tr>${d.cortes.map(c => `<tr><td>${esc(c.nombre)}</td><td class="r">${c.n}</td><td class="r">${fmtCOP(c.total)}</td><td class="r">${fmtCOP(c.saldo)}</td><td>${esc(c.estado)}</td></tr>`).join('')}</table></div>`;
@@ -7109,9 +7111,41 @@ function fbEscucharMisLegs() {
   FBX.subs.push(M.onSnapshot(M.query(M.collection(FBX.db, 'legalizaciones'), M.where('email', '==', email)), sn => {
     { const o = {}; sn.forEach(d => { o[d.id] = { ...d.data(), _id: d.id }; }); MIS_LEGS = o; if (tab === 'admin' && admVista === 'pagos' && !vePagos()) render(); else { try { pintarMenu(); } catch {} iniRepintar(); } }
     try { const t = []; sn.forEach(d => t.push({ ...d.data(), _id: d.id })); notiMisLegs(t); } catch (e) { console.error(e); }
-    const l = [], ncs = []; sn.forEach(d => { const x = d.data(); if (x.estado === 'aprobado' && x.nc && x.nc.num) ncs.push(x); if (/^(aprobado|devuelto)$/.test(x.estado) && x.decididoEn) l.push({ p: { viajeId: x.viajeId, corteId: x.corteId || '', clase: x.clase, estado: x.estado, nota: x.nota || '', decididoPor: x.decididoPor || '', decididoEn: x.decididoEn }, ap: x.aprob && x.aprob.firma && /^data:image\/png;base64,/.test(x.aprob.firma) ? { ...x.aprob, rev: x.ruta ? 1 : 0, cons: x.cons || '' } : null }); });
-    (l.length ? aplicarDecisiones(l) : Promise.resolve()).then(() => aplicarNC(ncs)).catch(console.error);
+    const l = [], ncs = []; sn.forEach(d => { const x = d.data(); if (x.estado === 'aprobado' && x.nc && x.nc.num) ncs.push(x); if (/^(aprobado|devuelto)$/.test(x.estado) && x.decididoEn) l.push({ p: { viajeId: x.viajeId, corteId: x.corteId || '', clase: x.clase, estado: x.estado, nota: x.nota || '', decididoPor: x.decididoPor || '', decididoEn: x.decididoEn, cta: /"cuentas":2/.test(x.d || '') }, ap: x.aprob && x.aprob.firma && /^data:image\/png;base64,/.test(x.aprob.firma) ? { ...x.aprob, rev: x.ruta ? 1 : 0, cons: x.cons || '' } : null }); });
+    (l.length ? aplicarDecisiones(l) : Promise.resolve()).then(() => aplicarNC(ncs)).catch(console.error).then(() => programarAlDia(6000));
   }, e => console.warn('mis legalizaciones', e)));
+}
+/* 1.66 (pedido de Andres: actualizar lo de Jaime sin devolvérselo): lo que la persona ya envió y sigue por revisar con las cuentas de antes se pone
+   al día solo desde su app: mismo Excel de Drive (mismo enlace) y misma ficha, con el anticipo completo y solo sus gastos. Sigue enviada, con su
+   misma fecha y sin avisos nuevos. No toca lo revisado ni lo cerrado. Si algo no coincide con lo que se envió, no la cambia. */
+let AL_DIA = null, alDiaTimer = null;
+const legsViejas = () => Object.values(MIS_LEGS).filter(L => L.email === correoActual() && L.estado === 'pendiente').map(L => { try { return { L, d: fichaNorm(JSON.parse(L.d)) }; } catch { return null; } }).filter(x => x && fichaVieja({ p: { estado: 'pendiente' }, d: x.d }));
+function programarAlDia(ms = 60000) {
+  clearTimeout(alDiaTimer); if (!S || !vivoActivo() || !legsViejas().length) return;
+  alDiaTimer = setTimeout(() => legPonerAlDia().catch(e => console.warn('legalizaciones al día', e)).then(() => programarAlDia()), ms);
+}
+async function legPonerAlDia() {
+  if (AL_DIA || driveSubiendo || !S || !fbListo() || !vivoActivo() || !navigator.onLine || !GW.valido()) return 0;
+  AL_DIA = true; let n = 0;
+  try {
+    for (const { L, d } of legsViejas()) {
+      try {
+        const v = S.viajes.find(x => x.id === L.viajeId), k = v && L.corteId ? cortesDe(v).find(x => x.id === L.corteId) : null; if (!v || (L.corteId && !k)) continue;
+        const r = (k || v).revision; if (!r || r.estado !== 'enviado') continue;
+        const xl = (d.archivos || []).find(a => a.id && !a.pdf && /\.xlsx$/i.test(a.nombre || '')); if (!xl) continue;
+        const base = datosFicha({ ctx: { viajeId: v.id, corteId: L.corteId || '', tipo: k ? 'corte' : 'xlsx' } });
+        if (!base || base.nGastos !== d.nGastos || Math.round(base.total) !== Math.round(d.total)) { console.warn('legalización sin poner al día: no coincide con lo enviado', L._id); continue; }
+        const datos = { ...base, enviado: d.enviado, envios: d.envios, archivos: d.archivos, carpetaLink: d.carpetaLink || '', ruta: d.ruta || '' };
+        const { blob } = await exportarExcel(true, k ? vistaCorte(v, k) : vistaAbierta(v));
+        const bytes = await zipCrcFix(new Uint8Array(await blob.arrayBuffer()));
+        await conArchivoLibre(xl.id, () => GW.api('PATCH', `https://www.googleapis.com/upload/drive/v3/files/${xl.id}?uploadType=media&supportsAllDrives=true&fields=id`, new Blob([bytes], { type: XLSX_MIME }), XLSX_MIME), 'Archivo actualizado por la app Viáticos Sistronic. No modificar.');
+        await FBX.M.setDoc(FBX.M.doc(FBX.db, 'legalizaciones', L._id), { d: JSON.stringify(datos), estado: 'pendiente', enviadoSrv: FBX.M.serverTimestamp() }, { merge: true });
+        n++;
+      } catch (e) { console.warn('legalización sin poner al día', L._id, e); }
+    }
+  } finally { AL_DIA = null; }
+  if (n) toast(n === 1 ? 'Se actualizó una legalización enviada' : `Se actualizaron ${n} legalizaciones enviadas`);
+  return n;
 }
 // Trabajador: la nota contable que puso contabilidad queda en la revisión del viaje (o del corte) y sale en su Excel
 async function aplicarNC(ncs) {
@@ -7137,7 +7171,7 @@ function admUnir() {
     if (f0 && String(f0.p.enviado) > String(L.enviado)) continue;
     const p = { viaticosFicha: '1', fichaId: L.fichaId, viajeId: L.viajeId, corteId: L.corteId, clase: L.clase, estado: L.estado, enviado: L.enviado, envios: String(L.envios || 1), nota: L.nota || '', decididoPor: L.decididoPor || '', decididoEn: L.decididoEn || '', firmado: L.firmado || '' };
     const pf = f0 && String(f0.p.decididoEn || '') > String(L.decididoEn || '') ? f0.p : f0 ? { ...f0.p, ...p } : p;
-    m.set(L.driveId, { id: L.driveId, p: pf, d: f0 && f0.p.enviado === L.enviado ? fichaNorm(f0.d) : d, dueño: f0 ? f0.dueño : { emailAddress: L.email, displayName: L.nombre || L.email }, fs: L._id, ruta: L.ruta || '', aprobFs: L.aprob && L.aprob.nombre ? { nombre: L.aprob.nombre } : null, num: Number(L.num) || 0, cons: L.cons || '', nc: L.estado === 'aprobado' && L.nc && L.nc.num ? L.nc : null, colab: Array.isArray(L.colab) ? L.colab : [], colabRes: Array.isArray(L.colabRes) ? L.colabRes : [] });
+    m.set(L.driveId, { id: L.driveId, p: pf, d: f0 && f0.p.enviado === L.enviado && !(d.cuentas && !f0.d.cuentas) ? fichaNorm(f0.d) : d, dueño: f0 ? f0.dueño : { emailAddress: L.email, displayName: L.nombre || L.email }, fs: L._id, ruta: L.ruta || '', aprobFs: L.aprob && L.aprob.nombre ? { nombre: L.aprob.nombre } : null, num: Number(L.num) || 0, cons: L.cons || '', nc: L.estado === 'aprobado' && L.nc && L.nc.num ? L.nc : null, colab: Array.isArray(L.colab) ? L.colab : [], colabRes: Array.isArray(L.colabRes) ? L.colabRes : [] });
   }
   ADM.fichas = [...m.values()].filter(f => !histOculto(f.id)).sort((a, b) => String(b.p.enviado).localeCompare(String(a.p.enviado)));
 }
