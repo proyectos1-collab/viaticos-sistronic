@@ -53,7 +53,13 @@ const cruzar = async (p, e, viaje, valor) => {
   let ja = await p.evaluate(e => { const x = antPersonas().find(y => y.u.email === e); return x && { leg: x.t.legalizado, pend: x.t.pendiente, cru: x.t.cruzado, vA: x.vs.find(v => v.id === 'vA'), vB: x.vs.find(v => v.id === 'vB') }; }, JA);
   t('el viaje revisado de Jaime cuenta como legalizado', ja && ja.vA.legalizado === 400000 && ja.vA.pendiente === 0 && ja.vA.estado === 'revisada', JSON.stringify(ja && ja.vA));
   t('el anticipo nuevo de $500.000 NO se cruza solo (caso Sebastián)', ja && !ja.vB.cruzado && ja.vB.pendiente === 500000 && !ja.cru, JSON.stringify(ja && ja.vB));
-  await p.evaluate(() => { cfgAbierta = true; abrirAdmin('pagos'); }); await p.waitForTimeout(500);
+  // 1.68: se ve lo que de verdad legalizó, no lo que cabía en el anticipo
+  const verAnt = async () => { await p.evaluate(e => { cfgAbierta = true; ANTV.per = e; abrirAdmin('anticipos'); }, JA); await p.waitForTimeout(300); return p.evaluate(() => $('#main').innerText.replace(/\u00a0/g, ' ')); };
+  let tx = await verAnt();
+  t('1.68: la LG-0005 muestra Legalizado $718.002 y $318.002 a favor', /HS-18[\s\S]*Entregado \$ 400\.000\s+Legalizado \$ 718\.002\s+Sin legalizar \$ 0\s+A favor de la persona \$ 318\.002/.test(tx), tx);
+  t('1.68: el total de Jaime también (entregado $900.000, legalizado $718.002, sin legalizar $500.000)', /Entregado \$ 900\.000 · Legalizado \$ 718\.002/.test(tx) && /tienen? hoy\)\s+\$ 500\.000/i.test(tx), tx);
+  if (OUT) await p.screenshot({ path: OUT + '/1-anticipos-jaime.png', fullPage: true });
+  await p.evaluate(() => { ANTV.per = ''; cfgAbierta = true; abrirAdmin('pagos'); }); await p.waitForTimeout(500);
   let pg = await p.evaluate(() => Object.fromEntries(pagLista().map(x => [x.e.split('@')[0], [x.debe, x.cruzado, x.espera]])));
   t('sin cruzar: Jaime tiene $318.002 a favor (en espera)', JSON.stringify(pg.jaime) === '[318002,0,500000]', JSON.stringify(pg));
   t('sin cruzar: Pedro tiene $100.000 a favor (en espera)', JSON.stringify(pg.pedro) === '[100000,0,30000]', JSON.stringify(pg));
@@ -72,6 +78,10 @@ const cruzar = async (p, e, viaje, valor) => {
   t('Ana sigue igual ($63.000 por pagar)', JSON.stringify(pg.ana) === '[63000,0,0]', JSON.stringify(pg));
   ja = await p.evaluate(e => { const x = antPersonas().find(y => y.u.email === e); return x && { leg: x.t.legalizado, pend: x.t.pendiente, cru: x.t.cruzado, vB: x.vs.find(v => v.id === 'vB') }; }, JA);
   t('en Anticipos por persona a Jaime le quedan $181.998 sin legalizar', ja && ja.vB.cruzado === 318002 && ja.pend === 181998 && ja.leg === 718002, JSON.stringify(ja));
+  tx = await verAnt(); t('1.68: lo cruzado sale aparte de lo legalizado', /202 V1[\s\S]*Entregado \$ 500\.000\s+Legalizado \$ 0\s+🔁 \$ 318\.002 cruzado/.test(tx) && /Sin legalizar \$ 181\.998/.test(tx), tx);
+  { const s = await p.evaluate(e => { const f = ADM.fichas.find(x => x.d.viajeId === 'vA'), n = { ...f, id: 'z', fs: 'z', d: { ...f.d, viajeId: 'vZ', total: 81500, anticipo: 500000, saldo: 418500 }, p: { ...f.p, viajeId: 'vZ' } }; ADM.fichas.push(n); const r = antReal(e, { id: 'vZ', total: 500000, legalizado: 500000 }); ADM.fichas.pop(); return r; }, JA);
+    t('1.68: revisada con plata de sobra: legalizado $81.500 y le sobró $418.500', JSON.stringify(s) === '{"legReal":81500,"aFavor":0,"sobro":418500}', JSON.stringify(s)); }
+  await p.evaluate(() => { ANTV.per = ''; cfgAbierta = true; abrirAdmin('pagos'); }); await p.waitForTimeout(300);
   const guardado = await p.evaluate(() => Object.values(PAGOS).filter(x => x.medio === 'Cruce con anticipo').map(x => [x.email.split('@')[0], x.viaje, x.valor]));
   t('el cruce queda en la base central con el viaje', JSON.stringify(guardado.sort()) === JSON.stringify([['jaime', 'vB', 318002], ['pedro', 'vE', 30000]]), JSON.stringify(guardado));
   await p.evaluate(() => { PAGV.f = 'pend'; PAGV.abierta = ''; render(); }); await p.waitForTimeout(300);
