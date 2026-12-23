@@ -1,5 +1,5 @@
-// 1.66 (caso Jaime, Bime COT 120126HS-202 V1): la legalización suma solo los gastos del viaje; lo usado en Servicios diarios y el saldo a favor de LG-0005
-// se restan del anticipo. Las que se enviaron antes se ven igual sin reenviarlas, y si se devuelve, Administración hace el cruce a mano.
+// 1.66 (caso Jaime): cada legalización lleva su anticipo completo y solo sus gastos; la app no reparte ni cruza anticipos sola.
+// Después, Administración cruza los saldos a favor con lo que sobró en las legalizaciones revisadas o con un anticipo sin enviar.
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import { chromium } from 'playwright';
 import { doc, setDoc } from 'firebase/firestore';
@@ -25,7 +25,7 @@ async function abrir(email) {
   await ctx.route(/^https:\/\/[^/]*(googleapis|google\.com|gstatic)/, r => r.abort());
   await ctx.addInitScript(e => { window.FB_EMU = true; localStorage.setItem('g:email', e); localStorage.setItem('g:tok', JSON.stringify(['falso', Date.now() + 3600e3])); localStorage.setItem('g:scope', 'drive'); localStorage.setItem('ia:posponer:' + e, String(Date.now() + 864e5)); }, email);
   const p = await ctx.newPage(), errs = []; p.on('pageerror', e => errs.push(e.message));
-  await p.goto('http://localhost:8781/'); await p.waitForFunction(() => window.fbListo && fbListo(), null, { timeout: 30000 }).catch(() => {}); await p.waitForTimeout(2500);
+  await p.goto('http://localhost:8781/'); await p.waitForFunction(() => typeof fbListo === 'function' && fbListo(), null, { timeout: 30000 }).catch(() => {}); await p.waitForTimeout(2500);
   return { p, ctx, errs };
 }
 const foto = async (p, n) => { if (OUT) { await p.evaluate(() => { $('#toast').hidden = true; window.scrollTo(0, 0); }); await p.screenshot({ path: `${OUT}/${n}.png`, fullPage: true }); } };
@@ -36,51 +36,77 @@ console.log('Una legalización enviada antes de la 1.66');
   const { p, ctx, errs } = await abrir(AD);
   await p.waitForFunction(() => ADM.fichas.length >= 2, null, { timeout: 20000 }).catch(() => {});
   await p.evaluate(() => { cerrarSheet(); cfgAbierta = true; abrirAdmin('legal'); }); await p.waitForTimeout(400);
-  const r = await p.evaluate(() => { const f = ADM.fichas.find(x => x.id === 'drv-vB'), o = ADM.fichas.find(x => x.id === 'drv-vA'); $('#main').innerHTML = vFichaDetalle(f); return { d: f.d, o: o.d, txt: $('#main').innerText, otra: vFichaDetalle(o) }; });
+  const r = await p.evaluate(() => { const f = ADM.fichas.find(x => x.id === 'drv-vB'), o = ADM.fichas.find(x => x.id === 'drv-vA'); $('#main').innerHTML = vFichaDetalle(f); const lg = pagLista().find(x => x.f.cons === 'LG-0005'); return { lg: lg && { debe: lg.debe, cruzado: lg.cruzado }, d: f.d, o: o.d, txt: $('#main').innerText, otra: vFichaDetalle(o) }; });
   t('se ve con total = solo el almuerzo ($81.500)', r.d.total === 81500 && r.d.lineas.length === 1, JSON.stringify(r.d));
   t('el anticipo para este viaje es 500.000 − 130.000 − 318.002 = 51.998 y el saldo no cambia', r.d.anticipo === 51998 && r.d.entregado === 500000 && r.d.saldo === -29502 && r.d.total - r.d.anticipo === 29502, JSON.stringify(r.d));
   t('el revisor ve de dónde sale ese anticipo', /De dónde sale el anticipo/i.test(r.txt) && /Se usó en gastos de Servicios diarios · Jaime/.test(r.txt) && /saldo a favor de LG-0005/.test(r.txt) && /51\.998/.test(plata(r.txt)), r.txt.slice(0, 900));
+  t('avisa que hay que devolverla y no deja marcarla como revisada', /Devuélvala para que la persona la reenvíe/.test(r.txt) && !/✔ Revisado/.test(r.txt) && /Devolver/.test(r.txt), r.txt.slice(-500));
+  t('sin esperar nada más, la LG-0005 (cerrada) sale con $318.002 En espera', r.lg && r.lg.debe === 318002 && r.lg.cruzado === 0, JSON.stringify(r.lg));
   t('una legalización sin descuentos se ve como siempre', r.o.total === 718002 && r.o.anticipo === 400000 && !r.o.descuentos && !/De dónde sale/.test(r.otra), JSON.stringify(r.o));
   await foto(p, '1-revisor');
   t('sin errores en la página del revisor', !errs.length, errs.join(' | ')); await ctx.close();
 }
 
-console.log('Se devuelve: el cruce se suelta y Administración lo hace a mano');
-await env.withSecurityRulesDisabled(async c => { await setDoc(doc(c.firestore(), 'legalizaciones', JA + '__vB'), leg('vB', 'devuelto', { nota: 'Se corrige el cruce', decididoPor: AD, decididoEn: hoy + 'T12:00:00.000Z' }, BIME)); });
+console.log('Se devuelven y Jaime las reenvía: anticipo completo y solo sus gastos');
 const J = await abrir(JA);
-await J.p.evaluate(h => {
-  const g = (id, valor, x) => ({ id, fecha: h, concepto: 'Alimentación', sub: 'Almuerzo', proveedor: 'Restaurante', valor, pagadoPor: 'Empleado', factura: 'F-' + id, soporte: 'Sí', ...x });
+const F = await J.p.evaluate(h => {
+  const g = (id, valor, x) => ({ id, fecha: h, concepto: 'Alimentación', sub: 'Almuerzo', proveedor: 'Restaurante', valor, pagadoPor: 'Empleado', factura: 'F-' + id, soporte: 'Sí', ...x }), dev = { estado: 'devuelto', fecha: h + 'T12:00:00.000Z' };
   S.viajes = [
-    { id: 'vB', cliente: 'Bime', cot: '120126HS-202 V1', inicio: h, fin: h, trabajador: 'Jaime Prueba', gastos: [g('b1', 81500)], anticipos: [{ id: 'x2', fecha: h, valor: 500000, destino: 'tarjeta' }], cruce: { valor: 318002, legs: [{ fs: 'jaime@sistronic.com.co__vA', cons: 'LG-0005', valor: 318002 }] }, revision: { estado: 'devuelto', fecha: h + 'T12:00:00.000Z' } },
-    { id: 'vC', cliente: 'Otro', cot: 'Servicios', inicio: h, fin: h, trabajador: 'Jaime Prueba', gastos: [g('c1', 130000, { antDe: 'vB', antMonto: 130000 })], anticipos: [] }];
-  S.activo = 'vB'; recalcAnticipos(); CRU_MEMO = null; tab = 'inicio'; render();
+    { id: 'vB', cliente: 'Bime', cot: '120126HS-202 V1', inicio: h, fin: h, trabajador: 'Jaime Prueba', gastos: [g('b1', 81500, { factura: '7765' })], anticipos: [{ id: 'x2', fecha: h, valor: 500000, destino: 'tarjeta' }], cruce: { valor: 318002, legs: [{ fs: 'x', cons: 'LG-0005', valor: 318002 }] }, revision: dev },
+    { id: 'vD', cliente: 'Bime', cot: '121126HS-276 V1', inicio: h, fin: h, trabajador: 'Jaime Prueba', gastos: [g('d1', 251200)], anticipos: [{ id: 'x3', fecha: h, valor: 400000, destino: 'tarjeta' }], revision: dev },
+    { id: 'vS', tipo: 'servicios', inicio: h, fin: h, trabajador: 'Jaime Prueba', anticipos: [], cortes: [{ id: 'k1', desde: h, hasta: h, revision: dev }], gastos: [g('s1', 130000, { antDe: 'vB', antMonto: 130000, corte: 'k1' }), g('s2', 119840, { antDe: 'vD', antMonto: 32340, corte: 'k1' })] }];
+  S.activo = 'vB'; recalcAnticipos(); tab = 'legal'; render();
+  const nuevo = g('n1', 50000, { antDe: 'vD', antMonto: 50000 }); quitarTraslado(nuevo, S.viajes[2]);
+  const ds = [{ viajeId: 'vB', tipo: 'viaje' }, { viajeId: 'vD', tipo: 'viaje' }, { viajeId: 'vS', corteId: 'k1', tipo: 'corte' }].map(ctx => datosFicha({ ctx }));
+  marcarRevision(S.viajes[0], 'enviado');
+  return { ds, nuevo: nuevo.antDe || '', fijo: S.viajes[0].cruce || null, txt: $('#main').innerText };
 }, hoy);
-const s0 = await J.p.evaluate(() => ({ cr: cruceValor(viaje()), saldo: indicadores(viaje()).saldo, res: datosResumen().viajes.find(v => v.id === 'vB') }));
-t('al devolverla, en la app de Jaime ya no está el cruce viejo y le quedan $288.500', s0.cr === 0 && s0.saldo === 288500 && s0.res.libre === 288500, JSON.stringify(s0));
-await env.withSecurityRulesDisabled(async c => { await setDoc(doc(c.firestore(), 'usuarios', JA), { email: JA, nombre: 'Jaime Prueba', viajes: JSON.parse(JSON.stringify([s0.res])) });
+const [B, D, K] = F.ds, tres = d => [d.anticipo, d.total, d.saldo];
+t('Bime 202: anticipo $500.000, legalizado $81.500, saldo $418.500', JSON.stringify(tres(B)) === '[500000,81500,418500]' && !B.descuentos && !B.cruce && !F.fijo, JSON.stringify(B));
+t('Bime 276: anticipo $400.000 y solo sus gastos', JSON.stringify(tres(D)) === '[400000,251200,148800]', JSON.stringify(D));
+t('Servicios diarios: sin plata de otros anticipos, $249.840 a favor de Jaime', JSON.stringify(tres(K)) === '[0,249840,-249840]' && !K.anticipos.length, JSON.stringify(K));
+t('un gasto nuevo ya no toma plata de otro anticipo', !F.nuevo);
+await foto(J.p, '3-jaime-legalizar');
+if (OUT) { const x = await J.p.evaluate(async () => { const r = await exportarExcel(true, S.viajes[0]); return Array.from(new Uint8Array(await r.blob.arrayBuffer())); }); fs.writeFileSync(OUT + '/jaime.xlsx', Buffer.from(x)); }
+t('sin errores en la página de Jaime', !J.errs.length, J.errs.join(' | '));
+const T = await J.p.evaluate(() => { S.activo = 'vD'; tab = 'inicio'; render(); return $('#sal-todos').innerText.replace(/\u00a0/g, ' '); });
+t('en el Inicio ve sus anticipos sin legalizar ($900.000: 400.000 en curso y 500.000 por revisar) y lo gastado en curso', /\$ 400\.000 · Enviados, por revisar \$ 500\.000\s+\$ 900\.000/.test(T) && /en curso \(2\)[\s\S]*\$ 501\.040/.test(T), T);
+await foto(J.p, '4-inicio');
+const RES = await J.p.evaluate(() => datosResumen()); await J.ctx.close();
+
+console.log('Las revisan y Administración decide los cruces');
+const env2 = (id, x, d) => ({ ...leg(id, 'aprobado', x, {}), fichaId: id + ':' + (d.corteId || 'viaje'), corteId: d.corteId || '', clase: d.clase, enviado: new Date().toISOString(), d: JSON.stringify(d) });
+await env.withSecurityRulesDisabled(async c => { const d = c.firestore();
+  await setDoc(doc(d, 'legalizaciones', JA + '__vB'), env2('vB', { num: 6, cons: 'LG-0006' }, B)); await setDoc(doc(d, 'legalizaciones', JA + '__vD'), env2('vD', { num: 7, cons: 'LG-0007' }, D));
+  await setDoc(doc(d, 'legalizaciones', JA + '__k1'), env2('vS', { num: 8, cons: 'LG-0008', driveId: 'drv-k1' }, K));
+  await setDoc(doc(d, 'usuarios', JA), { email: JA, nombre: 'Jaime Prueba', viajes: JSON.parse(JSON.stringify(RES.viajes)) });
   // El permiso de registrar pagos de Administración (la app del administrador, abierta arriba, escribe este documento)
-  await setDoc(doc(c.firestore(), 'config', 'acceso'), { bloqueados: [], externos: [], admins: [], contadores: [], aprobadores: [ANA], lectores: [ANA], pagadores: [ANA] }); });
+  await setDoc(doc(d, 'config', 'acceso'), { bloqueados: [], externos: [], admins: [], contadores: [], aprobadores: [ANA], lectores: [ANA], pagadores: [ANA] }); });
 {
   const { p, ctx, errs } = await abrir(ANA);
-  await p.waitForFunction(() => USR.lista.some(u => u.email === 'jaime@sistronic.com.co') && ADM.fichas.length >= 2, null, { timeout: 20000 }).catch(() => {});
-  await p.evaluate(() => { cerrarSheet(); cfgAbierta = true; abrirAdmin('pagos'); }); await p.waitForTimeout(500);
-  const a = await p.evaluate(() => { const x = pagLista().find(y => y.f.cons === 'LG-0005'); if (!x) return null; PAGV.f = x.espera ? 'esp' : 'pend'; PAGV.abierta = PAGV.cruAbierto = x.f.fs; PAGV.cruV = 'vB'; render(); return { debe: x.debe, val: ($('#cru-valor') || {}).value, nota: ($('#cru-libre') || {}).innerText }; });
-  t('los $318.002 de LG-0005 vuelven a quedar por pagar', a && a.debe === 318002, JSON.stringify(a));
-  t('la app le propone cruzar solo lo que queda de ese anticipo ($288.500)', a && a.val === '288.500' && /288\.500/.test(a.nota || ''), JSON.stringify(a));
-  await foto(p, '2-ana-cruza');
-  if (a && a.val) await p.click('[data-act="cru-guardar"]');
-  await p.waitForFunction(() => Object.keys(PAGOS).length > 0, null, { timeout: 8000 }).catch(() => {}); await p.waitForTimeout(400);
-  const d = await p.evaluate(() => pagLista().filter(x => x.f.cons === 'LG-0005').map(x => [x.debe, x.cruzado]));
-  t('a Jaime le quedan por pagar $29.502', JSON.stringify(d) === '[[29502,288500]]', JSON.stringify(d));
+  await p.waitForFunction(() => USR.lista.some(u => u.email === 'jaime@sistronic.com.co') && ADM.fichas.length >= 4, null, { timeout: 15000 }).catch(() => {});
+  await p.evaluate(() => { cerrarSheet(); cfgAbierta = true; abrirAdmin('pagos'); PAGV.f = 'esp'; render(); }); await p.waitForTimeout(400);
+  const lista = () => p.evaluate(() => Object.fromEntries(pagLista().map(x => [x.f.cons, [x.debe, x.cruzado, x.espera]])));
+  let l = await lista();
+  t('En espera: LG-0005 por $318.002 y Servicios diarios por $249.840', JSON.stringify(l['LG-0005']) === '[318002,0,567300]' && JSON.stringify(l['LG-0008']) === '[249840,0,567300]' && await p.evaluate(() => /LG-0005/.test($('#main').innerText) && /LG-0008/.test($('#main').innerText)), JSON.stringify(l));
+  const cruzar = async (cons, viaje, n) => {
+    await p.evaluate(([cons, viaje]) => { const x = pagLista().find(y => y.f.cons === cons); PAGV.f = 'esp'; PAGV.abierta = PAGV.cruAbierto = x.f.fs; PAGV.cruV = viaje; render(); }, [cons, viaje]); await p.waitForTimeout(250);
+    const f = await p.evaluate(() => ({ ops: [...document.querySelectorAll('#cru-viaje option')].map(o => o.textContent), val: ($('#cru-valor') || {}).value }));
+    if (n === 1) await foto(p, '2-ana-cruza');
+    if (f.val) await p.click('[data-act="cru-guardar"]');
+    await p.waitForFunction(n => Object.keys(PAGOS).length >= n, n, { timeout: 6000 }).catch(() => {}); await p.waitForTimeout(300); return f;
+  };
+  const c1 = await cruzar('LG-0005', 'vB', 1);
+  t('Ana puede escoger entre los dos anticipos que sobraron', c1.ops.length === 2 && c1.ops.some(o => /418\.500.*202/.test(o)) && c1.ops.some(o => /148\.800.*276/.test(o)) && c1.val === '318.002', JSON.stringify(c1));
+  l = await lista();
+  t('LG-0005 queda en $0 y del anticipo de Bime 202 quedan $100.498', JSON.stringify(l['LG-0005']) === '[0,318002,0]' && await p.evaluate(e => sobranteDe(e, 'vB'), JA) === 100498, JSON.stringify(l));
+  await cruzar('LG-0008', 'vD', 2); await cruzar('LG-0008', 'vB', 3);
+  l = await lista();
+  t('cruzando el resto, a Jaime se le deben $542 (lo mismo que con las cuentas de antes)', JSON.stringify(l['LG-0008']) === '[542,249298,0]' && !l['LG-0006'] && !l['LG-0007'], JSON.stringify(l));
+  const v = await p.evaluate(() => { $('#main').innerHTML = vFichaDetalle(ADM.fichas.find(f => f.cons === 'LG-0006')); return $('#main').innerText; });
+  t('la legalización de Bime no cambia con los cruces y avisa cuánto se cruzó', /500\.000/.test(plata(v)) && /81\.500/.test(plata(v)) && /418\.500/.test(plata(v)) && /ya cruzó \$ 418\.500/.test(plata(v)), v.slice(0, 900));
+  await foto(p, '1-bime-nueva');
   t('sin errores en la página de Administración', !errs.length, errs.join(' | ')); await ctx.close();
 }
-console.log('Jaime la vuelve a enviar');
-await J.p.waitForFunction(() => Object.keys(PAGOS).length > 0, null, { timeout: 15000 }).catch(() => {});
-const f = await J.p.evaluate(() => { CRU_MEMO = null; tab = 'legal'; render(); const v = viaje(); marcarRevision(v, 'enviado'); return { d: datosFicha({ ctx: { viajeId: v.id, tipo: 'viaje' } }), txt: $('#main').innerText }; });
-t('la nueva sale por $81.500, con $81.500 de anticipo para el viaje y saldo $0', f.d.total === 81500 && f.d.anticipo === 81500 && f.d.saldo === 0 && f.d.lineas.length === 1, JSON.stringify(f.d));
-t('en Legalizar también se ve de dónde sale el anticipo', /De dónde sale el anticipo/.test(f.txt) && /288\.500/.test(plata(f.txt)), f.txt.slice(0, 600));
-await foto(J.p, '3-jaime-legalizar');
-if (OUT) { const x = await J.p.evaluate(async () => { const r = await exportarExcel(true, viaje()); return Array.from(new Uint8Array(await r.blob.arrayBuffer())); }); fs.writeFileSync(OUT + '/jaime.xlsx', Buffer.from(x)); }
-t('sin errores en la página de Jaime', !J.errs.length, J.errs.join(' | '));
-await J.ctx.close(); await b.close(); srv.close(); await env.cleanup();
+await b.close(); srv.close(); await env.cleanup();
 console.log(`\n${ok} bien, ${mal} mal`); process.exit(mal ? 1 : 0);

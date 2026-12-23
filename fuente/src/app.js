@@ -104,18 +104,22 @@ function anticiposDe(v) {
 }
 /* Anticipo compartido: si al viaje no le alcanza su anticipo, el gasto del empleado se cubre solo con el saldo de otro
    proyecto (el más antiguo con saldo). Queda en el gasto: g.antDe = viaje dueño del anticipo, g.antMonto = valor cubierto.
-   El gasto sigue en la legalización de su viaje; el anticipo "se mueve" con él: el dueño lo descuenta y el viaje lo recibe. */
+   El gasto sigue en la legalización de su viaje; el anticipo "se mueve" con él: el dueño lo descuenta y el viaje lo recibe.
+   1.66 (pedido de Andres, caso Jaime): la app ya no reparte anticipos sola. Cada legalización lleva su anticipo completo y solo sus gastos, y
+   Administración decide después qué saldo se cruza con qué anticipo. Un traslado viejo solo cuenta si alguna de las dos legalizaciones ya se revisó. */
+const revAprob = x => !!(x && x.revision && x.revision.estado === 'aprobado');
+const trasVale = (g, x) => !!g.antDe && Number(g.antMonto) > 0 && (revAprob(x) || revAprob(corteDeGasto(g)) || revAprob(S.viajes.find(y => y.id === g.antDe)));
 const nomViaje = x => x ? tituloViaje(x).replace('🧰 ', '') : 'otro viaje';
 function movimientosAnt(v) {
   const m = new Map(), add = (otro, val, fecha, tipo) => { const k = tipo + ':' + otro; const o = m.get(k) || { tipo, ref: otro, valor: 0, fecha: '' }; o.valor += val; if (fecha > o.fecha) o.fecha = fecha; m.set(k, o); };
-  for (const g of v.gastos) if (g.antDe && Number(g.antMonto) > 0) add(g.antDe, Number(g.antMonto), g.fecha || '', 'recibido');
-  for (const x of (S ? S.viajes : [])) if (x.id !== v.id) for (const g of x.gastos) if (g.antDe === v.id && Number(g.antMonto) > 0) add(x.id, -Number(g.antMonto), g.fecha || '', 'usado');
+  for (const g of v.gastos) if (S && trasVale(g, v)) add(g.antDe, Number(g.antMonto), g.fecha || '', 'recibido');
+  for (const x of (S ? S.viajes : [])) if (x.id !== v.id) for (const g of x.gastos) if (g.antDe === v.id && trasVale(g, x)) add(x.id, -Number(g.antMonto), g.fecha || '', 'usado');
   return [...m.values()].map(o => { const x = S.viajes.find(y => y.id === o.ref), src = o.tipo === 'recibido' ? x : v, tp = src ? anticiposDe(src).reduce((t, a) => (t[a.destino === 'tarjeta' ? 1 : 0] += Number(a.valor) || 0, t), [0, 0]) : [1, 0];
     return { mov: o.tipo, ref: o.ref, fecha: o.fecha, valor: o.valor, destino: tp[1] > tp[0] ? 'tarjeta' : 'empleado', nota: o.tipo === 'recibido' ? 'Gastos pagados con el anticipo de ' + nomViaje(x) : 'Anticipo usado en gastos de ' + nomViaje(x) }; });
 }
 const anticiposYMov = v => [...anticiposDe(v), ...movimientosAnt(v)];
 const prestadoAnt = v => -movimientosAnt(v).filter(a => a.mov === 'usado').reduce((t, a) => t + a.valor, 0); // positivo
-const recibidoAbierto = v => sum(v.gastos.filter(g => g.antDe && !g.corte), g => Number(g.antMonto) || 0);
+const recibidoAbierto = v => sum(v.gastos.filter(g => !g.corte && trasVale(g, v)), g => Number(g.antMonto) || 0);
 function totalesAnticipo(v) {
   const l = anticiposYMov(v).filter(a => a.mov !== 'usado'), t = { total: 0, empleado: 0, tarjeta: 0, n: anticiposDe(v).length };
   for (const a of l) { const x = Number(a.valor) || 0; t.total += x; t[a.destino === 'tarjeta' ? 'tarjeta' : 'empleado'] += x; }
@@ -132,21 +136,8 @@ function usadoLineas(v) {
   return movimientosAnt(v0).filter(a => a.mov === 'usado' && a.valor < 0).map(a => ({ ref: a.ref, fecha: a.fecha, valor: -a.valor, d: 'Anticipo usado en gastos de ' + nomViaje(S.viajes.find(x => x.id === a.ref)) }));
 }
 const recalcAnticipos = () => { if (S && S.viajes) S.viajes.forEach(sincAnticipo); };
-// Saldo libre de un viaje (lo que no se ha gastado ni prestado), sin contar el gasto que se está editando
-function saldoLibre(x, sinId) { const g0 = x.gastos.filter(g => g.id !== sinId), y = { ...x, gastos: g0 }; return indicadores(vistaAbierta(y)).saldo; }
-function asignarAnticipo(g, v) {
-  delete g.antDe; delete g.antMonto;
-  const val = Number(g.valor) || 0; if (g.pagadoPor === 'Sistronic' || !(val > 0)) return;
-  // quitar temporalmente el gasto (versión anterior) para calcular saldos sin él
-  const prev = []; for (const x of S.viajes) { const i = x.gastos.findIndex(y => y.id === g.id); if (i >= 0) prev.push([x, i, x.gastos.splice(i, 1)[0]]); }
-  try {
-    recalcAnticipos();
-    const propio = Math.max(0, saldoLibre(v, g.id)), falta = val - propio; if (falta <= 0) return;
-    const fuente = S.viajes.filter(x => x.id !== v.id && !viajeBloqueado(x) && anticiposDe(x).some(a => Number(a.valor) > 0))
-      .map(x => ({ x, d: saldoLibre(x, g.id) })).filter(o => o.d > 0).sort((a, b) => String(a.x.inicio).localeCompare(String(b.x.inicio)))[0];
-    if (fuente) { g.antDe = fuente.x.id; g.antMonto = Math.min(falta, fuente.d); }
-  } finally { for (const [x, i, old] of prev.reverse()) x.gastos.splice(i, 0, old); recalcAnticipos(); }
-}
+// 1.66: un gasto nuevo o corregido ya no toma plata del anticipo de otro viaje
+const quitarTraslado = (g, v) => { if (!trasVale(g, v)) { delete g.antDe; delete g.antMonto; } recalcAnticipos(); };
 const textoAntDe = g => { const x = S.viajes.find(y => y.id === g.antDe); return `💳 ${Number(g.antMonto) < Number(g.valor) ? fmtCOP(g.antMonto) + ' pagados' : 'Pagado'} con el anticipo de ${nomViaje(x)}`; };
 function vTotalGeneral() {
   if (!S || !S.viajes.length) return '';
@@ -231,9 +222,9 @@ function diasServicio(v) {
   return a && b ? Math.round((b - a) / 86400000) + 1 : '';
 }
 /* 1.55: cruce del saldo a favor (1.46) dentro de la legalización. Lo que se cruzó de un saldo a favor con el anticipo de un viaje
-   ya no es plata del anticipo que la persona tenga en la mano: la empresa se lo quedó como pago de ese saldo. Va como una línea más
-   de la legalización ("Saldo a favor cruzado (LG-…)") y baja el saldo del viaje. Mientras el viaje está en curso se calcula con
-   sus legalizaciones y pagos; al enviarlo queda fijo en v.cruce y en la ficha (d.cruce), así al revisarlo el cruce ya no se suelta. */
+   ya no es plata del anticipo que la persona tenga en la mano: la empresa se lo quedó como pago de ese saldo, y baja el saldo del viaje.
+   1.66: el cruce ya no entra en la legalización ni queda fijo al enviarla: vive solo en los pagos (pagosSaldo) y Administración lo hace antes o
+   después de la revisión. v.cruce y d.cruce quedan solo en las legalizaciones enviadas antes de la 1.66. */
 let CRU_MEMO = null;
 function cruceMemo() {
   if (CRU_MEMO && Date.now() - CRU_MEMO.t < 1500) return CRU_MEMO.m;
@@ -253,10 +244,12 @@ function cruceMemo() {
 function cruceDe(v) {
   if (!v || v._corte || !S) return null;
   const v0 = S.viajes.find(x => x.id === v.id); if (!v0) return null;
-  if (!viajeAbierto(v0)) return v0.cruce && Number(v0.cruce.valor) > 0 ? v0.cruce : null;
+  if (!viajeAbierto(v0) && v0.cruce && Number(v0.cruce.valor) > 0) return v0.cruce; // enviada antes de la 1.66
   const c = cruceMemo()[v0.id]; return c && c.valor > 0 ? c : null;
 }
 const cruceValor = v => { const c = cruceDe(v); return c ? Number(c.valor) || 0 : 0; };
+// 1.66: nota aparte (no cambia las cuentas de la legalización)
+const vCruL = c => c && c.valor > 0 ? `<div class="hint cru-nota">🔁 Administración ya cruzó <b>${fmtCOP(c.valor)}</b> de este anticipo con un saldo a favor${c.legs && c.legs.some(l => l.cons) ? ' (' + esc(c.legs.map(l => l.cons).filter(Boolean).join(', ')) + ')' : ''}. No cambia esta legalización.</div>` : '';
 const cruceTxt = c => 'Saldo a favor cruzado' + (c.legs && c.legs.some(l => l.cons) ? ' (' + c.legs.map(l => l.cons).filter(Boolean).join(', ') + ')' : '');
 function indicadores(v) {
   const gs = conValor(v);
@@ -344,11 +337,11 @@ function legalizacion(v) {
   const descuentos = descuentosAnt(v), anticipo = I.anticipo - sum(descuentos, x => x.v);
   return { lineas, total, aviso, ok, entregado: I.anticipo, descuentos, anticipo, diferencia: anticipo - total };
 }
-/* 1.66: lo que se descuenta del anticipo de un viaje antes de legalizarlo: lo que se usó en gastos de otros proyectos y el saldo a favor
-   que Administración cruzó con él. Lo que queda es el "anticipo para este viaje". El saldo final es el mismo de antes. */
+/* 1.66: solo para legalizaciones revisadas antes de la 1.66, que se firmaron con traslados o cruces adentro: van restadas del anticipo
+   ("anticipo para este viaje") y no como gastos. En las nuevas no hay descuentos: anticipo completo menos los gastos del viaje. */
 function descuentosAnt(v) {
-  const l = usadoLineas(v).map(u => ({ d: 'Se usó en gastos de ' + nomViaje(S.viajes.find(x => x.id === u.ref)), v: u.valor, t: 'usado' })), c = cruceDe(v);
-  if (c) l.push({ d: cruceDesc(c.legs), v: c.valor, t: 'cruce' });
+  const l = usadoLineas(v).map(u => ({ d: 'Se usó en gastos de ' + nomViaje(S.viajes.find(x => x.id === u.ref)), v: u.valor, t: 'usado' })), v0 = S && S.viajes.find(x => x.id === v.id), c = !v._corte && revAprob(v0) && v0.cruce;
+  if (c && c.valor > 0) l.push({ d: cruceDesc(c.legs), v: c.valor, t: 'cruce' });
   return l;
 }
 const cruceDesc = legs => { const cs = (legs || []).map(l => l.cons).filter(Boolean); return 'Se le pagó el saldo a favor' + (cs.length ? ' de ' + cs.join(', ') : '') + ' que se le debía'; };
@@ -544,6 +537,8 @@ function vInicio(v) {
 const vCruceL = I => I.cruce ? `<div class="f usado-l">🔁 ${fmtCOP(I.cruce)} de su saldo a favor${I.cruceCons && I.cruceCons.length ? ' (' + esc(I.cruceCons.join(', ')) + ')' : ''} cruzado con este anticipo</div>` : '';
 // v84: saldos sin deslizar (diseño B que eligió Andres): el saldo grande arriba y debajo una lista con los demás valores
 function vSaldos(v, I, ant, con, cruAb = 0) {
+  // 1.66 (pedido de Andres): cuánto anticipo tiene sin legalizar en total y cuánto ha gastado en los viajes en curso
+  const sinLeg = sum(S.viajes, x => estadoAnticipos(x).pendiente), porRev = sum(S.viajes.filter(x => !viajeAbierto(x)), x => estadoAnticipos(x).pendiente);
   const pct = Math.min(100, Math.max(0, I.ejecutado * 100));
   const nw = x => `<span style="white-space:nowrap">${fmtCOP(x)}</span>`;
   const fila = (l, sub, val, cls = '') => `<div class="sal-fila ${cls}"><span>${l}<small>${sub}</small></span><b class="num">${fmtCOP(val)}</b></div>`;
@@ -552,7 +547,12 @@ function vSaldos(v, I, ant, con, cruAb = 0) {
     <div class="sal-lista">
       ${fila('Gastado en este viaje', `Empleado ${nw(I.gastado)} · Sistronic ${nw(I.sistronic)}`, I.total)}
       ${fila(I.pendiente ? '⚠️ Pendiente de soporte' : '✔ Pendiente de soporte', I.pendiente ? 'Falta la factura o el soporte' : 'Todo tiene soporte', I.pendiente, I.pendiente ? 'warn' : '')}
-      ${fila(`Sus viajes en curso (${viajesAbiertos().length})`, `Anticipos ${nw(ant)} · Consumido ${nw(con)}${cruAb ? ` (incluye ${nw(cruAb)} de su saldo a favor)` : ''} · sin los enviados ni aprobados`, ant - con, ant - con < 0 ? 'neg' : '')}
+    </div>
+    <h2 class="sal-tit">Todos sus viajes</h2>
+    <div class="sal-lista" id="sal-todos">
+      ${fila('💰 Anticipos sin legalizar', porRev ? `En viajes en curso ${nw(sinLeg - porRev)} · Enviados, por revisar ${nw(porRev)}` : 'Lo que le han entregado y aún no le han revisado', sinLeg)}
+      ${fila(`🧾 Gastado en sus viajes en curso (${viajesAbiertos().length})`, 'Lo que pagó usted, sin los viajes enviados ni aprobados', con - cruAb)}
+      ${fila(ant - con < 0 ? 'Gastó de más en sus viajes en curso' : 'Le queda en sus viajes en curso', `Anticipos ${nw(ant)} − gastado ${nw(con - cruAb)}${cruAb ? ` − ${nw(cruAb)} de su saldo a favor, ya cruzado` : ''}`, ant - con, ant - con < 0 ? 'neg' : '')}
     </div></div>`;
 }
 function activarCarrusel() {
@@ -1008,7 +1008,7 @@ function vGastos(v) {
     h += `<button class="item" data-edit="${g.id}">
       <span class="t">${esc(g.sub || g.concepto)}${g.proveedor ? ' · ' + esc(g.proveedor) : ''}</span><span class="a num">${fmtCOP(g.valor)}</span>
       <span class="s">${esServ(v) ? (porOS ? fmtFecha(g.fecha) + ' · ' : (g.os ? 'OS ' + esc(g.os) + ' · ' : '⚠ Sin OS · ')) : ''}${esc(g.desc || g.concepto)}${g.factura ? ' · Fact. ' + esc(g.factura) : ''}${g.foto ? ' · 📷' : ''}${g.por ? ' · 👥 ' + esc(porNombre(g)) : ''}${g.corte && corteDeGasto(g) ? ' · 🔒 Corte ' + corteDeGasto(g).n : ''}</span><span class="chip ${chipClass(e)}">${e === 'PAGADO POR SISTRONIC' ? 'SISTRONIC' : e}</span>
-    ${g.antDe ? `<span class="s ant-de" style="grid-column:1/-1">${esc(textoAntDe(g))}</span>` : ''}</button>`;
+    ${trasVale(g, viajeDeGasto(g)) ? `<span class="s ant-de" style="grid-column:1/-1">${esc(textoAntDe(g))}</span>` : ''}</button>`;
   }
   return h + '</div>';
 }
@@ -1021,7 +1021,7 @@ const revTxt = r => r.estado === 'aprobado' && r.rev ? (r.nc && r.nc.num ? 'Cerr
 const chipRev = v => { const r = v.revision; return r && REV[r.estado] ? `<span class="chip ${REV[r.estado][1]}">${revTxt(r).toUpperCase()}</span>${r.cons ? ` <b>${esc(r.cons)}</b>` : ''}` : '<span class="chip st-NO">SIN ENVIAR</span>'; };
 function marcarRevision(v, estado, nota = '') {
   const prev = v.revision || {};
-  if (estado === 'enviado') { CRU_MEMO = null; const c = viajeAbierto(v) ? cruceDe(v) : v.cruce; if (c && c.valor > 0) v.cruce = { valor: c.valor, legs: c.legs || [], fecha: todayISO() }; else delete v.cruce; } // 1.55: el cruce queda fijo al enviar
+  if (estado === 'enviado') { CRU_MEMO = null; delete v.cruce; } // 1.66: el cruce no queda en la legalización
   v.revision = { estado, nota, fecha: new Date().toISOString(), firma: estado === 'enviado' ? firmaViaje(v) : (prev.firma || firmaViaje(v)), historial: [...(prev.historial || []), { estado, nota, fecha: new Date().toISOString() }].slice(-20) };
 }
 let revDevolviendo = false;
@@ -1218,9 +1218,9 @@ const viajeSinBorrar = v => !!v && (viajeBloqueado(v) || legAprobada(v) || (v.co
 const msgSinBorrar = v => legAprobada(v) ? 'Una legalización aprobada no se puede eliminar.' : viajeBloqueado(v) ? 'Un viaje enviado a aprobación no se puede eliminar.' : 'Este viaje tiene cortes enviados o aprobados: no se puede eliminar.';
 // 1.34: un gasto nuevo en el viaje donde se colabora es de ese viaje (vEd), no del viaje propio que esté seleccionado
 const viajeDeGasto = g => S.viajes.find(v => v.gastos.some(x => x.id === g.id)) || (g._nuevo ? vEd() : null);
-const bloqueado = g => { const c = corteDeGasto(g); return !!(c && (!c.revision || c.revision.estado !== 'devuelto')) || viajeBloqueado(viajeDeGasto(g)) || !!(g.antDe && viajeBloqueado(S.viajes.find(x => x.id === g.antDe))); };
+const bloqueado = g => { const c = corteDeGasto(g); return !!(c && (!c.revision || c.revision.estado !== 'devuelto')) || viajeBloqueado(viajeDeGasto(g)) || !!(trasVale(g, viajeDeGasto(g)) && viajeBloqueado(S.viajes.find(x => x.id === g.antDe))); };
 const txtBloqueo = v => { const r = v.revision; return r.estado === 'aprobado' ? `🔒 Esta legalización fue ${r.rev ? 'revisada' : 'aprobada'} el ${fmtFH(r.fecha).slice(0, 10)}. Ya no se puede modificar.` : `🔒 Legalización enviada el ${fmtFH(r.fecha).slice(0, 10)}. No se puede modificar hasta que el aprobador la devuelva.`; };
-const msgBloqueo = g => { const v = viajeDeGasto(g); if (!viajeBloqueado(v) && g.antDe && viajeBloqueado(S.viajes.find(x => x.id === g.antDe))) return 'Se pagó con el anticipo de ' + nomViaje(S.viajes.find(x => x.id === g.antDe)) + ', que ya se envió a aprobación: no se puede cambiar'; return viajeBloqueado(v) ? (v.revision.estado === 'aprobado' ? 'La legalización ya fue aprobada: no se puede modificar' : 'La legalización está enviada: no se puede modificar hasta que la devuelvan') : 'Este gasto está en un corte enviado'; };
+const msgBloqueo = g => { const v = viajeDeGasto(g); if (!viajeBloqueado(v) && trasVale(g, v) && viajeBloqueado(S.viajes.find(x => x.id === g.antDe))) return 'Se pagó con el anticipo de ' + nomViaje(S.viajes.find(x => x.id === g.antDe)) + ', que ya se envió a aprobación: no se puede cambiar'; return viajeBloqueado(v) ? (v.revision.estado === 'aprobado' ? 'La legalización ya fue aprobada: no se puede modificar' : 'La legalización está enviada: no se puede modificar hasta que la devuelvan') : 'Este gasto está en un corte enviado'; };
 const vAvisoBloqueo = v => viajeBloqueado(v) ? `<div class="note bloqueo-aviso no-print">${txtBloqueo(v)}</div>` : '';
 const estadoCorteTxt = c => c.revision && REV[c.revision.estado] ? REV[c.revision.estado][0] : 'Sin enviar';
 function sugerirRango(v) {
@@ -1407,7 +1407,7 @@ function vLegal(v0) {
       <label class="field"><span>Efectivo</span><input id="lg-efec" inputmode="numeric" data-vf="efectivo" data-money value="${v.efectivo === '' || v.efectivo == null ? '' : Number(v.efectivo).toLocaleString('es-CO')}"></label>
     </div>
     <div class="note ${L.ok ? 'ok' : ''}">${L.aviso}</div>
-    <div class="hint">Agrupa los gastos pagados por el empleado por subconcepto (o concepto si no tiene). ${dif >= 0 ? `Saldo a favor de la empresa: <b>${fmtCOP(dif)}</b>` : `Saldo a favor del colaborador: <b>${fmtCOP(-dif)}</b>`} (anticipo − total viáticos).</div>
+    <div class="hint">Agrupa los gastos pagados por el empleado por subconcepto (o concepto si no tiene). ${dif >= 0 ? `Saldo a favor de la empresa: <b>${fmtCOP(dif)}</b>` : `Saldo a favor del colaborador: <b>${fmtCOP(-dif)}</b>`} (anticipo − total viáticos).</div>${v._corte ? '' : vCruL(cruceDe(v))}
     <div class="row">${puede('pdf') ? '<button class="btn" data-act="print">Imprimir / Guardar PDF</button>' : ''}${puede('xls') ? '<button class="btn" data-act="xlsx">Exportar Excel</button>' : ''}${enAndroidGoogle() && !viajeBloqueado(v0) ? `<button class="btn primary" data-act="drive-xlsx" ${driveSubiendo ? 'disabled' : ''}>${hayCortes ? 'Enviar legalización final' : v0.revision && v0.revision.estado === 'devuelto' ? 'Reenviar a revisión' : 'Enviar a revisión'}</button>` : ''}</div>${viajeBloqueado(v0) ? `<div class="note" style="margin-top:8px">${txtBloqueo(v0)}</div>` : ''}${tab === 'legal' ? vDriveEstado() : ''}
   </div>
   <div class="no-print" style="margin-bottom:12px">${vRevision(v0)}</div>
@@ -2095,7 +2095,7 @@ function pintarGasto(anim) {
       <div class="hint">Estado de legalización: <span class="chip ${chipClass(e)}" id="g-estado">${e || '—'}</span></div>
       <label class="field"><span>Observaciones</span><textarea id="g-obs" rows="2">${esc(g.obs)}</textarea></label>
       <div id="g-dup"></div>
-      ${g.antDe && !g._nuevo ? `<div class="note ok">${esc(textoAntDe(g))}</div>` : ''}
+      ${!g._nuevo && trasVale(g, viajeDeGasto(g)) ? `<div class="note ok">${esc(textoAntDe(g))}</div>` : ''}
       ${bloqueado(g) ? (!viajeBloqueado(viajeDeGasto(g)) && !corteDeGasto(g) ? `<div class="note">🔒 ${esc(msgBloqueo(g))}.</div>` : viajeBloqueado(viajeDeGasto(g)) ? `<div class="note">${txtBloqueo(viajeDeGasto(g))}</div>` : `<div class="note">🔒 Este gasto está en el <b>${esc(nombreCorte(corteDeGasto(g)))}</b> (${esc(estadoCorteTxt(corteDeGasto(g)))}). Solo se puede cambiar si el aprobador devuelve el corte.</div>`)
       : `<div class="row"><button class="btn primary" type="submit">Guardar</button>${g._nuevo ? '<button class="btn" type="submit" data-otro="1">Guardar y agregar otro</button>' : ''}</div>
       ${g._nuevo ? '' : '<div id="g-del"><button type="button" class="btn danger block" data-act="g-del">Eliminar gasto</button></div>'}`}
@@ -2336,13 +2336,13 @@ async function guardarGasto(otro, forzar) {
   registrarProveedor(g, g._tercero);
   if (g.nit) { const nitG = g.nit; setTimeout(() => enriquecerProveedores(nitG).catch(() => {}), 500); }
   const limpio = { ...g }; delete limpio._nuevo; delete limpio._ia; delete limpio._iaErr; delete limpio._tercero; delete limpio._fOk; delete limpio._fOtra; delete limpio._qr; delete limpio._qrFoto; if (limpio.moneda === 'COP') delete limpio.moneda;
-  asignarAnticipo(limpio, v);
+  quitarTraslado(limpio, v);
   const i = v.gastos.findIndex(x => x.id === g.id);
   if (i >= 0 && facLlave(v.gastos[i]) && facLlave(v.gastos[i]) !== facLlave(limpio)) facLiberar(v.gastos[i]); // le cambiaron el número: se suelta el anterior
   if (i >= 0) v.gastos[i] = limpio; else v.gastos.push(limpio);
   recalcAnticipos(); await guardar();
   facRegistrar(limpio, v);
-  toast((g._nuevo ? 'Gasto registrado' : 'Gasto actualizado') + (limpio.antDe ? '. ' + textoAntDe(limpio).replace('💳 ', '') : ''), limpio.antDe ? 4000 : 0);
+  toast((g._nuevo ? 'Gasto registrado' : 'Gasto actualizado') + (trasVale(limpio, v) ? '. ' + textoAntDe(limpio).replace('💳 ', '') : ''), trasVale(limpio, v) ? 4000 : 0);
   if (otro) { const base = { fecha: g.fecha, concepto: g.concepto, pagadoPor: g.pagadoPor }; abrirGasto(); Object.assign(editando, base); pintarGasto(); }
   else cerrarSheet();
   render();
@@ -3134,11 +3134,11 @@ async function exportarExcel(soloGenerar, vx) {
     h1.set('B' + r, g ? serial(g.fecha) : ''); h1.set('C' + r, g ? g.concepto : ''); h1.set('D' + r, g ? g.sub : '');
     h1.set('E' + r, g ? g.proveedor : ''); h1.set('F' + r, g ? g.desc : ''); h1.set('G' + r, g ? num(g.valor) : '');
     h1.set('H' + r, g ? g.pagadoPor : ''); h1.set('I' + r, g ? g.factura : ''); h1.set('J' + r, g ? g.soporte : '');
-    h1.set('K' + r, g ? estado(g) : '', true); h1.set('L' + r, g ? acc : '', true); h1.set('M' + r, g ? [esServ(v) ? osTxt(g) : '', g.antDe ? textoAntDe(g).replace('💳 ', '') : '', txtExtraGasto(g), g.obs].filter(Boolean).join(' · ') : '');
+    h1.set('K' + r, g ? estado(g) : '', true); h1.set('L' + r, g ? acc : '', true); h1.set('M' + r, g ? [esServ(v) ? osTxt(g) : '', trasVale(g, v) ? textoAntDe(g).replace('💳 ', '') : '', txtExtraGasto(g), g.obs].filter(Boolean).join(' · ') : '');
   }
   // Valores ya calculados (por si se abre en un visor que no recalcula)
   const I = indicadores(v);
-  [['I5', diasServicio(v)], ['B10', L.anticipo], ['D10', I.gastado], ['F10', I.saldo], ['H10', I.sistronic], ['J10', I.conSoporte], ['L10', I.pendiente], ['M10', I.pendiente]].forEach(([r, x]) => h1.set(r, x, true));
+  [['I5', diasServicio(v)], ['B10', L.anticipo], ['D10', I.gastado], ['F10', L.diferencia], ['H10', I.sistronic], ['J10', I.conSoporte], ['L10', I.pendiente], ['M10', I.pendiente]].forEach(([r, x]) => h1.set(r, x, true));
   if (SOLO_VALORES) h1.aplanar();
   zip.file(p1, h1.xml());
 
@@ -3157,7 +3157,7 @@ async function exportarExcel(soloGenerar, vx) {
     h2.set('C11', I.gastado); h2.set('D11', totC ? I.gastado / totC : 0);
     h2.set('C12', I.sistronic); h2.set('D12', totC ? I.sistronic / totC : 0);
     if (conDesc) h2.set('B13', 'Anticipo para este viaje');
-    h2.set('C13', L.anticipo); h2.set('C14', I.saldo); h2.set('C15', L.anticipo > 0 ? I.gastado / L.anticipo : 0); h2.set('C16', I.pendiente);
+    h2.set('C13', L.anticipo); h2.set('C14', L.diferencia); h2.set('C15', L.anticipo > 0 ? I.gastado / L.anticipo : 0); h2.set('C16', I.pendiente);
     { // Detalle de anticipos del proyecto (fecha, valor y a dónde se consignó), debajo de la gráfica (filas 16 a 35)
       const v0a = S.viajes.find(x => x.id === v.id) || v, la = [...anticiposYMov(v0a), ...L.descuentos.filter(x => x.t === 'cruce').map(x => ({ valor: -x.v, nota: x.d, cruce: true }))], ta = totalesAnticipo(v0a);
       if (la.length) {
@@ -4041,7 +4041,7 @@ const vivoLS = (id, val) => { const k = 'vivo:' + id; return val === undefined ?
 const vivoCandidato = v => !viajeBloqueado(v) && (!!v.driveVivo || v.id === S.activo);
 function firmaVivo(v) {
   const { driveVivo, ...r } = v; let mov = []; try { mov = movimientosAnt(v); } catch {}
-  const { logo, ...emp } = empresaCfg(); return hashStr(JSON.stringify([r, mov, emp, String(logo || '').length, carpetaProyecto(v), 'pd142', 'aj154', ...(descuentosAnt(v).length ? ['gv166'] : [])])); // 1.42: 'pd142' hace que cada viaje en curso vuelva a subir su Excel una vez (gastos por día solo con días con gastos); 1.54: 'aj154', texto ajustado en las celdas; 1.66: 'gv166', solo en los que tienen descuentos del anticipo
+  const { logo, ...emp } = empresaCfg(); return hashStr(JSON.stringify([r, mov, emp, String(logo || '').length, carpetaProyecto(v), 'pd142', 'aj154', ...(cruceDe(v) ? ['gv166'] : [])])); // 1.42: 'pd142' hace que cada viaje en curso vuelva a subir su Excel una vez (gastos por día solo con días con gastos); 1.54: 'aj154', texto ajustado en las celdas; 1.66: 'gv166', solo en los que tienen un saldo a favor cruzado
 }
 // 1.58: el PDF lleva por dentro el cliente, la COT, el servicio, las fechas y el nombre: si algo de eso cambia se vuelve a armar (antes solo se renombraba)
 const firmaPDFVivo = v => { const vx = vistaAbierta(v); return hashStr(JSON.stringify([nombreFacturasPDF(vx), vx.cliente, vx.cot, vx.servicio, vx.inicio, vx.fin, vx.trabajador, ...vx.gastos.filter(g => g.foto).map(g => [g.id, g.fotoV, g.valor, g.proveedor, g.razon, g.concepto, g.sub, g.fecha, g.detalle, g.factura, g.nit, g.pagadoPor])])); };
@@ -4598,7 +4598,7 @@ function datosFicha(d) {
     const L = legalizacion(v);
     Object.assign(base, { total: L.total, anticipo: L.anticipo, saldo: L.diferencia, lineas: L.lineas.map(l => ({ d: l.d, n: l.n, t: l.t, f: l.f })), ...(L.descuentos.length ? { entregado: L.entregado, descuentos: L.descuentos } : {}) });
   }
-  if (!k || fin) { const c = cruceDe(v); if (c) base.cruce = { valor: c.valor, legs: (c.legs || []).map(l => ({ fs: l.fs || '', cons: l.cons || '', valor: Number(l.valor) || 0, ...(l.pago ? { pago: l.pago } : {}) })) }; } // 1.55
+  if (!k || fin) { const c = revAprob(v0) && v0.cruce; if (c) base.cruce = { valor: c.valor, legs: (c.legs || []).map(l => ({ fs: l.fs || '', cons: l.cons || '', valor: Number(l.valor) || 0, ...(l.pago ? { pago: l.pago } : {}) })) }; } // 1.55; desde la 1.66 solo si ya estaba revisada con el cruce adentro
   if (esServ(v0)) base.porOS = resumenPorOS(v).map(o => ({ os: o.os, cliente: o.cliente, n: o.n, emp: o.emp, sis: o.sis }));
   return base;
 }
@@ -4801,6 +4801,8 @@ async function consArreglarDrive(f) {
   let n = 0; for (const a of xs) { try { if (await editarExcelDrive(a.id, zip => consEnCuadro(zip, f.cons)) !== false) n++; } catch (e) { console.warn('consecutivo en el cuadro', e); } }
   if (n) toast(`✔ El consecutivo ${f.cons} quedó dentro del cuadro en el Excel de Drive`);
 }
+// 1.66: por revisar y con las cuentas de antes (traslados o cruces adentro): hay que devolverla para que salga con el anticipo completo
+const fichaVieja = f => f.p.estado === 'pendiente' && ((f.d.descuentos || []).length > 0 || (f.d.anticipos || []).some(a => /^Gastos pagados con el anticipo de /.test(a.nota || '')));
 function vFichaDetalle(f) {
   setTimeout(() => consArreglarDrive(f), 0);
   const d = f.d, p = f.p, fila = (k, x) => x === '' || x == null ? '' : `<tr><td>${esc(k)}</td><td><b>${x}</b></td></tr>`;
@@ -4817,6 +4819,8 @@ function vFichaDetalle(f) {
   if (d.extra && d.extra.length) h += `<div class="note">💱🚗 <b>Gastos calculados (moneda extranjera o kilometraje):</b><br>${d.extra.map(x => `${esc(fmtFecha(x.fecha))} · ${esc(x.desc)}: ${fmtCOP(x.valor)} = ${esc(x.txt)}`).join('<br>')}</div>`;
   if (d.fdup && d.fdup.length) h += `<div class="note dup">⚠ <b>${d.fdup.length === 1 ? 'Una factura de esta legalización también la registró otra persona' : d.fdup.length + ' facturas de esta legalización también las registró otra persona'}:</b><br>${d.fdup.map(x => `Factura ${esc(x.factura)} de ${esc(x.proveedor)} por ${fmtCOP(x.valor)}: también la tiene ${esc(x.quien)}`).join('<br>')}</div>`;
   if (d.descuentos && d.descuentos.length) h += `<h2>De dónde sale el anticipo para este viaje</h2><div class="card">${vDescuentosAnt(d)}</div>`;
+  if (fichaVieja(f)) h += '<div class="note" id="leg-vieja">Se envió antes de la versión 1.66. Devuélvala para que la persona la reenvíe con el anticipo completo y solo sus gastos; el cruce lo hace después Administración.</div>';
+  { const cs = cruDeViaje(duenoFicha(f), d); if (cs.length && d.clase !== 'parcial') h += vCruL({ valor: sum(cs, x => x.valor), legs: cs.map(x => ({ cons: (String(x.leg_txt || '').match(/LG-\d+/) || [])[0] || '' })) }); }
   if (d.lineas) h += `<h2>Formato FO-AD-03</h2><div class="tbl-wrap"><table><tr><th>Concepto</th><th class="r">Cant.</th><th>Factura</th><th class="r">Valor</th></tr>${d.lineas.map(l => `<tr><td>${esc(l.d)}</td><td class="r">${l.n}</td><td>${esc(l.f)}</td><td class="r">${fmtCOP(l.t)}</td></tr>`).join('')}<tr class="tot"><td colspan="3"><b>Total</b></td><td class="r"><b>${fmtCOP(d.total)}</b></td></tr></table></div>`;
   if (d.cortes) h += `<h2>Cortes del proyecto</h2><div class="tbl-wrap"><table><tr><th>Corte</th><th class="r">Gastos</th><th class="r">Legalizado</th><th class="r">Saldo</th><th>Estado</th></tr>${d.cortes.map(c => `<tr><td>${esc(c.nombre)}</td><td class="r">${c.n}</td><td class="r">${fmtCOP(c.total)}</td><td class="r">${fmtCOP(c.saldo)}</td><td>${esc(c.estado)}</td></tr>`).join('')}</table></div>`;
   if (d.porOS && d.porOS.length) h += `<h2>Resumen por orden de servicio</h2><div class="tbl-wrap"><table><tr><th>OS</th><th>Cliente</th><th class="r">Gastos</th><th class="r">Empleado</th><th class="r">Sistronic</th></tr>${d.porOS.map(o => `<tr><td>${esc(o.os || 'Sin OS')}</td><td>${esc(o.cliente)}</td><td class="r">${o.n}</td><td class="r">${fmtCOP(o.emp)}</td><td class="r">${fmtCOP(o.sis)}</td></tr>`).join('')}</table></div>`;
@@ -4832,7 +4836,7 @@ function vFichaDetalle(f) {
   if (legCerrada(f)) return h;
   if (ADM.pideFirma && !S.firma && p.estado !== 'aprobado') h += `<div class="card form" id="adm-firma"><b>Para ${f.ruta ? 'revisar' : 'aprobar'} necesita su firma</b><p class="hint" style="margin:0">Se pondrá en el recuadro <b>${f.ruta ? 'REVISADO' : 'APROBADO'}</b> del formato. Se guarda una sola vez.</p>${vFirmaCfg().replace(/<p class="hint"[^>]*>Se pone en[\s\S]*?<\/p>/, '')}</div>`;
   if (ADM.devolviendo) h += `<div class="card form adm-dec"><label class="field"><span>Motivo de la devolución</span><textarea id="adm-nota" rows="3" placeholder="Ej.: falta la factura del hotel del 12/11"></textarea></label><div class="row"><button class="btn danger" data-act="adm-devolver-ok" ${ADM.decidiendo ? 'disabled' : ''}>↩ Devolver al trabajador</button><button class="btn" data-act="adm-cancelar">Cancelar</button></div></div>`;
-  else h += `<div class="row adm-dec">${p.estado !== 'aprobado' ? `<button class="btn primary" data-act="adm-aprobar" ${ADM.decidiendo ? 'disabled' : ''}>${f.ruta ? '✔ Revisado' : '✔ Aprobar'}</button>` : p.firmaFicha !== '1' ? `<button class="btn primary" data-act="adm-aprobar" ${ADM.decidiendo ? 'disabled' : ''}>✍️ Firmar la aprobación</button>` : ''}${p.estado !== 'devuelto' && (p.estado !== 'aprobado' || esAdminPrincipal()) ? `<button class="btn" data-act="adm-devolver" ${ADM.decidiendo ? 'disabled' : ''}>↩ Devolver</button>` : ''}</div>${p.estado === 'aprobado' && !esAdminPrincipal() ? '<p class="hint">Solo el administrador puede devolver una legalización que ya está aprobada.</p>' : ''}`;
+  else h += `<div class="row adm-dec">${fichaVieja(f) ? '' : p.estado !== 'aprobado' ? `<button class="btn primary" data-act="adm-aprobar" ${ADM.decidiendo ? 'disabled' : ''}>${f.ruta ? '✔ Revisado' : '✔ Aprobar'}</button>` : p.firmaFicha !== '1' ? `<button class="btn primary" data-act="adm-aprobar" ${ADM.decidiendo ? 'disabled' : ''}>✍️ Firmar la aprobación</button>` : ''}${p.estado !== 'devuelto' && (p.estado !== 'aprobado' || esAdminPrincipal()) ? `<button class="btn" data-act="adm-devolver" ${ADM.decidiendo ? 'disabled' : ''}>↩ Devolver</button>` : ''}</div>${p.estado === 'aprobado' && !esAdminPrincipal() ? '<p class="hint">Solo el administrador puede devolver una legalización que ya está aprobada.</p>' : ''}`;
   if (ADM.decidiendo) h += `<div class="note ia-busy"><span class="spin"></span> <span class="txt">Guardando la decisión…</span></div>`;
   return h;
 }
@@ -6315,7 +6319,7 @@ async function colabImportar(k, sn) {
       else { const src = await colabFoto(k, id); if (src) { await DB.set('foto:' + id, src); ng.foto = true; ng.fotoV = Number(a.fv) || a.mod; (await metaSync()).fv[id] = ng.fotoV; } else if (g && g.foto) { ng.foto = true; ng.fotoV = g.fotoV; } else ng.foto = false; }
     } else { ng.foto = false; if (g && g.foto) DB.del('foto:' + id); }
     if (g && g.corte) ng.corte = g.corte;
-    asignarAnticipo(ng, v);
+    quitarTraslado(ng, v);
     if (g) v.gastos[g === v.gastos[i] ? i : v.gastos.indexOf(g)] = ng; else { v.gastos.push(ng); nuevos.push(ng); }
     avisos.push({ id: 'AP' + id, key: String(a.mod), t: new Date(a.mod).toISOString(), titulo: `👥 ${sinSistronic(a.nombre) || a.por.split('@')[0]} ${g ? 'corrigió' : 'registró'} un gasto`, cuerpo: `${fmtCOP(ng.valor)} · ${ng.sub || ng.concepto || ''} en ${nomViaje(v)}`, ir: { viaje: v.id } });
     n++;
@@ -7071,7 +7075,7 @@ function antPend(v) {
 function antViaje(email, v) {
   const fs = (pagFichas() || []).filter(f => duenoFicha(f) === email && (f.d.viajeId || f.p.viajeId) === v.id); if (!fs.length) return v;
   const ult = c => fs.find(f => (c === 'parcial' ? f.d.clase === 'parcial' : f.d.clase !== 'parcial')); // ADM.fichas va de la más nueva a la más vieja
-  const tot = ult('total'), cf = tot && tot.p.estado !== 'devuelto' && tot.d.cruce ? Number(tot.d.cruce.valor) || 0 : 0; // 1.55: cruce fijo de esta legalización
+  const tot = ult('total'), cf = tot && tot.p.estado === 'aprobado' && tot.d.cruce ? Number(tot.d.cruce.valor) || 0 : 0; // 1.55: cruce fijo de esta legalización
   if (tot && tot.p.estado === 'aprobado') return { ...v, legalizado: v.total, pendiente: 0, dias: 0, enRevision: false, estado: 'revisada', cruzado: cf };
   const x = { ...v };
   if (cf) { x.cruzado = cf; x.legalizado = Math.min(x.total, (x.legalizado || 0) + cf); x.pendiente = Math.max(0, x.total - x.legalizado); if (!x.pendiente) x.dias = 0; }
@@ -7177,23 +7181,34 @@ const CRUCE_M = 'Cruce con anticipo', esCruceP = p => !!p && p.medio === CRUCE_M
 const pagFecha = p => p.fecha || (p.creado && p.creado.toDate ? p.creado.toDate().toISOString() : '');
 // Lo que se le debe a cada persona, por legalización
 // Saldos a favor de las legalizaciones revisadas (sin repetir los cortes que ya trae una final), con lo que ya se pagó
+/* 1.66: cruces hechos a mano que caen en el anticipo de un viaje y que su legalización no trae adentro (las de antes de la 1.66 sí los traen).
+   El saldo de la legalización menos esos cruces es lo que de verdad queda: si sobra, se puede cruzar con otro saldo; si falta, se le debe a la persona. */
+const cruDeViaje = (e, d) => { const den = new Set(((d.cruce && d.cruce.legs) || []).map(l => l.pago).filter(Boolean)); return pagosVivos().filter(p => esCruceP(p) && p.email === e && p.viaje === d.viajeId && !den.has(p._id)); };
+const fichaCierra = f => f.d.clase !== 'parcial'; // los cruces de un viaje se cuentan en su legalización completa (o final), no en los cortes
+function sobranteDe(email, viajeId) {
+  const f = (pagFichas() || []).filter(x => x.fs && duenoFicha(x) === email && (x.d.viajeId || x.p.viajeId) === viajeId && fichaCierra(x))[0];
+  if (!f || f.p.estado !== 'aprobado') return 0;
+  return Math.max(0, Math.round(Number(f.d.saldo) || 0) - sum(cruDeViaje(email, f.d), p => p.valor));
+}
 function pagFavores() {
   const todas = pagFichas(), fichas = todas.filter(f => f.fs && f.p.estado === 'aprobado'); // 1.33: solo las revisadas (y cerradas)
-  // 1.55: lo que ya quedó cruzado (fijo) en legalizaciones enviadas o revisadas de otros viajes
+  // 1.55: lo que ya quedó cruzado (fijo) en legalizaciones revisadas de otros viajes. 1.66: en las que siguen por revisar ya no cuenta (se devuelven)
   const fijoDe = {}, vistos = new Set();
-  for (const f of todas) { if (f.p.estado === 'devuelto' || !f.d.cruce || !Array.isArray(f.d.cruce.legs)) continue; const kk = duenoFicha(f) + '|' + f.d.viajeId + '|' + f.d.clase; if (vistos.has(kk)) continue; vistos.add(kk); for (const l of f.d.cruce.legs) if (l.fs && !l.pago) fijoDe[l.fs] = (fijoDe[l.fs] || 0) + (Number(l.valor) || 0); }
+  for (const f of todas) { if (f.p.estado !== 'aprobado' || !f.d.cruce || !Array.isArray(f.d.cruce.legs)) continue; const kk = duenoFicha(f) + '|' + f.d.viajeId + '|' + f.d.clase; if (vistos.has(kk)) continue; vistos.add(kk); for (const l of f.d.cruce.legs) if (l.fs && !l.pago) fijoDe[l.fs] = (fijoDe[l.fs] || 0) + (Number(l.valor) || 0); }
   const finales = new Set(fichas.filter(f => f.d.clase === 'final').map(f => duenoFicha(f) + '|' + f.d.viajeId));
   const out = [];
   for (const f of fichas) {
     const e = duenoFicha(f), k = e + '|' + f.d.viajeId, fin = f.d.clase === 'final';
     if (!fin && finales.has(k)) continue; // la final ya trae este corte
-    const favor = Math.max(0, -Math.round(Number(f.d.saldo) || 0));
+    // 1.66: un corte que arranca con saldo negativo del corte anterior no lo vuelve a cobrar; y lo cruzado con este anticipo ya no lo tiene la persona
+    const previo = f.d.clase === 'parcial' ? Math.max(0, -(Number(f.d.entregado != null ? f.d.entregado : f.d.anticipo) || 0)) : 0, cruAqui = fichaCierra(f) ? sum(cruDeViaje(e, f.d), p => p.valor) : 0;
+    const favor = Math.max(0, -Math.round(Number(f.d.saldo) || 0) - previo + cruAqui);
     const ids = fin ? fichas.filter(x => duenoFicha(x) + '|' + x.d.viajeId === k).map(x => x.fs) : [f.fs];
     const pagos = pagosVivos().filter(p => ids.includes(p.leg)).sort((a, b) => String(pagFecha(b)).localeCompare(String(pagFecha(a))));
     const pagado = sum(pagos.filter(p => !esCruceP(p)), p => p.valor), cruM = sum(pagos.filter(esCruceP), p => p.valor); // 1.57: los cruces a mano aparte
     const fijo = Math.min(Math.max(0, favor - pagado - cruM), sum(ids, id => fijoDe[id] || 0));
     if (!favor && !pagos.length) continue;
-    out.push({ f, e, favor, pagado, pagos, fijo, cruM, crucesM: pagos.filter(esCruceP).map(p => ({ titulo: p.viaje_txt || 'otro viaje', valor: p.valor })) });
+    out.push({ f, e, favor, cruAqui, previo, pagado, pagos, fijo, cruM, crucesM: pagos.filter(esCruceP).map(p => ({ titulo: p.viaje_txt || 'otro viaje', valor: p.valor })) });
   }
   return out.sort((a, b) => String(a.f.p.enviado).localeCompare(String(b.f.p.enviado)));
 }
@@ -7201,12 +7216,13 @@ function pagLista() {
   /* 1.46: el saldo a favor se cruza con los anticipos que la persona aún no ha legalizado (cuenta y tarjeta, pedido de Andres):
      lo cruzado ya no se le paga. Si después de cruzar le queda saldo a favor y todavía tiene anticipos sin legalizar, queda "En espera" (1.45). */
   /* 1.57: ya no se cruza solo: cruzado = lo que quedó fijo de antes (1.55) + lo que Administración cruzó a mano */
-  const P = {}; for (const x of antPersonas()) P[x.u.email] = x.t;
+  const P = {}; for (const x of antPersonas()) P[x.u.email] = { ...x.t, ids: x.vs.map(v => v.id) };
   const out = [];
   for (const x of pagFavores()) {
     const t = P[x.e] || {}, cruzado = x.fijo + x.cruM;
     const debe = Math.max(0, x.favor - x.pagado - cruzado);
-    out.push({ ...x, nombre: x.f.d.trabajador || x.f.dueño.displayName || x.e, cruzado, debe, revisada: true, espera: debe ? t.pendiente || 0 : 0, cruces: x.crucesM.length ? x.crucesM : x.fijo ? (t.cruces || []) : [] });
+    const sobro = debe ? sum([...new Set((P[x.e] ? P[x.e].ids : []))], id => sobranteDe(x.e, id)) : 0; // 1.66: anticipo que le sobró en legalizaciones revisadas
+    out.push({ ...x, sobro, nombre: x.f.d.trabajador || x.f.dueño.displayName || x.e, cruzado, debe, revisada: true, espera: debe ? (t.pendiente || 0) + sobro : 0, cruces: x.crucesM.length ? x.crucesM : x.fijo ? (t.cruces || []) : [] });
   }
   return out.sort((a, b) => (b.debe > 0) - (a.debe > 0) || String(a.f.p.enviado).localeCompare(String(b.f.p.enviado)));
 }
@@ -7240,19 +7256,19 @@ function vAdmPagos() {
     return h;
   }
   const us = PAGV.f === 'pag' ? pag : PAGV.f === 'esp' ? esp : pend;
-  if (PAGV.f === 'esp') h += '<p class="hint" style="margin:0 0 6px">Estas personas tienen saldo a favor, pero todavía tienen anticipos sin legalizar. Pasan solas a "Por pagar" cuando legalicen todos sus anticipos. Si quiere, ábralas y páguelas ya o crúcelas con uno de esos anticipos.</p>';
+  if (PAGV.f === 'esp') h += '<p class="hint" style="margin:0 0 6px">Estas personas tienen saldo a favor, pero también tienen anticipos sin legalizar o que les sobraron. Abra cada una y decida: cruzarla con uno de esos anticipos o pagarla. Cuando no les quede ningún anticipo, pasan solas a "Por pagar".</p>';
   if (!us.length) return h + `<div class="empty">${PAGV.f === 'pag' ? 'Todavía no hay legalizaciones pagadas ni cruzadas.' : PAGV.f === 'esp' ? 'No hay saldos en espera.' : 'No hay saldos a favor por pagar. 🎉'}</div>`;
   h += `<div class="list">${us.map(x => { const f = x.f, d = f.d, ab = PAGV.abierta === f.fs, ult = x.pagos[0]; return `<div class="item pag-it ${x.debe ? '' : 'pagada'}">
     <button class="pag-h" data-act="pag-abrir" data-id="${esc(f.fs)}"><span class="t">${esc(x.nombre)}</span><span class="a num">${fmtCOP(x.debe || x.pagado || x.cruzado)}</span>
     <span class="s" style="grid-column:1/-1">${esc(tituloFicha(d))}${f.cons ? ' · <b>' + esc(f.cons) + '</b>' : ''}</span>
     <span class="s" style="grid-column:1/-1"><span class="chip ${legEst(f)[1]}">${f.p.estado === 'pendiente' ? 'POR REVISAR' : legEst(f)[0].toUpperCase()}</span> ${esc(d.tipoLeg)} · enviada ${fechaCorta(f.p.enviado)}</span>
-    <span class="s" style="grid-column:1/-1">Legalizado ${fmtCOP(d.total)} − ${rotAnticipo(d).toLowerCase()} ${fmtCOP(d.anticipo)} = <b>a favor ${fmtCOP(x.favor)}</b>${x.pagado && x.debe ? ` · ya pagado ${fmtCOP(x.pagado)}` : ''}</span>
+    <span class="s" style="grid-column:1/-1">Legalizado ${fmtCOP(d.total)} − ${rotAnticipo(d).toLowerCase()} ${fmtCOP(d.anticipo)}${x.cruAqui ? ` + cruzado ${fmtCOP(x.cruAqui)}` : ''}${x.previo ? ` − corte anterior ${fmtCOP(x.previo)}` : ''} = <b>a favor ${fmtCOP(x.favor)}</b>${x.pagado && x.debe ? ` · ya pagado ${fmtCOP(x.pagado)}` : ''}</span>
     ${x.cruzado ? `<span class="s" style="grid-column:1/-1">🔁 <b>${fmtCOP(x.cruzado)}</b> cruzado con anticipos${x.cruces.length ? ' (' + esc(x.cruces.map(c => c.titulo).join(', ')) + ')' : ''}${x.debe ? ` · queda por pagar ${fmtCOP(x.debe)}` : ''}</span>` : ''}
     ${!x.debe && ult && !esCruceP(ult) ? `<span class="s" style="grid-column:1/-1">✔ Pagada el <b>${fechaCorta(ult.fecha)}</b>${ult.obs ? ' · ' + esc(ult.obs) : ''}</span>` : ''}
     ${!x.revisada && x.debe ? '<span class="s pag-aviso" style="grid-column:1/-1">⏳ Aún no la han revisado: el valor puede cambiar si la devuelven.</span>' : ''}
-    ${x.debe && x.espera ? `<span class="s pag-aviso" style="grid-column:1/-1">🕒 En espera: todavía tiene <b>${fmtCOP(x.espera)}</b> de anticipos sin legalizar (vea Anticipos por persona).</span>` : ''}</button>
+    ${x.debe && x.espera ? `<span class="s pag-aviso" style="grid-column:1/-1">🕒 En espera: ${[x.espera - x.sobro ? `todavía tiene <b>${fmtCOP(x.espera - x.sobro)}</b> de anticipos sin legalizar` : '', x.sobro ? `le sobraron <b>${fmtCOP(x.sobro)}</b> en legalizaciones revisadas` : ''].filter(Boolean).join(' y ')}. Decida si lo cruza o lo paga.</span>` : ''}</button>
     ${ab ? vPagForm(x) : ''}</div>`; }).join('')}</div>
-  <p class="hint">Saldo a favor = lo que la persona gastó de su bolsillo por encima del anticipo. Salen solo las legalizaciones ya revisadas (y las cerradas con nota contable). Puede registrar un pago parcial: la legalización sigue en "Por pagar" hasta completar el saldo. Si la persona tiene anticipos sin legalizar, puede cruzar el saldo a favor con uno de ellos (🔁 Cruzar con un anticipo): la app no lo cruza sola.</p>`;
+  <p class="hint">Saldo a favor = lo que la persona gastó de su bolsillo por encima del anticipo. Salen solo las legalizaciones ya revisadas (y las cerradas con nota contable). Puede registrar un pago parcial: la legalización sigue en "Por pagar" hasta completar el saldo. Si la persona tiene anticipos sin legalizar, o le sobró en una legalización revisada, puede cruzar el saldo a favor con uno de ellos (🔁 Cruzar con un anticipo): la app no lo cruza sola.</p>`;
   return h;
 }
 // 1.40: vista de cada persona: solo lo que la empresa le debe a ella (sin selector de personas ni registro de pagos)
@@ -7267,14 +7283,14 @@ function vMiSaldo() {
   <div class="adm-kpis adm-kpis-ant pag-kpis"><div class="${debeTot ? 'warn' : ''}"><small>La empresa le debe</small><b class="num">${fmtCOP(debeTot)}</b></div><div><small>${espTot ? 'En espera' : 'Legalizaciones por pagar'}</small><b class="num">${espTot ? fmtCOP(espTot) : pend.length}</b></div><div><small>Recibido en ${anio}</small><b class="num">${fmtCOP(recAnio)}</b></div></div>
   <div class="seg ant-seg" role="group">${[['pend', 'Por pagar', pend.length], ['esp', 'En espera', esp.length], ['pag', 'Pagadas', pag.length]].map(([k, l, n]) => `<button type="button" data-act="pag-filtro" data-f="${k}" aria-pressed="${PAGV.f === k}">${l} (${n})</button>`).join('')}</div>`;
   const us = PAGV.f === 'pag' ? pag : PAGV.f === 'esp' ? esp : pend;
-  if (PAGV.f === 'esp') h += '<p class="hint" style="margin:0 0 6px">Tiene saldo a favor, pero todavía tiene anticipos sin legalizar. Pasa solo a "Por pagar" cuando legalice todos sus anticipos.</p>';
+  if (PAGV.f === 'esp') h += '<p class="hint" style="margin:0 0 6px">Tiene saldo a favor, pero también anticipos sin legalizar o que le sobraron. Administración decide si lo cruza con uno de ellos o se lo paga.</p>';
   if (!us.length) h += `<div class="empty">${PAGV.f === 'pag' ? 'Todavía no tiene legalizaciones pagadas.' : PAGV.f === 'esp' ? 'No tiene saldos en espera.' : 'La empresa no le debe nada por ahora. 🎉'}</div>`;
   else h += `<div class="list">${us.map(x => { const f = x.f, d = f.d; return `<div class="item pag-it ${x.debe ? '' : 'pagada'}"><div class="pag-h">
     <span class="t">${esc(tituloFicha(d))}</span><span class="a num">${fmtCOP(x.debe || x.pagado || x.cruzado)}</span>
     <span class="s" style="grid-column:1/-1">${f.cons ? '<b>' + esc(f.cons) + '</b> · ' : ''}${esc(d.tipoLeg || '')} · enviada ${fechaCorta(f.p.enviado)}</span>
-    <span class="s" style="grid-column:1/-1">Legalizado ${fmtCOP(d.total)} − ${rotAnticipo(d).toLowerCase()} ${fmtCOP(d.anticipo)} = <b>a favor ${fmtCOP(x.favor)}</b>${x.pagado && x.debe ? ` · ya le pagaron ${fmtCOP(x.pagado)}` : ''}</span>
+    <span class="s" style="grid-column:1/-1">Legalizado ${fmtCOP(d.total)} − ${rotAnticipo(d).toLowerCase()} ${fmtCOP(d.anticipo)}${x.cruAqui ? ` + cruzado ${fmtCOP(x.cruAqui)}` : ''}${x.previo ? ` − corte anterior ${fmtCOP(x.previo)}` : ''} = <b>a favor ${fmtCOP(x.favor)}</b>${x.pagado && x.debe ? ` · ya le pagaron ${fmtCOP(x.pagado)}` : ''}</span>
     ${x.cruzado ? `<span class="s" style="grid-column:1/-1">🔁 <b>${fmtCOP(x.cruzado)}</b> se cruzó con sus anticipos${x.cruces.length ? ' (' + esc(x.cruces.map(c => c.titulo).join(', ')) + ')' : ''}${x.debe ? ` · le quedan por pagar ${fmtCOP(x.debe)}` : ''}</span>` : ''}
-    ${x.debe && x.espera ? `<span class="s pag-aviso" style="grid-column:1/-1">🕒 En espera: todavía tiene <b>${fmtCOP(x.espera)}</b> de anticipos sin legalizar.</span>` : ''}
+    ${x.debe && x.espera ? `<span class="s pag-aviso" style="grid-column:1/-1">🕒 En espera: tiene <b>${fmtCOP(x.espera)}</b> de anticipos sin legalizar o que le sobraron. Administración decide si lo cruza o lo paga.</span>` : ''}
     ${x.pagos.map(p => `<span class="s" style="grid-column:1/-1">${esCruceP(p) ? `🔁 Cruzado el <b>${fechaCorta(p.fecha)}</b> · ${fmtCOP(p.valor)} con el anticipo de ${esc(p.viaje_txt || 'otro viaje')}` : `✔ Pagado el <b>${fechaCorta(p.fecha)}</b> · ${fmtCOP(p.valor)} · ${esc(p.medio || 'Transferencia')}`}${p.obs ? ' · ' + esc(p.obs) : ''}</span>`).join('')}
     </div></div>`; }).join('')}</div>`;
   return h + `<p class="hint">Saldo a favor = lo que usted gastó de su bolsillo por encima del anticipo. Aparecen las legalizaciones ya revisadas. Si tiene anticipos sin legalizar, Administración puede cruzar el saldo con uno de ellos (🔁). Cuando Administración registra el pago, pasa a "Pagadas".</p>`;
@@ -7296,20 +7312,17 @@ function vPagForm(x) {
 /* 1.57: cruzar a mano el saldo a favor con un anticipo sin legalizar de la misma persona (solo viajes cuya legalización no se ha enviado) */
 function cruViajes(email) {
   const x = antPersonas().find(y => y.u.email === email); if (!x) return [];
-  return x.vs.filter(v => v.pendiente > 0 && !v.enRevision && v.estado !== 'revisada' && v.estado !== 'aprobada' && v.estado !== 'enviada');
+  const sob = x.vs.map(v => ({ ...v, pendiente: v.enRevision ? 0 : sobranteDe(email, v.id), libre: null, sobro: true })).filter(v => v.pendiente > 0); // 1.66: lo que sobró en las ya revisadas
+  return [...sob, ...x.vs.filter(v => !sob.some(y => y.id === v.id) && v.pendiente > 0 && !v.enRevision && v.estado !== 'revisada' && v.estado !== 'aprobada' && v.estado !== 'enviada')];
 }
-// Un cruce ya no se anula cuando la legalización de ese viaje se envió: ahí quedó fijo (1.55)
-function cruAnulable(p) {
-  if (!esCruceP(p)) return true;
-  const x = antPersonas().find(y => y.u.email === p.email), v = x && x.vs.find(y => y.id === p.viaje);
-  return !v || !(v.enRevision || /^(revisada|aprobada|enviada)$/.test(v.estado || ''));
-}
+// Un cruce no se anula solo si quedó dentro de una legalización enviada antes de la 1.66
+const cruAnulable = p => !esCruceP(p) || !(pagFichas() || []).some(f => f.p.estado !== 'devuelto' && f.d.cruce && (f.d.cruce.legs || []).some(l => l.pago === p._id));
 function vCruForm(x) {
   const vs = cruViajes(x.e); if (!vs.length) return '';
   const sel = vs.find(v => v.id === PAGV.cruV) || vs[0], libre = sel.libre != null && sel.libre < sel.pendiente ? sel.libre : null, val = Math.min(x.debe, sel.pendiente, libre || Infinity);
-  return `<details class="form pag-form cru-form" ${PAGV.cruAbierto === x.f.fs ? 'open' : ''} data-fs="${esc(x.f.fs)}"><summary>🔁 Cruzar con un anticipo sin legalizar</summary>
-    <p class="hint" style="margin:6px 0">Se descuenta del anticipo de ese viaje y ya no se le paga. ${esc(String(x.nombre).split(' ')[0])} lo ve en su Inicio, y en la legalización de ese viaje se resta del anticipo (no se suma como gasto).</p>
-    <label class="field"><span>Anticipo de</span><select id="cru-viaje">${vs.map(v => `<option value="${esc(v.id)}" ${v.id === sel.id ? 'selected' : ''}>${esc(v.titulo || 'Viaje')} · sin legalizar ${fmtCOP(v.pendiente)}</option>`).join('')}</select></label>
+  return `<details class="form pag-form cru-form" ${PAGV.cruAbierto === x.f.fs ? 'open' : ''} data-fs="${esc(x.f.fs)}"><summary>🔁 Cruzar con un anticipo</summary>
+    <p class="hint" style="margin:6px 0">Se descuenta de ese anticipo y ya no se le paga. Salen los anticipos que le sobraron en legalizaciones revisadas y los que aún no ha enviado. La legalización de ese viaje no cambia.</p>
+    <label class="field"><span>Anticipo de</span><select id="cru-viaje">${vs.map(v => `<option value="${esc(v.id)}" ${v.id === sel.id ? 'selected' : ''}>${v.sobro ? `Sobraron ${fmtCOP(v.pendiente)}` : `Sin legalizar ${fmtCOP(v.pendiente)}`} · ${esc(v.titulo || 'Viaje')}</option>`).join('')}</select></label>
     ${libre != null ? `<div class="note" id="cru-libre" style="margin:0 0 8px">${libre ? `De ese anticipo quedan <b>${fmtCOP(libre)}</b> sin gastar. Si cruza más, ese viaje quedará con saldo a favor de la persona.` : 'Ese anticipo ya se gastó todo: si lo cruza, ese viaje quedará con saldo a favor de la persona.'}</div>` : ''}
     <label class="field"><span>Valor a cruzar</span><input id="cru-valor" inputmode="numeric" value="${val.toLocaleString('es-CO')}"></label>
     <label class="field"><span>Observaciones</span><textarea id="cru-obs" rows="2" maxlength="500" placeholder="Ej. Acordado con la persona"></textarea></label>
@@ -7321,7 +7334,7 @@ async function cruGuardar(id) {
   const valor = Math.round(Number(String(($('#cru-valor') || {}).value || '').replace(/[^\d]/g, '')) || 0), obs = String(($('#cru-obs') || {}).value || '').trim().slice(0, 500);
   if (!(valor > 0)) return toast('Escriba el valor a cruzar');
   if (valor > x.debe) return toast(`No puede cruzar más del saldo a favor (${fmtCOP(x.debe)}).`);
-  if (valor > v.pendiente) return toast(`Ese anticipo solo tiene ${fmtCOP(v.pendiente)} sin legalizar.`);
+  if (valor > v.pendiente) return toast(`Ese anticipo solo tiene ${fmtCOP(v.pendiente)} para cruzar.`);
   const M = FBX.M, p = perfil() || {};
   PAGV.guardando = true; render();
   try {
@@ -8652,7 +8665,7 @@ document.addEventListener('click', async e => {
     case 'vj-borrar': { const x = S.viajes.find(y => y.id === t.dataset.id); if (!x) break; if (viajeSinBorrar(x)) { toast(msgSinBorrar(x)); break; } vjBorrando = x.id; abrirViajes(); break; }
     case 'vj-borrar-no': vjBorrando = ''; abrirViajes(); break;
     case 'del-trip-ok': { const v = (t.dataset.id && S.viajes.find(y => y.id === t.dataset.id)) || viaje(); vjBorrando = ''; if (!v) break; if (viajeSinBorrar(v)) { toast(msgSinBorrar(v)); break; }
-      if (S.viajes.some(x => x.gastos.some(g => g.antDe === v.id && viajeSinBorrar(x)))) { toast('Su anticipo cubrió gastos de una legalización ya enviada: no se puede eliminar'); break; }
+      if (S.viajes.some(x => x.gastos.some(g => g.antDe === v.id && trasVale(g, x)))) { toast('Su anticipo cubrió gastos de una legalización ya enviada: no se puede eliminar'); break; }
       for (const g of v.gastos) if (g.foto) await DB.del('foto:' + g.id);
       papeleraAgregar(v);
       S.viajes = S.viajes.filter(x => x.id !== v.id);

@@ -671,6 +671,7 @@ input:disabled, select:disabled { opacity: .7; }
 .saldosB .sal-fila b{font-size:16px;white-space:nowrap}
 .saldosB .sal-fila.warn b{color:var(--amber,#b45309)}
 .saldosB .sal-fila.neg b{color:var(--red,#b42318)}
+.saldosB .sal-tit{margin:6px 0 0}
 /* v85: perfiles personalizables */
 .usr-tabs{margin:0 0 12px}
 .perf-item{display:block;padding:0}
