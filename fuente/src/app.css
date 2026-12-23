@@ -455,6 +455,10 @@ input:disabled, select:disabled { opacity: .7; }
 .tg-n .neg b { color: var(--red); }
 .item .ant-de { color: var(--green); white-space: normal; }
 .fo-mov { margin-top: 8px; font-size: 12px; padding: 8px 10px; border: 1px dashed var(--line); border-radius: 8px; }
+.ant-desc { width: 100%; border-collapse: collapse; }
+.ant-desc td { border: 0; padding: 4px 0; }
+.ant-desc td.r { text-align: right; white-space: nowrap; padding-left: 10px; }
+.ant-desc tr.tot td { border-top: 1px solid var(--line); }
 .ant-tras.recibido b.num { color: var(--green); }
 
 /* v64: Drive en vivo */
@@ -667,6 +671,7 @@ input:disabled, select:disabled { opacity: .7; }
 .saldosB .sal-fila b{font-size:16px;white-space:nowrap}
 .saldosB .sal-fila.warn b{color:var(--amber,#b45309)}
 .saldosB .sal-fila.neg b{color:var(--red,#b42318)}
+.saldosB .sal-tit{margin:6px 0 0}
 /* v85: perfiles personalizables */
 .usr-tabs{margin:0 0 12px}
 .perf-item{display:block;padding:0}
