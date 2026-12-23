@@ -40,11 +40,15 @@ t('saldo disponible = 500.000 − 81.500 − 157.156 − 318.002 = −56.658', /
 t('dice que el saldo a favor de LG-0005 se cruzó con este anticipo', /318\.002 de su saldo a favor \(LG-0005\) cruzado con este anticipo/.test(r.txt), r.txt.slice(0, 700));
 t('Sus viajes en curso también lo descuenta', /incluye \$\s?318\.002 de su saldo a favor/.test(r.txt), r.txt.slice(0, 900));
 if (OUT) { await p.evaluate(() => { $('#toast').hidden = true; window.scrollTo(0, 0); }); await p.screenshot({ path: OUT + '/1-inicio-jaime.png' }); }
-const L = await p.evaluate(() => { const L = legalizacion(viaje()); return { lineas: L.lineas.map(l => [l.d, l.t]), dif: L.diferencia, ok: L.ok }; });
-t('la legalización trae la línea del saldo a favor cruzado', L.lineas.some(([d, x]) => d === 'Saldo a favor cruzado (LG-0005)' && x === 318002), JSON.stringify(L));
+const L = await p.evaluate(() => { const L = legalizacion(viaje()); return { lineas: L.lineas.map(l => [l.d, l.t]), total: L.total, ant: L.anticipo, desc: L.descuentos.map(x => [x.d, x.v]), dif: L.diferencia, ok: L.ok }; });
+// 1.66: el cruce y lo usado en otro viaje no son gastos de este: se restan del anticipo y no se suman en lo legalizado
+t('la legalización suma solo los gastos del viaje ($81.500)', L.total === 81500 && L.lineas.length === 1, JSON.stringify(L));
+t('el saldo a favor de LG-0005 y lo usado en otro viaje se restan del anticipo', L.ant === 500000 - 157156 - 318002 && L.desc.some(([d, x]) => /LG-0005/.test(d) && x === 318002) && L.desc.some(([, x]) => x === 157156), JSON.stringify(L));
 t('la legalización cuadra y su saldo es −56.658 (a favor de Jaime)', L.ok && L.dif === -56658, JSON.stringify(L));
-const X = await p.evaluate(async () => { const r = await exportarExcel(true, viaje()); const z = await JSZip.loadAsync(await r.blob.arrayBuffer()); let txt = ''; for (const f of Object.keys(z.files).filter(n => /sharedStrings|sheet1\.xml/.test(n))) txt += await z.file(f).async('string'); return { cruce: /Cruce de saldo a favor/.test(txt), lg: /LG-0005/.test(txt) }; });
-t('el Excel de la legalización trae la fila del cruce', X.cruce && X.lg, JSON.stringify(X));
+const X = await p.evaluate(async () => { const r = await exportarExcel(true, viaje()); const z = await JSZip.loadAsync(await r.blob.arrayBuffer()); const x = async n => new DOMParser().parseFromString(await z.file(`xl/worksheets/${n}.xml`).async('string'), 'application/xml'); const h1 = await x('sheet1'), h4 = await x('sheet4');
+  const val = (h, r) => { const c = [...h.getElementsByTagName('c')].find(c => c.getAttribute('r') === r); return c ? c.textContent : ''; }; return { B10: val(h1, 'B10'), D10: val(h1, 'D10'), F10: val(h1, 'F10'), filas: ['C14', 'C15'].map(r => val(h1, r)), F17: val(h4, 'F17'), H17: val(h4, 'H17'), I23: val(h4, 'I23'), I24: val(h4, 'I24'), B19: val(h4, 'B19'), K42: val(h4, 'K42') }; });
+t('el Excel trae solo el gasto del viaje y el anticipo que quedó para él', X.B10 === '24842' && X.D10 === '81500' && X.F10 === '-56658' && X.filas[0] === 'Alimentación' && X.filas[1] === '' && X.F17 === '24842' && X.H17 === '81500' && X.I23 === '81500' && X.I24 === '', JSON.stringify(X));
+t('el FO-AD-03 del Excel explica de dónde sale ese anticipo', /entregado/.test(X.B19) && /LG-0005/.test(X.B19) && /^✔ Cuadra/.test(X.K42), JSON.stringify(X));
 await p.evaluate(() => { tab = 'legal'; render(); }); await p.waitForTimeout(400);
 if (OUT) { await p.evaluate(() => { $('#toast').hidden = true; window.scrollTo(0, 0); }); await p.screenshot({ path: OUT + '/2-legalizacion-jaime.png', fullPage: true }); }
 // Jaime envía la legalización: el cruce queda fijo en el viaje y en la ficha

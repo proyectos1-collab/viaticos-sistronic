@@ -334,15 +334,35 @@ function legalizacion(v) {
     d: o.d, n: o.n, t: o.t, unit: o.n ? o.t / o.n : 0,
     f: o.f.size === 0 ? 'Sin factura' : o.f.size === 1 ? [...o.f][0] : `${o.f.size} facturas`
   }));
-  for (const u of usadoLineas(v)) lineas.push({ d: u.d, n: 1, t: u.valor, unit: u.valor, f: 'Traslado', usado: true });
-  { const c = cruceDe(v); if (c) lineas.push({ d: cruceTxt(c), n: 1, t: c.valor, unit: c.valor, f: 'Cruce', usado: true, cruce: true }); }
   const total = sum(lineas.slice(0, MAX_LINEAS_FO), l => l.t);
   const I = indicadores(v);
   let aviso, ok = false;
   if (lineas.length > MAX_LINEAS_FO) aviso = `⚠ ${lineas.length} conceptos: el formato tiene ${MAX_LINEAS_FO} líneas`;
-  else if (total !== I.gastado + I.usado + I.cruce) aviso = '⚠ Total no cuadra con Control de Gastos';
+  else if (total !== I.gastado) aviso = '⚠ Total no cuadra con Control de Gastos';
   else { aviso = '✔ Cuadra con Control de Gastos'; ok = true; }
-  return { lineas, total, aviso, ok, anticipo: I.anticipo, diferencia: I.anticipo - total };
+  // 1.66 (pedido de Andres, caso Jaime): lo que no es gasto de este viaje no se suma en lo legalizado; se resta del anticipo entregado
+  const descuentos = descuentosAnt(v), anticipo = I.anticipo - sum(descuentos, x => x.v);
+  return { lineas, total, aviso, ok, entregado: I.anticipo, descuentos, anticipo, diferencia: anticipo - total };
+}
+/* 1.66: lo que se descuenta del anticipo de un viaje antes de legalizarlo: lo que se usó en gastos de otros proyectos y el saldo a favor
+   que Administración cruzó con él. Lo que queda es el "anticipo para este viaje". El saldo final es el mismo de antes. */
+function descuentosAnt(v) {
+  const l = usadoLineas(v).map(u => ({ d: 'Se usó en gastos de ' + nomViaje(S.viajes.find(x => x.id === u.ref)), v: u.valor, t: 'usado' })), c = cruceDe(v);
+  if (c) l.push({ d: cruceDesc(c.legs), v: c.valor, t: 'cruce' });
+  return l;
+}
+const cruceDesc = legs => { const cs = (legs || []).map(l => l.cons).filter(Boolean); return 'Se le pagó el saldo a favor' + (cs.length ? ' de ' + cs.join(', ') : '') + ' que se le debía'; };
+const rotAnticipo = d => d.descuentos && d.descuentos.length ? 'Anticipo para este viaje' : 'Anticipo';
+// Cuentas del anticipo, de lo entregado a lo que quedó para el viaje (vacío si no hubo descuentos). d = legalizacion(v) o la ficha enviada
+const vDescuentosAnt = d => d.descuentos && d.descuentos.length ? `<table class="ant-desc"><tr><td>Anticipo entregado</td><td class="r">${fmtCOP(d.entregado)}</td></tr>${d.descuentos.map(x => `<tr><td>${esc(x.d)}</td><td class="r">− ${fmtCOP(x.v)}</td></tr>`).join('')}<tr class="tot"><td><b>Anticipo para este viaje</b></td><td class="r"><b>${fmtCOP(d.anticipo)}</b></td></tr></table>` : '';
+/* Las legalizaciones enviadas antes de la 1.66 traen esos descuentos como líneas de gasto: al leerlas se pasan al anticipo (el saldo no cambia). */
+function fichaNorm(d) {
+  if (!d || !Array.isArray(d.lineas) || d.descuentos) return d;
+  const esUs = l => l.f === 'Traslado' && /^Anticipo usado en gastos de /.test(l.d || ''), esCr = l => l.f === 'Cruce' && /^Saldo a favor cruzado/.test(l.d || '');
+  const mov = d.lineas.filter(l => esUs(l) || esCr(l)); if (!mov.length) return d;
+  const t = sum(mov, l => l.t), entregado = Number(d.anticipo) || 0;
+  return { ...d, lineas: d.lineas.filter(l => !mov.includes(l)), total: (Number(d.total) || 0) - t, entregado, anticipo: entregado - t,
+    descuentos: mov.map(l => esUs(l) ? { d: l.d.replace(/^Anticipo usado/, 'Se usó'), v: Number(l.t) || 0, t: 'usado' } : { d: cruceDesc((l.d.match(/LG-\d+/g) || []).map(cons => ({ cons }))), v: Number(l.t) || 0, t: 'cruce' }) };
 }
 
 /* ---------- Iconos ---------- */
@@ -1141,7 +1161,7 @@ function foHTML(v) {
       <tr><td colspan="2">${esc(v.cliente)}</td><td colspan="2">${esc(v.cot)}</td></tr>
       <tr><td class="lbl" colspan="2">Descripción del proyecto</td><td class="lbl">Fecha salida</td><td class="lbl">Fecha regreso</td></tr>
       <tr><td colspan="2">${esc(v.servicio)}</td><td>${fmtFecha(v.inicio)}</td><td>${fmtFecha(v.fin)}</td></tr>
-      <tr><td class="lbl">OS No.</td><td>${esc(v.os)}</td><td class="lbl">Total anticipos</td><td class="lbl">Total viáticos</td></tr>
+      <tr><td class="lbl">OS No.</td><td>${esc(v.os)}</td><td class="lbl">${L.descuentos.length ? 'Anticipo para este viaje' : 'Total anticipos'}</td><td class="lbl">Total viáticos</td></tr>
       <tr><td class="lbl">Efectivo</td><td>${v.efectivo !== '' && v.efectivo != null ? fmtCOP(v.efectivo) : ''}</td><td class="r">${fmtCOP(L.anticipo)}</td><td class="r"><b>${fmtCOP(L.total)}</b></td></tr>
       ${v.centroCosto ? `<tr><td class="lbl">Centro de costo</td><td colspan="3">${esc(v.centroCosto)}</td></tr>` : ''}
     </table>
@@ -1151,7 +1171,7 @@ function foHTML(v) {
       ${filas.join('')}
       <tr class="total"><td colspan="7" style="text-align:right;font-weight:700">TOTAL VIÁTICOS</td><td class="r"><b>${fmtCOP(L.total)}</b></td></tr>
     </table>
-    ${(() => { const S0 = S.viajes.find(x => x.id === v.id); const ms = S0 ? movimientosAnt(S0) : []; return ms.length ? `<div class="fo-mov">${ms.map(a => `${a.mov === 'usado' ? '↪' : '↩'} ${esc(a.nota)}: <b>${fmtCOP(Math.abs(a.valor))}</b>`).join('<br>')}</div>` : ''; })()}
+    ${(() => { const S0 = S.viajes.find(x => x.id === v.id); const ms = S0 ? movimientosAnt(S0).filter(a => a.mov !== 'usado' || v._corte) : []; return (L.descuentos.length ? `<div class="fo-mov"><b>De dónde sale el anticipo para este viaje</b>${vDescuentosAnt(L)}</div>` : '') + (ms.length ? `<div class="fo-mov">${ms.map(a => `${a.mov === 'usado' ? '↪' : '↩'} ${esc(a.nota)}: <b>${fmtCOP(Math.abs(a.valor))}</b>`).join('<br>')}</div>` : ''); })()}
     <table class="sign" style="margin-top:14px"><tr><td>${S.firma ? `<img class="fo-firma" src="${S.firma}" alt="Firma">` : ''}Solicitado por</td>${(() => { const r = v.revision, ok = r && r.estado === 'aprobado' && r.firmaAprob, img = ok ? `<img class="fo-firma" src="${esc(r.firmaAprob)}" alt="Firma">` : '', nom = r && r.estado === 'aprobado' && r.aprobNombre ? `<small class="fo-aprob">${esc(r.aprobNombre)} · ${fmtFH(r.fecha).slice(0, 10)}</small>` : '';
       return r && r.rev ? `<td>${img}Revisado${nom}</td><td>Aprobado</td>` : `<td>Revisado</td><td>${img}Aprobado${nom}</td>`; })()}</tr></table>
   </div>` };
@@ -3100,7 +3120,13 @@ async function exportarExcel(soloGenerar, vx) {
     if (v.centroCosto) { h1.set('H8', 'Centro de costo:', false, 3); h1.set('I8', v.centroCosto, false, 190); h1.set('J8', '', false, 187); }
     else if (pr) { h1.set('H8', 'Total (proyecto):', false, 3); h1.set('I8', ta.total, false, 189); h1.set('J8', '', false, 187); }
   }
-  const gs = [...v.gastos, ...usadoLineas(v).map(u => ({ fecha: u.fecha, concepto: 'Traslado de anticipo', sub: 'Usado en otro proyecto', proveedor: nomViaje(S.viajes.find(x => x.id === u.ref)), desc: u.d, valor: u.valor, pagadoPor: 'Empleado', factura: '', soporte: 'Excepción', obs: 'Los gastos y sus facturas van en la legalización de ese proyecto' })), ...(c => c ? [{ fecha: c.fecha || v.fin || v.inicio || '', concepto: 'Cruce de saldo a favor', sub: cruceTxt(c), proveedor: 'Sistronic', desc: cruceTxt(c) + ' con este anticipo', valor: c.valor, pagadoPor: 'Empleado', factura: '', soporte: 'Excepción', obs: 'La empresa descontó de este anticipo el saldo a favor que le debía' }] : [])(cruceDe(v))].sort((a, b) => (a.fecha || '').localeCompare(b.fecha || '')).slice(0, FILAS);
+  // 1.66: solo los gastos de este viaje; lo usado en otros proyectos y el saldo a favor cruzado se restan del anticipo
+  const gs = [...v.gastos].sort((a, b) => (a.fecha || '').localeCompare(b.fecha || '')).slice(0, FILAS), L = legalizacion(v), conDesc = L.descuentos.length > 0;
+  if (conDesc) {
+    const ds = L.descuentos.length > 3 ? [...L.descuentos.slice(0, 2), { d: 'Otros descuentos', v: sum(L.descuentos.slice(2), x => x.v) }] : L.descuentos;
+    h1.set('B9', 'ANTICIPO PARA ESTE VIAJE');
+    ds.forEach((x, k) => h1.set('L' + (6 + k), `− ${fmtCOP(x.v)} · ${x.d}`, false, 0));
+  }
   let acc = 0;
   for (let i = 0; i < FILAS; i++) {
     const r = 14 + i, g = gs[i];
@@ -3112,7 +3138,7 @@ async function exportarExcel(soloGenerar, vx) {
   }
   // Valores ya calculados (por si se abre en un visor que no recalcula)
   const I = indicadores(v);
-  [['I5', diasServicio(v)], ['B10', I.anticipo], ['D10', I.gastado + I.usado + I.cruce], ['F10', I.saldo], ['H10', I.sistronic], ['J10', I.conSoporte], ['L10', I.pendiente], ['M10', I.pendiente]].forEach(([r, x]) => h1.set(r, x, true));
+  [['I5', diasServicio(v)], ['B10', L.anticipo], ['D10', I.gastado], ['F10', I.saldo], ['H10', I.sistronic], ['J10', I.conSoporte], ['L10', I.pendiente], ['M10', I.pendiente]].forEach(([r, x]) => h1.set(r, x, true));
   if (SOLO_VALORES) h1.aplanar();
   zip.file(p1, h1.xml());
 
@@ -3130,15 +3156,16 @@ async function exportarExcel(soloGenerar, vx) {
     h2.set('C10', totC); h2.set('D10', totC ? 1 : 0);
     h2.set('C11', I.gastado); h2.set('D11', totC ? I.gastado / totC : 0);
     h2.set('C12', I.sistronic); h2.set('D12', totC ? I.sistronic / totC : 0);
-    h2.set('C13', I.anticipo); h2.set('C14', I.saldo); h2.set('C15', I.anticipo ? I.gastado / I.anticipo : 0); h2.set('C16', I.pendiente);
+    if (conDesc) h2.set('B13', 'Anticipo para este viaje');
+    h2.set('C13', L.anticipo); h2.set('C14', I.saldo); h2.set('C15', L.anticipo > 0 ? I.gastado / L.anticipo : 0); h2.set('C16', I.pendiente);
     { // Detalle de anticipos del proyecto (fecha, valor y a dónde se consignó), debajo de la gráfica (filas 16 a 35)
-      const v0a = S.viajes.find(x => x.id === v.id) || v, la = anticiposYMov(v0a), ta = totalesAnticipo(v0a);
+      const v0a = S.viajes.find(x => x.id === v.id) || v, la = [...anticiposYMov(v0a), ...L.descuentos.filter(x => x.t === 'cruce').map(x => ({ valor: -x.v, nota: x.d, cruce: true }))], ta = totalesAnticipo(v0a);
       if (la.length) {
         h2.set('B37', 'ANTICIPOS DEL PROYECTO', false, 26); h2.set('C37', '', false, 26); h2.set('D37', '', false, 26);
         [['B38', 'Fecha · nota'], ['C38', 'Valor COP'], ['D38', 'Consignado a']].forEach(([r, x]) => h2.set(r, x, false, 27));
-        la.forEach((a, i) => { const r = 39 + i; h2.set('B' + r, (a.fecha ? fmtFecha(a.fecha) : '') + (a.nota ? ' · ' + a.nota : ''), false, 2); h2.set('C' + r, Number(a.valor) || 0, false, 28); h2.set('D' + r, a.destino === 'tarjeta' ? 'Tarjeta ingeniería' : 'Cuenta empleado', false, 2); });
+        la.forEach((a, i) => { const r = 39 + i; h2.set('B' + r, (a.fecha ? fmtFecha(a.fecha) : '') + (a.nota ? ' · ' + a.nota : ''), false, 2); h2.set('C' + r, Number(a.valor) || 0, false, 28); h2.set('D' + r, a.cruce ? '' : a.destino === 'tarjeta' ? 'Tarjeta ingeniería' : 'Cuenta empleado', false, 2); });
         const r = 39 + la.length;
-        [['Total cuenta del empleado', ta.empleado], ['Total tarjeta de ingeniería', ta.tarjeta], ['TOTAL ANTICIPOS', ta.total]].forEach(([k, x], i) => { h2.set('B' + (r + i), k, false, i === 2 ? 49 : 52); h2.set('C' + (r + i), x, false, i === 2 ? 50 : 53); });
+        [['Total cuenta del empleado', ta.empleado], ['Total tarjeta de ingeniería', ta.tarjeta], ['TOTAL ANTICIPOS', ta.total], ...(conDesc && !v._final ? [['QUEDÓ PARA ESTE VIAJE', L.anticipo]] : [])].forEach(([k, x], i) => { h2.set('B' + (r + i), k, false, i >= 2 ? 49 : 52); h2.set('C' + (r + i), x, false, i >= 2 ? 50 : 53); });
       }
     }
     // Concepto / subconcepto
@@ -3186,16 +3213,17 @@ async function exportarExcel(soloGenerar, vx) {
   const p4 = 'xl/worksheets/sheet4.xml', h4 = hojaXML(await zip.file(p4).async('string'));
   const fl = parseISO(v.fechaLeg);
   h4.set('B10', v.lugar); h4.set('C10', fl ? fl.getDate() : ''); h4.set('D10', fl ? fl.getMonth() + 1 : ''); h4.set('E10', fl ? fl.getFullYear() % 100 : '');
-  const L = legalizacion(v);
   for (let i = 0; i < MAX_LINEAS_FO; i++) {
     const l = L.lineas[i], r = 23 + i;
     h4.set('B' + r, l ? l.d : '', true); h4.set('F' + r, l ? l.f : '', true); h4.set('G' + r, l ? l.n : '', true); h4.set('I' + r, l ? l.t : '', true);
   }
-  [['F10', v.trabajador], ['H10', v.cedula], ['B13', v.cliente], ['F13', v.cot], ['B15', v.servicio], ['F15', serial(v.inicio)], ['H15', serial(v.fin)], ['C16', v.os], ['F17', L.anticipo], ['H17', L.total], ['K42', [L.aviso, ...movimientosAnt(S.viajes.find(x => x.id === v.id) || v).map(a => a.nota + ': ' + fmtCOP(Math.abs(a.valor)))].join(' · ')]].forEach(([r, x]) => h4.set(r, num(x), true));
+  [['F10', v.trabajador], ['H10', v.cedula], ['B13', v.cliente], ['F13', v.cot], ['B15', v.servicio], ['F15', serial(v.inicio)], ['H15', serial(v.fin)], ['C16', v.os], ['F17', L.anticipo], ['H17', L.total], ['K42', [L.aviso, ...movimientosAnt(S.viajes.find(x => x.id === v.id) || v).filter(a => a.mov !== 'usado' || v._corte).map(a => a.nota + ': ' + fmtCOP(Math.abs(a.valor)))].join(' · ')]].forEach(([r, x]) => h4.set(r, num(x), true));
   { const f = foEnc(); h4.set('I3', f.codigo); h4.set('I4', 'Versión ' + f.version); /* casilla angosta: la fecha del formato sale en la vista de la app y el PDF */ }
   h4.set('H7', num(v.consecutivo)); h4.set('G7', ''); h4.set('F18', v.efectivo === '' || v.efectivo == null ? '' : Number(v.efectivo));
   if (SOLO_VALORES) { L.lineas.forEach((l, i) => h4.set('K' + (22 + i), l.d)); if (!L.lineas.length) h4.set('K22', ''); h4.aplanar(); }
+  if (conDesc) h4.set('B17', 'ANTICIPO PARA ESTE VIAJE');
   zip.file(p4, h4.xml());
+  if (conDesc) await descuentosEnExcel(zip, L);
   await firmaEnExcel(zip);
   { const r = v.revision; if (r && r.estado === 'aprobado' && r.firmaAprob) { if (r.rev) await firmaRevisadoEnExcel(zip, r.firmaAprob, `Revisó: ${r.aprobNombre || r.por || ''} · ${fmtFH(r.fecha).slice(0, 10)}`, r.cons); else await firmaAprobadoEnExcel(zip, r.firmaAprob, `Aprobó: ${r.aprobNombre || r.por || ''} · ${fmtFH(r.fecha).slice(0, 10)}`); } if (r && r.estado === 'aprobado' && r.nc && r.nc.num) await notaContableEnExcel(zip, r.nc); }
 
@@ -3241,6 +3269,19 @@ async function exportarExcel(soloGenerar, vx) {
   await entregarArchivo(blob, nombre);
 }
 
+// 1.66: en el FO-AD-03, debajo de los totales (fila 19, dentro de lo que se imprime), de dónde sale el anticipo para este viaje
+async function descuentosEnExcel(zip, L) {
+  const ps = 'xl/styles.xml', st = await zip.file(ps).async('string'), mx = st.match(/<cellXfs count="(\d+)">([\s\S]*?)<\/cellXfs>/); if (!mx) return;
+  const n = Number(mx[1]), base = (mx[2].match(/<xf [^>]*?(?:\/>|>[\s\S]*?<\/xf>)/g) || [])[98]; if (!base) return;
+  const xf = base.replace(/<alignment[^>]*\/>/, '').replace(/ applyAlignment="[^"]*"/, '').replace(/\/>$/, '></xf>').replace(/^<xf /, '<xf applyAlignment="1" ').replace(/^(<xf [^>]*>)/, '$1<alignment vertical="center" wrapText="1"/>');
+  zip.file(ps, st.replace(mx[0], () => `<cellXfs count="${n + 1}">${mx[2]}${xf}</cellXfs>`));
+  const txt = [`Anticipo entregado: ${fmtCOP(L.entregado)}`, ...L.descuentos.map(x => `− ${fmtCOP(x.v)}  ${x.d}`), `Anticipo para este viaje: ${fmtCOP(L.anticipo)}`];
+  const p4 = 'xl/worksheets/sheet4.xml'; let x = await zip.file(p4).async('string');
+  x = x.replace(/(<row [^>]*?r="19"[^>]*?)ht="[^"]*"/, (m, a) => `${a}ht="${txt.length * 15 + 6}"`)
+    .replace(/<c r="B19"[^>]*?(\/>|>[\s\S]*?<\/c>)/, () => `<c r="B19" s="${n}" t="inlineStr"><is><t xml:space="preserve">${xesc(txt.join('\n'))}</t></is></c>`)
+    .replace(/<mergeCells[^>]*>([\s\S]*?)<\/mergeCells>/, (m, a) => `<mergeCells count="${(a.match(/<mergeCell /g) || []).length + 1}">${a}<mergeCell ref="B19:I19"/></mergeCells>`);
+  zip.file(p4, x);
+}
 async function entregarArchivo(blob, nombre) {
   if (window.Android && Android.saveFile) {
     const b64 = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(blob); });
@@ -3966,7 +4007,7 @@ function enviarAviso() {
   const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#1a1a1a;max-width:560px">
 <p>Hola,</p>
 <p><b>${esc(quien)}</b> subió la <b>${esc(tipoLeg)}</b> a la carpeta de Google Drive y está <b>lista para su revisión</b>.</p>
-<table style="border-collapse:collapse;margin:10px 0">${fila('Cliente', v.cliente || '—')}${fila('COT', v.cot || '—')}${fila('Servicio', v.servicio || '—')}${fila('Fechas', `${fmtFecha(v.inicio)} a ${fmtFecha(v.fin)}`)}${fila(fin ? 'Total del proyecto' : 'Total legalizado', fmtCOP(L.total))}${fila('Anticipo', fmtCOP(L.anticipo))}${fila(fin ? 'Archivos' : 'Archivo', d.nombre)}${fila('Carpeta', d.ruta)}</table>
+<table style="border-collapse:collapse;margin:10px 0">${fila('Cliente', v.cliente || '—')}${fila('COT', v.cot || '—')}${fila('Servicio', v.servicio || '—')}${fila('Fechas', `${fmtFecha(v.inicio)} a ${fmtFecha(v.fin)}`)}${fila(fin ? 'Total del proyecto' : 'Total legalizado', fmtCOP(L.total))}${fila(rotAnticipo(L), fmtCOP(L.anticipo))}${fila(fin ? 'Archivos' : 'Archivo', d.nombre)}${fila('Carpeta', d.ruta)}</table>
 <p>${d.link ? `<a href="${esc(d.link)}" style="background:#082759;color:#fff;padding:9px 16px;border-radius:6px;text-decoration:none;display:inline-block">Abrir el archivo</a>` : ''}${d.carpetaLink ? ` &nbsp; <a href="${esc(d.carpetaLink)}">Abrir la carpeta</a>` : ''}</p>
 <p style="color:#777;font-size:12px">Enviado desde la app de Control de Viáticos de Sistronic por ${esc(Android.getEmail())}.</p></div>`;
   correoEstado = { estado: 'enviando', n: para.length }; render();
@@ -4000,7 +4041,7 @@ const vivoLS = (id, val) => { const k = 'vivo:' + id; return val === undefined ?
 const vivoCandidato = v => !viajeBloqueado(v) && (!!v.driveVivo || v.id === S.activo);
 function firmaVivo(v) {
   const { driveVivo, ...r } = v; let mov = []; try { mov = movimientosAnt(v); } catch {}
-  const { logo, ...emp } = empresaCfg(); return hashStr(JSON.stringify([r, mov, emp, String(logo || '').length, carpetaProyecto(v), 'pd142', 'aj154'])); // 1.42: 'pd142' hace que cada viaje en curso vuelva a subir su Excel una vez (gastos por día solo con días con gastos); 1.54: 'aj154', texto ajustado en las celdas
+  const { logo, ...emp } = empresaCfg(); return hashStr(JSON.stringify([r, mov, emp, String(logo || '').length, carpetaProyecto(v), 'pd142', 'aj154', ...(descuentosAnt(v).length ? ['gv166'] : [])])); // 1.42: 'pd142' hace que cada viaje en curso vuelva a subir su Excel una vez (gastos por día solo con días con gastos); 1.54: 'aj154', texto ajustado en las celdas; 1.66: 'gv166', solo en los que tienen descuentos del anticipo
 }
 // 1.58: el PDF lleva por dentro el cliente, la COT, el servicio, las fechas y el nombre: si algo de eso cambia se vuelve a armar (antes solo se renombraba)
 const firmaPDFVivo = v => { const vx = vistaAbierta(v); return hashStr(JSON.stringify([nombreFacturasPDF(vx), vx.cliente, vx.cot, vx.servicio, vx.inicio, vx.fin, vx.trabajador, ...vx.gastos.filter(g => g.foto).map(g => [g.id, g.fotoV, g.valor, g.proveedor, g.razon, g.concepto, g.sub, g.fecha, g.detalle, g.factura, g.nit, g.pagadoPor])])); };
@@ -4555,7 +4596,7 @@ function datosFicha(d) {
       cortes: R.filas.map(f => ({ nombre: f[0], desde: f[1], hasta: f[2], n: f[3], total: f[6], saldo: f[8], estado: f[9] })) });
   } else {
     const L = legalizacion(v);
-    Object.assign(base, { total: L.total, anticipo: L.anticipo, saldo: L.diferencia, lineas: L.lineas.map(l => ({ d: l.d, n: l.n, t: l.t, f: l.f })) });
+    Object.assign(base, { total: L.total, anticipo: L.anticipo, saldo: L.diferencia, lineas: L.lineas.map(l => ({ d: l.d, n: l.n, t: l.t, f: l.f })), ...(L.descuentos.length ? { entregado: L.entregado, descuentos: L.descuentos } : {}) });
   }
   if (!k || fin) { const c = cruceDe(v); if (c) base.cruce = { valor: c.valor, legs: (c.legs || []).map(l => ({ fs: l.fs || '', cons: l.cons || '', valor: Number(l.valor) || 0, ...(l.pago ? { pago: l.pago } : {}) })) }; } // 1.55
   if (esServ(v0)) base.porOS = resumenPorOS(v).map(o => ({ os: o.os, cliente: o.cliente, n: o.n, emp: o.emp, sis: o.sis }));
@@ -4766,7 +4807,7 @@ function vFichaDetalle(f) {
   let h = `<button class="btn adm-volver" data-act="adm-volver">← Volver a la lista</button>
   <div class="card adm-cab"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:nowrap"><b>${esc(d.tipoLeg)}${f.cons ? ' · ' + esc(f.cons) : ''}</b><span class="chip ${legEst(f)[1]}">${legEst(f)[0].toUpperCase()}</span></div>
   <div class="adm-quien">${esc(d.trabajador || f.dueño.displayName || '')}<small>${esc(d.email || f.dueño.emailAddress || '')}</small></div>
-  <div class="adm-kpis"><div><small>Total legalizado</small><b class="num">${fmtCOP(d.total)}</b></div><div><small>Anticipo</small><b class="num">${fmtCOP(d.anticipo)}</b></div><div><small>${d.saldo >= 0 ? 'Saldo a favor empresa' : 'Saldo a favor trabajador'}</small><b class="num">${fmtCOP(Math.abs(d.saldo))}</b></div></div>
+  <div class="adm-kpis"><div><small>Total legalizado</small><b class="num">${fmtCOP(d.total)}</b></div><div><small>${rotAnticipo(d)}</small><b class="num">${fmtCOP(d.anticipo)}</b></div><div><small>${d.saldo >= 0 ? 'Saldo a favor empresa' : 'Saldo a favor trabajador'}</small><b class="num">${fmtCOP(Math.abs(d.saldo))}</b></div></div>
   <table class="adm-datos">${fila('Proyecto', esc(tituloFicha(d)))}${fila('Servicio', esc(d.servicio && d.servicio !== SERV ? d.servicio : ''))}${fila('Ciudad', esc(d.ciudad))}${fila('Centro de costo', esc(d.centro || ''))}${fila('Fechas', `${fechaCorta(d.inicio)} a ${fechaCorta(d.fin)}`)}${fila('Gastos', `${d.nGastos} (${d.nFotos} con foto de factura)`)}${fila('Pagado por Sistronic', d.sistronic ? fmtCOP(d.sistronic) : '')}${d.anticipos && d.anticipos.length ? fila('Anticipos del proyecto', `${d.anticipos.map(a => `${fechaCorta(a.fecha)} · ${fmtCOP(a.valor)} · ${DEST_ANT[a.destino][0]} ${DEST_ANT[a.destino][1]}${a.nota ? ' (' + esc(a.nota) + ')' : ''}`).join('<br>')}<br><small>💳 Empleado ${fmtCOP(d.antEmpleado)} · 🛠️ Tarjeta ${fmtCOP(d.antTarjeta)}</small>`) : ''}${fila('Enviada', fmtFH(p.enviado) + (Number(p.envios) > 1 ? ` (reenvío ${p.envios})` : ''))}</table></div>`;
   if (f.ruta) h += vLegRecorrido(f);
   if (p.estado !== 'pendiente' && !f.ruta) h += `<div class="note ${p.estado === 'aprobado' ? 'ok' : ''}">${p.estado === 'aprobado' ? '✔ Aprobada' : '↩ Devuelta'} el ${fmtFH(p.decididoEn)}${p.decididoPor ? ' por ' + esc(p.decididoPor) : ''}${p.nota ? '<br>Motivo: ' + esc(p.nota) : ''}</div>`;
@@ -4775,6 +4816,7 @@ function vFichaDetalle(f) {
   if (d.sol) h += `<h2>Solicitud ${esc(d.sol.cons || '')}</h2><div class="tbl-wrap"><table><tr><th>Aprobado en la solicitud</th><th class="r">Legalizado</th><th class="r">Diferencia</th></tr><tr><td><b>${fmtCOP(d.sol.sol)}</b></td><td class="r"><b>${fmtCOP(d.sol.leg)}</b></td><td class="r" ${d.sol.leg > d.sol.sol ? 'style="color:var(--amber);font-weight:700"' : ''}>${fmtCOP(d.sol.sol - d.sol.leg)}</td></tr></table></div>`;
   if (d.extra && d.extra.length) h += `<div class="note">💱🚗 <b>Gastos calculados (moneda extranjera o kilometraje):</b><br>${d.extra.map(x => `${esc(fmtFecha(x.fecha))} · ${esc(x.desc)}: ${fmtCOP(x.valor)} = ${esc(x.txt)}`).join('<br>')}</div>`;
   if (d.fdup && d.fdup.length) h += `<div class="note dup">⚠ <b>${d.fdup.length === 1 ? 'Una factura de esta legalización también la registró otra persona' : d.fdup.length + ' facturas de esta legalización también las registró otra persona'}:</b><br>${d.fdup.map(x => `Factura ${esc(x.factura)} de ${esc(x.proveedor)} por ${fmtCOP(x.valor)}: también la tiene ${esc(x.quien)}`).join('<br>')}</div>`;
+  if (d.descuentos && d.descuentos.length) h += `<h2>De dónde sale el anticipo para este viaje</h2><div class="card">${vDescuentosAnt(d)}</div>`;
   if (d.lineas) h += `<h2>Formato FO-AD-03</h2><div class="tbl-wrap"><table><tr><th>Concepto</th><th class="r">Cant.</th><th>Factura</th><th class="r">Valor</th></tr>${d.lineas.map(l => `<tr><td>${esc(l.d)}</td><td class="r">${l.n}</td><td>${esc(l.f)}</td><td class="r">${fmtCOP(l.t)}</td></tr>`).join('')}<tr class="tot"><td colspan="3"><b>Total</b></td><td class="r"><b>${fmtCOP(d.total)}</b></td></tr></table></div>`;
   if (d.cortes) h += `<h2>Cortes del proyecto</h2><div class="tbl-wrap"><table><tr><th>Corte</th><th class="r">Gastos</th><th class="r">Legalizado</th><th class="r">Saldo</th><th>Estado</th></tr>${d.cortes.map(c => `<tr><td>${esc(c.nombre)}</td><td class="r">${c.n}</td><td class="r">${fmtCOP(c.total)}</td><td class="r">${fmtCOP(c.saldo)}</td><td>${esc(c.estado)}</td></tr>`).join('')}</table></div>`;
   if (d.porOS && d.porOS.length) h += `<h2>Resumen por orden de servicio</h2><div class="tbl-wrap"><table><tr><th>OS</th><th>Cliente</th><th class="r">Gastos</th><th class="r">Empleado</th><th class="r">Sistronic</th></tr>${d.porOS.map(o => `<tr><td>${esc(o.os || 'Sin OS')}</td><td>${esc(o.cliente)}</td><td class="r">${o.n}</td><td class="r">${fmtCOP(o.emp)}</td><td class="r">${fmtCOP(o.sis)}</td></tr>`).join('')}</table></div>`;
@@ -5032,7 +5074,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.65 (22/12/2026)';
+const APP_VERSION = '1.66 (23/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -6142,14 +6184,14 @@ async function aplicarNC(ncs) {
 }
 // Une las fichas de Drive con las de la base central (gana la decisión más reciente)
 function admUnir() {
-  const m = new Map((ADM.driveFichas || []).map(f => [f.id, f]));
+  const m = new Map((ADM.driveFichas || []).map(f => [f.id, { ...f, d: fichaNorm(f.d) }]));
   for (const L of Object.values(ADM.fsLegs || {})) {
-    let d; try { d = JSON.parse(L.d); } catch { continue; }
+    let d; try { d = fichaNorm(JSON.parse(L.d)); } catch { continue; }
     const f0 = m.get(L.driveId);
     if (f0 && String(f0.p.enviado) > String(L.enviado)) continue;
     const p = { viaticosFicha: '1', fichaId: L.fichaId, viajeId: L.viajeId, corteId: L.corteId, clase: L.clase, estado: L.estado, enviado: L.enviado, envios: String(L.envios || 1), nota: L.nota || '', decididoPor: L.decididoPor || '', decididoEn: L.decididoEn || '', firmado: L.firmado || '' };
     const pf = f0 && String(f0.p.decididoEn || '') > String(L.decididoEn || '') ? f0.p : f0 ? { ...f0.p, ...p } : p;
-    m.set(L.driveId, { id: L.driveId, p: pf, d: f0 && f0.p.enviado === L.enviado ? f0.d : d, dueño: f0 ? f0.dueño : { emailAddress: L.email, displayName: L.nombre || L.email }, fs: L._id, ruta: L.ruta || '', aprobFs: L.aprob && L.aprob.nombre ? { nombre: L.aprob.nombre } : null, num: Number(L.num) || 0, cons: L.cons || '', nc: L.estado === 'aprobado' && L.nc && L.nc.num ? L.nc : null, colab: Array.isArray(L.colab) ? L.colab : [], colabRes: Array.isArray(L.colabRes) ? L.colabRes : [] });
+    m.set(L.driveId, { id: L.driveId, p: pf, d: f0 && f0.p.enviado === L.enviado ? fichaNorm(f0.d) : d, dueño: f0 ? f0.dueño : { emailAddress: L.email, displayName: L.nombre || L.email }, fs: L._id, ruta: L.ruta || '', aprobFs: L.aprob && L.aprob.nombre ? { nombre: L.aprob.nombre } : null, num: Number(L.num) || 0, cons: L.cons || '', nc: L.estado === 'aprobado' && L.nc && L.nc.num ? L.nc : null, colab: Array.isArray(L.colab) ? L.colab : [], colabRes: Array.isArray(L.colabRes) ? L.colabRes : [] });
   }
   ADM.fichas = [...m.values()].filter(f => !histOculto(f.id)).sort((a, b) => String(b.p.enviado).localeCompare(String(a.p.enviado)));
 }
@@ -6644,6 +6686,8 @@ function estadoAnticipos(v) {
   const dias = pendiente > 0 && desde ? Math.max(0, Math.floor((parseISO(todayISO()) - parseISO(desde)) / 864e5)) : 0;
   return { ...ta, legalizado, pendiente, desde, dias, enRevision, estado: EST_REV[rv] || (ks.length ? 'con cortes' : 'sin enviar') };
 }
+// 1.66: lo que queda del anticipo sin gastar ni prestar (sin contar cruces): Administración lo ve al cruzar un saldo a favor
+const libreAnt = v => { const I = indicadores(vistaAbierta(v)); return I.saldo + I.cruce; };
 function datosResumen() {
   const p = perfil() || {}, leg = { enviadas: 0, pendientes: 0, aprobadas: 0, devueltas: 0 };
   const cuenta = r => { if (!r || !r.estado) return; leg.enviadas++; if (r.estado === 'enviado') leg.pendientes++; else if (r.estado === 'aprobado') leg.aprobadas++; else if (r.estado === 'devuelto') leg.devueltas++; };
@@ -6654,7 +6698,7 @@ function datosResumen() {
     if (!v.gastos.length && !ea.total) continue;
     viajes.push({ id: v.id, titulo: tituloViaje(v).replace('🧰 ', ''), cliente: v.cliente || '', cot: v.cot || '', os: v.os || '', inicio: v.inicio || '', fin: v.fin || '', centro: v.centroCosto || '',
       anticipos: anticiposDe(v).map(a => ({ fecha: a.fecha || '', valor: Number(a.valor) || 0, destino: a.destino === 'tarjeta' ? 'tarjeta' : 'empleado' })),
-      empleado: ea.empleado, tarjeta: ea.tarjeta, total: ea.total, gastado: empleadoTotal(v.gastos), legalizado: ea.legalizado, pendiente: ea.pendiente, desde: ea.desde, dias: ea.dias, enRevision: ea.enRevision, estado: ea.estado });
+      empleado: ea.empleado, tarjeta: ea.tarjeta, total: ea.total, gastado: empleadoTotal(v.gastos), libre: Math.max(0, libreAnt(v)), legalizado: ea.legalizado, pendiente: ea.pendiente, desde: ea.desde, dias: ea.dias, enRevision: ea.enRevision, estado: ea.estado });
   }
   return { app: 'viaticos-sistronic', tipo: 'resumen', nombre: (S.perfil && S.perfil.trabajador) || ((S.viajes.find(v => v.trabajador && !viajeDeRelleno(v)) || {}).trabajador) || p.name || '', version: APP_VERSION, leg, viajes };
 }
@@ -7046,7 +7090,7 @@ function antCruzar(email, vs) {
   return vs.map(v => {
     const c = cr[v.id] || 0; if (!c || v.cruzado) return v;
     const pendiente = Math.max(0, v.pendiente - c);
-    return { ...v, cruzado: c, cruzadoDyn: c, legalizado: Math.min(v.total, v.legalizado + c), pendiente, dias: pendiente ? v.dias : 0 };
+    return { ...v, ...(v.libre != null ? { libre: Math.max(0, v.libre - c) } : {}), cruzado: c, cruzadoDyn: c, legalizado: Math.min(v.total, v.legalizado + c), pendiente, dias: pendiente ? v.dias : 0 };
   });
 }
 function antPersonas() {
@@ -7113,7 +7157,7 @@ let PAGV = { f: 'pend', per: '', abierta: '', guardando: false, anulando: '', ms
 const vePagos = () => puede('pag') || puede('verP'); // 1.32: verP entra solo a consultar. 1.40: solo pag/verP ven el saldo de todos
 const veMiSaldo = () => !!correoActual(); // 1.40: cualquier persona ve lo que la empresa le debe a ella
 // 1.40: las legalizaciones propias (de la base central) con la misma forma que las fichas del panel
-const misFichas = () => Object.values(MIS_LEGS).map(L => { let d; try { d = JSON.parse(L.d); } catch { return null; }
+const misFichas = () => Object.values(MIS_LEGS).map(L => { let d; try { d = fichaNorm(JSON.parse(L.d)); } catch { return null; }
   return { id: L.driveId, fs: L._id, d, dueño: { emailAddress: L.email, displayName: L.nombre || L.email }, cons: L.cons || '', num: Number(L.num) || 0,
     p: { viajeId: L.viajeId, corteId: L.corteId, clase: L.clase, estado: L.estado, enviado: L.enviado, nota: L.nota || '', decididoPor: L.decididoPor || '', decididoEn: L.decididoEn || '' } }; }).filter(Boolean).sort((a, b) => String(b.p.enviado).localeCompare(String(a.p.enviado))); // de la más nueva a la más vieja, como ADM.fichas
 const registraPagos = () => puede('pag');
@@ -7202,7 +7246,7 @@ function vAdmPagos() {
     <button class="pag-h" data-act="pag-abrir" data-id="${esc(f.fs)}"><span class="t">${esc(x.nombre)}</span><span class="a num">${fmtCOP(x.debe || x.pagado || x.cruzado)}</span>
     <span class="s" style="grid-column:1/-1">${esc(tituloFicha(d))}${f.cons ? ' · <b>' + esc(f.cons) + '</b>' : ''}</span>
     <span class="s" style="grid-column:1/-1"><span class="chip ${legEst(f)[1]}">${f.p.estado === 'pendiente' ? 'POR REVISAR' : legEst(f)[0].toUpperCase()}</span> ${esc(d.tipoLeg)} · enviada ${fechaCorta(f.p.enviado)}</span>
-    <span class="s" style="grid-column:1/-1">Legalizado ${fmtCOP(d.total)} − anticipo ${fmtCOP(d.anticipo)} = <b>a favor ${fmtCOP(x.favor)}</b>${x.pagado && x.debe ? ` · ya pagado ${fmtCOP(x.pagado)}` : ''}</span>
+    <span class="s" style="grid-column:1/-1">Legalizado ${fmtCOP(d.total)} − ${rotAnticipo(d).toLowerCase()} ${fmtCOP(d.anticipo)} = <b>a favor ${fmtCOP(x.favor)}</b>${x.pagado && x.debe ? ` · ya pagado ${fmtCOP(x.pagado)}` : ''}</span>
     ${x.cruzado ? `<span class="s" style="grid-column:1/-1">🔁 <b>${fmtCOP(x.cruzado)}</b> cruzado con anticipos${x.cruces.length ? ' (' + esc(x.cruces.map(c => c.titulo).join(', ')) + ')' : ''}${x.debe ? ` · queda por pagar ${fmtCOP(x.debe)}` : ''}</span>` : ''}
     ${!x.debe && ult && !esCruceP(ult) ? `<span class="s" style="grid-column:1/-1">✔ Pagada el <b>${fechaCorta(ult.fecha)}</b>${ult.obs ? ' · ' + esc(ult.obs) : ''}</span>` : ''}
     ${!x.revisada && x.debe ? '<span class="s pag-aviso" style="grid-column:1/-1">⏳ Aún no la han revisado: el valor puede cambiar si la devuelven.</span>' : ''}
@@ -7228,7 +7272,7 @@ function vMiSaldo() {
   else h += `<div class="list">${us.map(x => { const f = x.f, d = f.d; return `<div class="item pag-it ${x.debe ? '' : 'pagada'}"><div class="pag-h">
     <span class="t">${esc(tituloFicha(d))}</span><span class="a num">${fmtCOP(x.debe || x.pagado || x.cruzado)}</span>
     <span class="s" style="grid-column:1/-1">${f.cons ? '<b>' + esc(f.cons) + '</b> · ' : ''}${esc(d.tipoLeg || '')} · enviada ${fechaCorta(f.p.enviado)}</span>
-    <span class="s" style="grid-column:1/-1">Legalizado ${fmtCOP(d.total)} − anticipo ${fmtCOP(d.anticipo)} = <b>a favor ${fmtCOP(x.favor)}</b>${x.pagado && x.debe ? ` · ya le pagaron ${fmtCOP(x.pagado)}` : ''}</span>
+    <span class="s" style="grid-column:1/-1">Legalizado ${fmtCOP(d.total)} − ${rotAnticipo(d).toLowerCase()} ${fmtCOP(d.anticipo)} = <b>a favor ${fmtCOP(x.favor)}</b>${x.pagado && x.debe ? ` · ya le pagaron ${fmtCOP(x.pagado)}` : ''}</span>
     ${x.cruzado ? `<span class="s" style="grid-column:1/-1">🔁 <b>${fmtCOP(x.cruzado)}</b> se cruzó con sus anticipos${x.cruces.length ? ' (' + esc(x.cruces.map(c => c.titulo).join(', ')) + ')' : ''}${x.debe ? ` · le quedan por pagar ${fmtCOP(x.debe)}` : ''}</span>` : ''}
     ${x.debe && x.espera ? `<span class="s pag-aviso" style="grid-column:1/-1">🕒 En espera: todavía tiene <b>${fmtCOP(x.espera)}</b> de anticipos sin legalizar.</span>` : ''}
     ${x.pagos.map(p => `<span class="s" style="grid-column:1/-1">${esCruceP(p) ? `🔁 Cruzado el <b>${fechaCorta(p.fecha)}</b> · ${fmtCOP(p.valor)} con el anticipo de ${esc(p.viaje_txt || 'otro viaje')}` : `✔ Pagado el <b>${fechaCorta(p.fecha)}</b> · ${fmtCOP(p.valor)} · ${esc(p.medio || 'Transferencia')}`}${p.obs ? ' · ' + esc(p.obs) : ''}</span>`).join('')}
@@ -7262,10 +7306,11 @@ function cruAnulable(p) {
 }
 function vCruForm(x) {
   const vs = cruViajes(x.e); if (!vs.length) return '';
-  const sel = vs.find(v => v.id === PAGV.cruV) || vs[0], val = Math.min(x.debe, sel.pendiente);
+  const sel = vs.find(v => v.id === PAGV.cruV) || vs[0], libre = sel.libre != null && sel.libre < sel.pendiente ? sel.libre : null, val = Math.min(x.debe, sel.pendiente, libre || Infinity);
   return `<details class="form pag-form cru-form" ${PAGV.cruAbierto === x.f.fs ? 'open' : ''} data-fs="${esc(x.f.fs)}"><summary>🔁 Cruzar con un anticipo sin legalizar</summary>
-    <p class="hint" style="margin:6px 0">Se descuenta del anticipo de ese viaje y ya no se le paga. ${esc(String(x.nombre).split(' ')[0])} lo ve en su Inicio y va como una línea en la legalización de ese viaje.</p>
+    <p class="hint" style="margin:6px 0">Se descuenta del anticipo de ese viaje y ya no se le paga. ${esc(String(x.nombre).split(' ')[0])} lo ve en su Inicio, y en la legalización de ese viaje se resta del anticipo (no se suma como gasto).</p>
     <label class="field"><span>Anticipo de</span><select id="cru-viaje">${vs.map(v => `<option value="${esc(v.id)}" ${v.id === sel.id ? 'selected' : ''}>${esc(v.titulo || 'Viaje')} · sin legalizar ${fmtCOP(v.pendiente)}</option>`).join('')}</select></label>
+    ${libre != null ? `<div class="note" id="cru-libre" style="margin:0 0 8px">${libre ? `De ese anticipo quedan <b>${fmtCOP(libre)}</b> sin gastar. Si cruza más, ese viaje quedará con saldo a favor de la persona.` : 'Ese anticipo ya se gastó todo: si lo cruza, ese viaje quedará con saldo a favor de la persona.'}</div>` : ''}
     <label class="field"><span>Valor a cruzar</span><input id="cru-valor" inputmode="numeric" value="${val.toLocaleString('es-CO')}"></label>
     <label class="field"><span>Observaciones</span><textarea id="cru-obs" rows="2" maxlength="500" placeholder="Ej. Acordado con la persona"></textarea></label>
     <button class="btn primary block" data-act="cru-guardar" data-id="${esc(x.f.fs)}" ${PAGV.guardando ? 'disabled' : ''}>${PAGV.guardando ? '<span class="spin"></span> Guardando…' : '🔁 Cruzar con este anticipo'}</button></details>`;
