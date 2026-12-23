@@ -2108,7 +2108,7 @@ function pintarGasto(anim) {
   if (bloqueado(g)) $('#g-form').querySelectorAll('input, select, textarea, .form button:not(.x)').forEach(x => { x.disabled = true; });
   if (!anim && pintarGasto._y) $('#g-form').scrollTop = pintarGasto._y;
   if (fotoTmp) { const im = $('#g-foto-prev'); im.src = fotoTmp; im.hidden = false; }
-  if (g._nuevo && anim && !iaLista()) setTimeout(() => $('#g-valor')?.focus(), 50);
+  if (g._nuevo && anim && !iaLista()) setTimeout(() => { if (!/^(INPUT|SELECT|TEXTAREA)$/.test((document.activeElement || {}).tagName || '')) $('#g-valor')?.focus(); }, 50); // 1.69: sin quitarle el cursor a quien ya está escribiendo en otro campo
 }
 function leerFormGasto() {
   const g = editando;

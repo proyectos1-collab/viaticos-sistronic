@@ -56,6 +56,8 @@ await pl.waitForTimeout(1500);
 await pl.evaluate(() => { viaje().revision = { estado: 'enviado', fecha: new Date().toISOString() }; });
 await pl.evaluate(k => { colabPreparar(k); abrirGasto(); }, K);
 t('con su propio viaje enviado, el formulario del viaje de Ana sigue abierto', await pl.evaluate(() => !$('#g-valor').disabled && !/Legalización enviada/.test($('#sheet').innerText)));
+// 1.69: si ya empezó a escribir en otro campo, el formulario no le devuelve el cursor al valor (lo que escribía se le sumaba al valor)
+t('el cursor se queda en el campo que la persona tocó', await pl.evaluate(async k => { colabPreparar(k); abrirGasto(); $('#g-factura').focus(); await new Promise(r => setTimeout(r, 200)); return document.activeElement.id === 'g-factura'; }, K));
 await pl.fill('#g-valor', '38000'); await pl.fill('#g-prov', 'Restaurante El Paso'); await pl.fill('#g-factura', 'FE-991');
 await pl.evaluate(f => { fotoTmp = f; editando.concepto = 'Alimentación'; }, FOTO);
 await shot(pl, '4-luis-gasto');
