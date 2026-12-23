@@ -5108,7 +5108,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.67 (23/12/2026)';
+const APP_VERSION = '1.68 (23/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -7132,6 +7132,16 @@ function antPend(v) {
   const p = Number(v.pendiente) || 0, tot = Number(v.total) || 0, e = tot ? Math.round(p * (Number(v.empleado) || 0) / tot) : p;
   return { empleado: e, tarjeta: p - e };
 }
+/* 1.68 (pedido de Andres, caso LG-0005: legalizó $718.002 y salía $400.000): v.legalizado es la parte del anticipo que ya quedó cubierta, y sirve
+   para las cuentas de lo que falta. Lo que se muestra es v.legReal, el total de gastos legalizados, con lo que quedó a favor de la persona o le sobró. */
+function antReal(email, v) {
+  const fs = (pagFichas() || []).filter(f => duenoFicha(f) === email && (f.d.viajeId || f.p.viajeId) === v.id), tot = fs.find(f => f.d.clase !== 'parcial');
+  if (tot && tot.p.estado === 'aprobado') { const saldo = Math.round(Number(tot.d.saldo) || 0); return { legReal: Number(tot.d.total) || 0, aFavor: Math.max(0, -saldo), sobro: tot.fs ? sobranteDe(email, v.id) : Math.max(0, saldo) }; }
+  const cortes = new Map(); for (const f of fs) if (f.d.clase === 'parcial' && !cortes.has(f.d.corteId)) cortes.set(f.d.corteId, f);
+  const leg = sum([...cortes.values()].filter(f => f.p.estado === 'aprobado'), f => Number(f.d.total) || 0);
+  const real = leg || (v.estado === 'aprobada' && Number(v.gastado)) || Math.max(0, (Number(v.legalizado) || 0) - (Number(v.cruzado) || 0));
+  return { legReal: real, aFavor: Math.max(0, real - (Number(v.total) || 0)), sobro: 0 };
+}
 /* 1.45: el resumen que publica cada persona solo cambia cuando ella abre la app. Si ya le revisaron la legalización y no ha entrado,
    se corrige con la legalización de la base central (la que ven los revisores): revisada = todo el anticipo de ese viaje legalizado. */
 function antViaje(email, v) {
@@ -7162,15 +7172,44 @@ function antCruzar(email, vs) {
 function antPersonas() {
   const X = diasRecordatorio();
   return antUsuarios().map(u => {
-    const vs = antCruzar(u.email, (u.viajes || []).filter(v => v.total > 0).map(v => antViaje(u.email, v))), t = { empleado: 0, tarjeta: 0, total: 0, legalizado: 0, pendiente: 0, pEmp: 0, pTar: 0, revision: 0, dias: 0, desde: '', cruzado: 0, cruzadoDyn: 0, cruces: [] };
+    const vs = antCruzar(u.email, (u.viajes || []).filter(v => v.total > 0).map(v => antViaje(u.email, v))).map(v => ({ ...v, ...antReal(u.email, v) })), t = { legReal: 0, aFavor: 0, sobro: 0, empleado: 0, tarjeta: 0, total: 0, legalizado: 0, pendiente: 0, pEmp: 0, pTar: 0, revision: 0, dias: 0, desde: '', cruzado: 0, cruzadoDyn: 0, cruces: [] };
     for (const v of vs) {
       if (v.cruzado) { t.cruzado += v.cruzado; t.cruzadoDyn += v.cruzadoDyn || 0; t.cruces.push({ titulo: v.titulo, valor: v.cruzado }); }
-      const pp = antPend(v); t.empleado += v.empleado; t.tarjeta += v.tarjeta; t.total += v.total; t.legalizado += v.legalizado; t.pendiente += v.pendiente; t.pEmp += pp.empleado; t.pTar += pp.tarjeta;
+      const pp = antPend(v); t.empleado += v.empleado; t.tarjeta += v.tarjeta; t.total += v.total; t.legalizado += v.legalizado; t.legReal += v.legReal; t.aFavor += v.aFavor; t.sobro += v.sobro; t.pendiente += v.pendiente; t.pEmp += pp.empleado; t.pTar += pp.tarjeta;
       if (v.pendiente > 0 && v.enRevision) t.revision += v.pendiente;
       if (v.pendiente > 0 && v.dias >= t.dias) { t.dias = v.dias; t.desde = v.desde || t.desde; }
     }
     return { u, vs: vs.sort((a, b) => (b.pendiente > 0) - (a.pendiente > 0) || (b.dias - a.dias)), t, tarde: X > 0 && t.pendiente > 0 && t.dias > X };
   }).filter(x => x.vs.length).sort((a, b) => (b.tarde - a.tarde) || (b.t.dias - a.t.dias) || (b.t.pendiente - a.t.pendiente));
+}
+/* 1.68 (pedido de Andres): lo que hay a favor de la persona frente a lo que le sobró de los anticipos y es de la empresa, revisado y por revisar.
+   Descuenta lo ya pagado y lo ya cruzado. Los anticipos de viajes sin enviar van aparte (enCurso), porque la persona todavía los está gastando. */
+function cuentasPersona(email, saldos = pagLista()) {
+  const fs = (pagFichas() || []).filter(f => f.fs && duenoFicha(f) === email), vid = f => f.d.viajeId || f.p.viajeId, cierra = {}; // ADM.fichas va de la más nueva a la más vieja
+  for (const f of fs) if (fichaCierra(f) && !cierra[vid(f)]) cierra[vid(f)] = f;
+  const C = { favor: [0, 0], sobro: [0, 0], enCurso: 0, det: [] }, add = (tipo, i, f, valor) => { if (valor > 0) { C[tipo][i] += valor; C.det.push({ tipo, rev: !i, titulo: [f.cons, tituloFicha(f.d), f.d.clase === 'parcial' && (String(f.d.tipoLeg || '').match(/Corte \d+/) || [])[0]].filter(Boolean).join(' · '), valor }); } };
+  const mios = saldos.filter(x => x.e === email);
+  for (const x of mios) add('favor', 0, x.f, x.debe);
+  for (const f of Object.values(cierra)) {
+    if (f.p.estado === 'aprobado') { add('sobro', 0, f, sobranteDe(email, vid(f))); continue; }
+    if (f.p.estado !== 'pendiente') continue;
+    const s = Math.round(Number(f.d.saldo) || 0) - sum(cruDeViaje(email, f.d), p => p.valor);
+    if (s > 0) add('sobro', 1, f, s); else add('favor', 1, f, -s - sum(mios.filter(x => vid(x.f) === vid(f)), x => x.favor)); // la final trae los cortes que ya se contaron
+  }
+  for (const f of fs) if (f.d.clase === 'parcial' && f.p.estado === 'pendiente' && !(cierra[vid(f)] && cierra[vid(f)].p.estado !== 'devuelto')) add('favor', 1, f, -Math.round(Number(f.d.saldo) || 0));
+  const u = antPersonas().find(x => x.u.email === email);
+  if (u) C.enCurso = sum(u.vs.filter(v => !(cierra[v.id] && cierra[v.id].p.estado !== 'devuelto')), v => v.pendiente);
+  C.neto = C.favor[0] + C.favor[1] - C.sobro[0] - C.sobro[1];
+  return C;
+}
+function vCuentasPersona(email, nombre, saldos) {
+  const C = cuentasPersona(email, saldos), n1 = esc(String(nombre || email).trim().split(/\s+/)[0]), n = C.neto; if (!C.det.length && !C.enCurso) return '';
+  const fila = (t, x) => `<tr><td>${t}</td><td class="r">${fmtCOP(x[0])}</td><td class="r">${fmtCOP(x[1])}</td><td class="r"><b>${fmtCOP(x[0] + x[1])}</b></td></tr>`;
+  const lista = (tipo, tit) => { const l = C.det.filter(x => x.tipo === tipo); return l.length ? `<b>${tit}</b>${l.map(x => `<span><i>${esc(x.titulo)}${x.rev ? '' : ' (por revisar)'}</i><i class="num">${fmtCOP(x.valor)}</i></span>`).join('')}` : ''; };
+  return `<div class="cta-per">${C.det.length ? `<table><tr><th></th><th class="r">Revisado</th><th class="r">Por revisar</th><th class="r">Total</th></tr>${fila(`A favor de ${n1}`, C.favor)}${fila('Le sobró, es de la empresa', C.sobro)}</table>
+    <div class="cta-neto ${n < 0 ? 'neg' : ''}"><span>${n > 0 ? `La empresa le debe a ${n1}` : n < 0 ? `${n1} le debe a la empresa` : 'Están a paz y salvo'}</span><b class="num">${fmtCOP(Math.abs(n))}</b></div>
+    <details><summary>Ver de dónde sale</summary><div class="cta-det">${lista('favor', `A favor de ${n1}`)}${lista('sobro', 'Le sobró, es de la empresa')}</div></details>` : ''}
+    ${C.enCurso ? `<div class="hint">Además tiene ${fmtCOP(C.enCurso)} de anticipos en viajes que no ha enviado.</div>` : ''}</div>`;
 }
 function vAdmAnticipos() {
   const X = diasRecordatorio(), lista = antPersonas(), rec = puede('ant');
@@ -7178,23 +7217,24 @@ function vAdmAnticipos() {
   const todos = ANTV.per ? lista.filter(x => x.u.email === ANTV.per) : lista;
   const us = ANTV.per || ANTV.f === 'todos' ? todos : ANTV.f === 'tarde' ? todos.filter(x => x.tarde) : todos.filter(x => x.t.pendiente > 0);
   const selPer = `<label class="field ant-per"><span>Persona</span><select id="ant-per"><option value="">Todas las personas (${lista.length})</option>${[...lista].sort((a, b) => String(a.u.nombre).localeCompare(String(b.u.nombre))).map(x => `<option value="${esc(x.u.email)}" ${ANTV.per === x.u.email ? 'selected' : ''}>${esc(x.u.nombre)}${x.t.pendiente ? ' · ' + fmtCOP(x.t.pendiente) : ''}</option>`).join('')}</select></label>`;
-  const G = todos.reduce((a, x) => { for (const k of ['pEmp', 'pTar', 'pendiente', 'legalizado', 'total', 'revision']) a[k] += x.t[k]; return a; }, { pEmp: 0, pTar: 0, pendiente: 0, legalizado: 0, total: 0, revision: 0 });
+  const G = todos.reduce((a, x) => { for (const k of ['pEmp', 'pTar', 'pendiente', 'legReal', 'total', 'revision']) a[k] += x.t[k]; return a; }, { pEmp: 0, pTar: 0, pendiente: 0, legReal: 0, total: 0, revision: 0 });
   const nSaldo = todos.filter(x => x.t.pendiente > 0).length, nTarde = todos.filter(x => x.tarde).length;
   const dias = n => `${n} día${n === 1 ? '' : 's'}`;
   let h = `<h2>Anticipos por persona</h2>${barraUsr()}${selPer}
-  <div class="adm-kpis adm-kpis-ant"><div class="${G.pendiente ? 'warn' : ''}"><small>${ANTV.per ? 'Sin legalizar (lo que tiene hoy)' : 'Anticipos sin legalizar (lo que tienen hoy)'}</small><b class="num">${fmtCOP(G.pendiente)}</b></div><div><small>💳 En cuenta del empleado</small><b class="num">${fmtCOP(G.pEmp)}</b></div><div><small>🛠️ En tarjeta de ingeniería</small><b class="num">${fmtCOP(G.pTar)}</b></div><div><small>Legalizado</small><b class="num">${fmtCOP(G.legalizado)}</b></div><div><small>Total entregado</small><b class="num">${fmtCOP(G.total)}</b></div></div>
+  <div class="adm-kpis adm-kpis-ant"><div class="${G.pendiente ? 'warn' : ''}"><small>${ANTV.per ? 'Sin legalizar (lo que tiene hoy)' : 'Anticipos sin legalizar (lo que tienen hoy)'}</small><b class="num">${fmtCOP(G.pendiente)}</b></div><div><small>💳 En cuenta del empleado</small><b class="num">${fmtCOP(G.pEmp)}</b></div><div><small>🛠️ En tarjeta de ingeniería</small><b class="num">${fmtCOP(G.pTar)}</b></div><div><small>Legalizado</small><b class="num">${fmtCOP(G.legReal)}</b></div><div><small>Total entregado</small><b class="num">${fmtCOP(G.total)}</b></div></div>
   ${ANTV.per ? '' : `<div class="seg ant-seg" role="group">${[['saldo', 'Con saldo', nSaldo], ['tarde', '⏰ Atrasados', nTarde], ['todos', 'Todos', todos.length]].map(([k, l, n]) => `<button type="button" data-act="ant-filtro" data-f="${k}" aria-pressed="${ANTV.f === k}">${l} (${n})</button>`).join('')}</div>`}`;
   if (rec) h += `<details class="card form"><summary>⏰ Recordatorio: avisar a los <b>${X}</b> días</summary><div class="row" style="flex-wrap:nowrap;align-items:center;margin-top:8px"><span style="flex:1">Recordar a los</span><input id="rec-dias" inputmode="numeric" value="${X}" style="width:64px;flex:0 0 64px;text-align:center"><span style="flex:0 0 auto">días</span><button class="btn" data-act="rec-guardar" style="flex:0 0 auto" ${admEstado && admEstado.estado === 'guardando' ? 'disabled' : ''}>Guardar</button></div>
   <p class="hint" style="margin:0">Si alguien lleva más de esos días con un anticipo sin legalizar, la app le muestra un aviso y aquí sale en rojo. Ponga 0 para no avisar.</p>${vAdmEstado()}</details>`;
   if (!todos.length && !USR.cargando) return h + '<div class="empty">No hay anticipos registrados todavía.</div>';
   if (!us.length) return h + `<div class="empty">${ANTV.f === 'tarde' ? 'Nadie está atrasado. 🎉' : 'Nadie tiene anticipos sin legalizar. 🎉'}</div>`;
+  const saldos = pagLista();
   h += `<div class="list">${us.map(({ u, vs, t, tarde }) => { const ab = admAbierto === u.email || ANTV.per === u.email, m = admMsg[u.email]; return `<div class="item ant-usr ${tarde ? 'tarde' : ''}">
     <button class="ant-usr-h" data-act="ant-usr" data-e="${esc(u.email)}"><span class="t">${tarde ? '⏰ ' : ''}${esc(u.nombre)}</span><span class="a num">${fmtCOP(t.pendiente)}</span>
     <span class="ant-split"><span>💳 Cuenta <b class="num">${fmtCOP(t.pEmp)}</b></span><span>🛠️ Tarjeta <b class="num">${fmtCOP(t.pTar)}</b></span></span>
-    <span class="s ant-dias" style="grid-column:1/-1">${t.pendiente ? `⏱ Lleva <b>${dias(t.dias)}</b> con el dinero${t.desde ? ' (desde el ' + fechaCorta(t.desde) + ')' : ''}${t.revision ? ` · ${fmtCOP(t.revision)} en revisión` : ''}` : '✔ Todo legalizado'}</span>
-    <span class="s" style="grid-column:1/-1">Legalizado ${fmtCOP(t.legalizado)} de ${fmtCOP(t.total)} entregados ${ab ? '▴' : '▾'}</span></button>
-    ${ab ? `<div class="ant-det">${vs.map(v => { const pp = antPend(v); return `<div class="ant-vj ${X > 0 && v.pendiente > 0 && !v.enRevision && v.dias > X ? 'tarde' : ''}"><b>${esc(v.titulo)}</b><small>${fechaCorta(v.inicio)} a ${fechaCorta(v.fin)} · ${esc(v.estado)}${v.enRevision ? ' (en revisión)' : ''}${v.centro ? ' · CC ' + esc(v.centro) : ''}</small>
-      <div class="ant-vj-n"><span>Entregado ${fmtCOP(v.total)}</span><span>Legalizado ${fmtCOP(v.legalizado)}${v.cruzado ? ` <small>(🔁 ${fmtCOP(v.cruzado)} cruzado con su saldo a favor)</small>` : ''}</span>${v.pendiente ? `<span>💳 ${fmtCOP(pp.empleado)}</span><span>🛠️ ${fmtCOP(pp.tarjeta)}</span>` : ''}<span><b>Sin legalizar ${fmtCOP(v.pendiente)}</b>${v.pendiente && v.dias ? ` · ${dias(v.dias)}` : ''}</span></div></div>`; }).join('')}
+    <span class="s ant-dias" style="grid-column:1/-1">${t.pendiente ? `⏱ Lleva <b>${dias(t.dias)}</b> con el dinero${t.desde ? ' (desde el ' + fechaCorta(t.desde) + ')' : ''}${t.revision ? ` · ${t.revision === t.pendiente ? 'ya lo envió, falta que lo revisen' : fmtCOP(t.revision) + ' ya enviados, falta que los revisen'}` : ''}` : '✔ Todo legalizado'}</span>
+    <span class="s" style="grid-column:1/-1">Entregado ${fmtCOP(t.total)} · Legalizado ${fmtCOP(t.legReal)} ${ab ? '▴' : '▾'}</span></button>
+    ${ab ? `<div class="ant-det">${vCuentasPersona(u.email, u.nombre, saldos)}${vs.map(v => { const pp = antPend(v); return `<div class="ant-vj ${X > 0 && v.pendiente > 0 && !v.enRevision && v.dias > X ? 'tarde' : ''}"><b>${esc(v.titulo)}</b><small>${fechaCorta(v.inicio)} a ${fechaCorta(v.fin)} · ${esc(v.estado)}${v.enRevision ? ' (en revisión)' : ''}${v.centro ? ' · CC ' + esc(v.centro) : ''}</small>
+      <div class="ant-vj-n"><span>Entregado ${fmtCOP(v.total)}</span><span>Legalizado ${fmtCOP(v.legReal)}</span>${v.cruzado ? `<span>🔁 ${fmtCOP(v.cruzado)} cruzado con su saldo a favor</span>` : ''}${v.pendiente ? `<span>💳 ${fmtCOP(pp.empleado)}</span><span>🛠️ ${fmtCOP(pp.tarjeta)}</span>` : ''}<span><b>Sin legalizar ${fmtCOP(v.pendiente)}</b>${v.pendiente && v.dias ? ` · ${dias(v.dias)}` : ''}</span>${v.aFavor ? `<span><b>A favor de la persona ${fmtCOP(v.aFavor)}</b></span>` : ''}${v.sobro ? `<span><b>Le sobró ${fmtCOP(v.sobro)}</b></span>` : ''}</div></div>`; }).join('')}
       ${rec && t.pendiente > 0 && u.email !== ADMIN_CORREO ? `<div class="row" style="margin:8px 0 0"><button class="btn ${tarde ? 'primary' : ''}" data-act="rec-enviar" data-e="${esc(u.email)}" ${m === 'enviando' ? 'disabled' : ''}>✉ Enviar recordatorio</button></div>` : ''}
       ${m && m !== 'enviando' ? `<div class="hint" style="margin:6px 0 0">${esc(m)}</div>` : m === 'enviando' ? '<div class="hint"><span class="spin"></span> Enviando…</div>' : ''}</div>` : ''}
   </div>`; }).join('')}</div>
@@ -7204,14 +7244,14 @@ function vAdmAnticipos() {
 }
 async function antExcel() {
   const XLSX = await cargarXLSX(), P = antPersonas().filter(x => !ANTV.per || x.u.email === ANTV.per);
-  const cab = ['Persona', 'Correo', 'Sin legalizar', 'En cuenta del empleado', 'En tarjeta de ingeniería', 'En revisión', 'Días con el dinero', 'Desde', 'Legalizado', 'Total entregado'];
-  const res = [cab, ...P.map(({ u, t }) => [u.nombre, u.email, t.pendiente, t.pEmp, t.pTar, t.revision, t.pendiente ? t.dias : 0, t.pendiente && t.desde ? xDate(t.desde) : '', t.legalizado, t.total])];
-  const cab2 = ['Persona', 'Viaje / servicio', 'Centro de costo', 'Inicio', 'Fin', 'Estado', 'Entregado a cuenta', 'Entregado a tarjeta', 'Total entregado', 'Legalizado', 'Sin legalizar', 'Sin legalizar en cuenta', 'Sin legalizar en tarjeta', 'Días', 'Desde'];
-  const det = [cab2]; for (const { u, vs } of P) for (const v of vs) { const pp = antPend(v); det.push([u.nombre, v.titulo, v.centro || '', xDate(v.inicio), xDate(v.fin), v.estado + (v.enRevision ? ' (en revisión)' : ''), v.empleado, v.tarjeta, v.total, v.legalizado, v.pendiente, pp.empleado, pp.tarjeta, v.pendiente ? v.dias : 0, v.pendiente && v.desde ? xDate(v.desde) : '']); }
+  const cab = ['Persona', 'Correo', 'Sin legalizar', 'En cuenta del empleado', 'En tarjeta de ingeniería', 'En revisión', 'Días con el dinero', 'Desde', 'Legalizado', 'Total entregado', 'A favor de la persona', 'Le sobró'];
+  const res = [cab, ...P.map(({ u, t }) => [u.nombre, u.email, t.pendiente, t.pEmp, t.pTar, t.revision, t.pendiente ? t.dias : 0, t.pendiente && t.desde ? xDate(t.desde) : '', t.legReal, t.total, t.aFavor, t.sobro])];
+  const cab2 = ['Persona', 'Viaje / servicio', 'Centro de costo', 'Inicio', 'Fin', 'Estado', 'Entregado a cuenta', 'Entregado a tarjeta', 'Total entregado', 'Legalizado', 'Sin legalizar', 'Sin legalizar en cuenta', 'Sin legalizar en tarjeta', 'Días', 'Desde', 'Cruzado con saldo a favor', 'A favor de la persona', 'Le sobró'];
+  const det = [cab2]; for (const { u, vs } of P) for (const v of vs) { const pp = antPend(v); det.push([u.nombre, v.titulo, v.centro || '', xDate(v.inicio), xDate(v.fin), v.estado + (v.enRevision ? ' (en revisión)' : ''), v.empleado, v.tarjeta, v.total, v.legReal, v.pendiente, pp.empleado, pp.tarjeta, v.pendiente ? v.dias : 0, v.pendiente && v.desde ? xDate(v.desde) : '', v.cruzado || 0, v.aFavor, v.sobro]); }
   const hoja = (a, anchos, money, fechas) => { const ws = XLSX.utils.aoa_to_sheet(a, { cellDates: true }); ws['!cols'] = anchos.map(w => ({ wch: w })); for (let r = 1; r < a.length; r++) { for (const c of money) { const x = ws[XLSX.utils.encode_cell({ r, c })]; if (x) x.z = '#,##0'; } for (const c of fechas) { const x = ws[XLSX.utils.encode_cell({ r, c })]; if (x) x.z = 'dd/mm/yyyy'; } } return ws; };
   const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, hoja(res, [26, 30, 14, 14, 14, 12, 10, 11, 14, 14], [2, 3, 4, 5, 8, 9], [7]), 'Por persona');
-  XLSX.utils.book_append_sheet(wb, hoja(det, [24, 34, 14, 11, 11, 18, 14, 14, 14, 14, 14, 14, 14, 8, 11], [6, 7, 8, 9, 10, 11, 12], [3, 4, 14]), 'Por viaje');
+  XLSX.utils.book_append_sheet(wb, hoja(res, [26, 30, 14, 14, 14, 12, 10, 11, 14, 14, 16, 14], [2, 3, 4, 5, 8, 9, 10, 11], [7]), 'Por persona');
+  XLSX.utils.book_append_sheet(wb, hoja(det, [24, 34, 14, 11, 11, 18, 14, 14, 14, 14, 14, 14, 14, 8, 11, 16, 16, 14], [6, 7, 8, 9, 10, 11, 12, 15, 16, 17], [3, 4, 14]), 'Por viaje');
   const out = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
   await entregarArchivo(new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `Anticipos por persona - ${todayISO()}.xlsx`);
 }
@@ -7304,6 +7344,7 @@ function vAdmPagos() {
   <label class="field ant-per"><span>Persona</span><select id="pag-per"><option value="">Todas las personas (${personas.length})</option>${deb.map(([e, n, d]) => `<option value="${esc(e)}" ${PAGV.per === e ? 'selected' : ''}>${esc(n)}${d ? ' · debe ' + fmtCOP(d) : ''}</option>`).join('')}</select></label>
   <div class="adm-kpis adm-kpis-ant pag-kpis"><div class="${debeTot ? 'warn' : ''}"><small>Por pagar a ${PAGV.per ? esc(String((personas.find(([e]) => e === PAGV.per) || [])[1] || '').split(' ')[0]) : 'los empleados'}</small><b class="num">${fmtCOP(debeTot)}</b></div><div><small>Legalizaciones por pagar</small><b class="num">${pend.length}</b></div><div><small>Pagado este mes</small><b class="num">${fmtCOP(pagMes)}</b></div></div>
   <div class="seg ant-seg" role="group">${[['pend', 'Por pagar', pend.length], ['esp', 'En espera', esp.length], ['pag', 'Pagadas', pag.length], ['hist', 'Historial', hist.length]].map(([k, l, n]) => `<button type="button" data-act="pag-filtro" data-f="${k}" aria-pressed="${PAGV.f === k}">${l} (${n})</button>`).join('')}</div>`;
+  if (PAGV.per) h += vCuentasPersona(PAGV.per, (personas.find(([e]) => e === PAGV.per) || [])[1], todas);
   if (PAGV.msg) h += `<div class="note ok">✔ ${esc(PAGV.msg)}</div>`;
   if (PAGV.f === 'hist') {
     if (!hist.length) return h + '<div class="empty">Todavía no hay pagos registrados.</div>';
