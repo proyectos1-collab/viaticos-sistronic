@@ -410,12 +410,12 @@ function volverAOS() {
 /* Navegación (v83): cada pantalla queda en el historial. El botón Atrás vuelve a la pantalla anterior (primero cierra
    el menú o la ventana que esté abierta) y al recargar la app vuelve a la misma pantalla. */
 let navUlt = '', navSilencio = false, navListo = false, navPend = false;
-const navEstado = () => ({ tab, m: modoAdmin ? 1 : 0, v: ADM.vista || 'leg', t: ADM.tipo || 'leg', a: admVista || 'menu', ab: ADM.abierta || '', sa: SOL.admAbierta || '', so: SOL.abierta || '', cu: CURSO.abierto || '', fo: SOL.form ? 1 : 0 });
+const navEstado = () => ({ tab, m: modoAdmin ? 1 : 0, v: ADM.vista || 'leg', t: ADM.tipo || 'leg', a: admVista || 'menu', ab: ADM.abierta || '', sa: SOL.admAbierta || '', so: SOL.abierta || '', cu: CURSO.abierto || '', os: OSV.abierta || '', fo: SOL.form ? 1 : 0 });
 function navAplicar(st) {
   tab = st.tab || 'inicio'; modoAdmin = !!st.m && tienePanel();
   ADM.vista = st.v || 'leg'; ADM.tipo = st.t || 'leg'; admVista = st.a || 'menu';
   if (['config', 'conceptos', 'admin'].includes(tab)) cfgAbierta = true;
-  ADM.abierta = st.ab || ''; SOL.admAbierta = st.sa || ''; SOL.abierta = st.so || ''; CURSO.abierto = st.cu || '';
+  ADM.abierta = st.ab || ''; SOL.admAbierta = st.sa || ''; SOL.abierta = st.so || ''; CURSO.abierto = st.cu || ''; OSV.abierta = st.os || '';
   ADM.devolviendo = false; ADM.ncEditando = false; SOL.devolviendo = false; if (!st.fo) SOL.form = null;
   if (modoAdmin && ADM.vista !== 'leg') cursoIniciar();
   if (tab === 'admin' && (admVista === 'usuarios' || admVista === 'anticipos') && (!USR.fecha || Date.now() - USR.fecha > 60000)) cargarResumenes();
@@ -914,7 +914,7 @@ function pintarMenu() {
   const it = (attr, ic, l, extra = '', on = false) => `<button class="di ${on ? 'on' : ''}" ${attr}><span class="e">${ic}</span><span class="l">${l}</span>${extra}</button>`;
   const grupoC = esConta() || (puede('verS') && !puede('apS')) || (puede('verL') && !puede('apL')) || (!esAdmin() && (puede('curso') || puede('rep') || veAnticipos() || vePagos()));
   const itCurso = puede('curso') ? it('data-act="panel-ir" data-v="curso"', '🟢', cursoTodo() ? 'Gastos de proyectos en tiempo real' : 'Proyectos en curso', '', enP && ADM.vista === 'curso') : '';
-  const itRep = (puede('rep') ? it('data-act="panel-ir" data-v="rep"', '📈', 'Reportes', '', enP && ADM.vista === 'rep') : '') + (veAnticipos() ? it('data-act="ant-ir"', '💰', 'Anticipos por persona', '', tab === 'admin' && admVista === 'anticipos') : '') + (vePagos() ? it('data-act="pag-ir"', '💸', 'Saldos a favor por pagar', pagPend() ? `<b class="n">${pagPend()}</b>` : '', tab === 'admin' && admVista === 'pagos') : '');
+  const itRep = (puede('rep') ? it('data-act="panel-ir" data-v="rep"', '📈', 'Reportes', '', enP && ADM.vista === 'rep') + it('data-act="panel-ir" data-v="os"', '🔧', 'Gastos por OS', '', enP && ADM.vista === 'os') : '') + (veAnticipos() ? it('data-act="ant-ir"', '💰', 'Anticipos por persona', '', tab === 'admin' && admVista === 'anticipos') : '') + (vePagos() ? it('data-act="pag-ir"', '💸', 'Saldos a favor por pagar', pagPend() ? `<b class="n">${pagPend()}</b>` : '', tab === 'admin' && admVista === 'pagos') : '');
   const tb = tabBarra(tab);
   let sd = syncDotHTML();
   d.innerHTML = `<div class="drw" role="dialog" aria-label="Menú">
@@ -4423,7 +4423,7 @@ const esAdminPrincipal = () => correoActual() === ADMIN_CORREO;
 const PERMS = [
   ['Mis viáticos', [['via', '🧳', 'Viajes, gastos y legalización propia'], ['sol', '📝', 'Pedir solicitudes de viáticos'], ['tq', '✈️', 'Tiquetes aéreos y cuentas de cobro desde el correo'], ['pdf', '🖨️', 'Imprimir y guardar la legalización en PDF'], ['xls', '📤', 'Exportar la legalización a Excel'], ['fac', '🧾', 'Facturas y proveedores']]],
   ['Aprobar', [['apS', '✅', 'Aprobar solicitudes de otros'], ['apL', '✅', 'Aprobar legalizaciones de otros']]],
-  ['Consultar', [['curso', '🟢', 'Gastos de proyectos en tiempo real'], ['verS', '👁️', 'Ver solicitudes de todos'], ['verL', '👁️', 'Ver legalizaciones de todos'], ['rep', '📈', 'Reportes y Excel de todos'], ['verA', '💰', 'Ver anticipos de todos (cuánto tiene cada persona)']]],
+  ['Consultar', [['curso', '🟢', 'Gastos de proyectos en tiempo real'], ['verS', '👁️', 'Ver solicitudes de todos'], ['verL', '👁️', 'Ver legalizaciones de todos'], ['rep', '📈', 'Reportes, gastos por OS y Excel de todos'], ['verA', '💰', 'Ver anticipos de todos (cuánto tiene cada persona)']]],
   ['Pagos', [['pag', '💸', 'Registrar pagos de saldos a favor (reintegros)'], ['verP', '👁️', 'Ver saldos a favor por pagar (solo consulta)']]],
   ['Contabilidad', [['nc', '🧾', 'Registrar la nota contable']]],
   ['Administrar', [['usr', '👥', 'Usuarios y perfiles'], ['emp', '🏢', 'Empresa, conceptos y proyectos'], ['ant', '💰', 'Anticipos y recordatorios']]],
@@ -4776,7 +4776,7 @@ const tituloFicha = d => d.servicios ? `🧰 ${SERV}` : [d.cliente || 'Sin clien
 const ADM_EST = { pendiente: ['Pendiente', 'st-SIS'], aprobado: ['Aprobada', 'st-LEGALIZADO'], devuelto: ['Devuelta', 'st-PENDIENTE'] };
 // v81: cada sección del panel es una pantalla aparte (se cambia desde el menú ☰): legalizaciones, solicitudes, en curso y reportes
 // v85: cada perfil solo entra a las secciones que tiene habilitadas
-function vistaOk(vi, tp) { return vi === 'curso' ? puede('curso') : vi === 'rep' ? puede('rep') : tp === 'sol' ? puede('apS') || puede('verS') : puede('apL') || puede('verL') || puede('nc'); }
+function vistaOk(vi, tp) { return vi === 'curso' ? puede('curso') : vi === 'rep' || vi === 'os' ? puede('rep') : tp === 'sol' ? puede('apS') || puede('verS') : puede('apL') || puede('verL') || puede('nc'); }
 function vistaPermitida() {
   const vi = ADM.vista || 'leg', tp = ADM.tipo || 'leg';
   if (vistaOk(vi, tp)) return;
@@ -4791,6 +4791,7 @@ function vAprobaciones() {
   const vi = ADM.vista || 'leg';
   if (vi === 'curso') return vCurso();
   if (vi === 'rep') return vReportes();
+  if (vi === 'os') return vGastosOS();
   if ((ADM.tipo || 'leg') === 'sol') return vSolAprob();
   return vAprobacionesLeg();
 }
@@ -4800,6 +4801,7 @@ function panelTitulo() {
   const vi = ADM.vista || 'leg', tp = ADM.tipo || 'leg';
   if (vi === 'curso') return [cursoTodo() ? '🟢 Gastos en tiempo real' : '🟢 Proyectos en curso', 'Viajes y servicios por estado'];
   if (vi === 'rep') return ['📈 Reportes', 'Gastos por cliente, persona, proyecto u OS'];
+  if (vi === 'os') return ['🔧 Gastos por OS', 'Lo gastado en cada orden de servicio'];
   if (tp === 'sol') { const n = puede('apS') ? solPend() : 0; return ['📝 Solicitudes de viáticos', puede('apS') ? (n ? n + ' por aprobar' : 'Sin pendientes por aprobar') : 'Solicitudes de todos']; }
   const n = puede('apL') ? admPend() : 0, nc = esConta() ? ncPend() : 0;
   return ['✅ Legalizaciones', puede('apL') ? (n ? n + ' por revisar' : 'Sin pendientes por revisar') + (nc ? ` · ${nc} sin nota contable` : '') : !esConta() ? 'Legalizaciones de todos' : nc ? nc + ' sin nota contable' : 'Todas tienen nota contable'];
@@ -5157,7 +5159,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.72 (23/12/2026)';
+const APP_VERSION = '1.73 (23/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -6675,7 +6677,7 @@ function cursoCargarHistorial() {
   toast('Cargando todo el historial…'); cursoPintar();
 }
 const vCursoAlcance = () => CURSO.historial ? '' : `<div class="note" style="margin:0 0 10px">Se muestran los viajes sin aprobar y los que tuvieron movimiento en los últimos ${CURSO_MESES} meses. Lo más viejo se carga solo si lo pide, para cuidar el cupo gratis de la base central.<div class="row" style="margin-top:8px"><button class="btn" data-act="cu-historial">Cargar todo el historial</button></div></div>`;
-let cursoT = 0; function cursoPintar() { clearTimeout(cursoT); cursoT = setTimeout(() => { if (modoAdmin && (ADM.vista === 'curso' || ADM.vista === 'rep')) render(); else if (tab === 'config' && HIST.tipo === 'viaje' && !/^(preparando|confirmar|borrando)$/.test(HIST.estado)) render(); else pintarAdmSwitch(); }, 250); }
+let cursoT = 0; function cursoPintar() { clearTimeout(cursoT); cursoT = setTimeout(() => { if (modoAdmin && ADM.vista === 'os' && (document.activeElement || {}).id === 'os-q') osPintarLista(); else if (modoAdmin && ['curso', 'rep', 'os'].includes(ADM.vista)) render(); else if (tab === 'config' && HIST.tipo === 'viaje' && !/^(preparando|confirmar|borrando)$/.test(HIST.estado)) render(); else pintarAdmSwitch(); }, 250); }
 function cursoTodos(conCerrados) { // conCerrados: también los viajes viejos ya aprobados cuyos gastos no se cargaron (solo para buscar carpetas)
   if (CURSO.cache && !conCerrados) return CURSO.cache;
   const out = [];
@@ -6790,17 +6792,88 @@ function vReportes() {
   <p class="hint">El Excel trae una hoja con cada gasto (persona, viaje, cliente, COT, OS, concepto, proveedor, NIT, factura, valor, pagado por y estado) y una hoja de resumen como esta tabla. Salen las personas que ya abrieron la versión 69 o una más nueva.</p>`;
   return h;
 }
-async function repExcel() {
-  const XLSX = await cargarXLSX(), fs = repFilas(), G = repGrupos(fs);
+const repExcel = () => gastosExcel(repFilas(), repGrupos(repFilas()), REP_POR[REP.por], mesTxt(REP.mes), 'Viáticos de todos - ' + mesTxt(REP.mes));
+// Excel con una hoja de gastos (uno por fila) y otra de resumen por grupo. Lo usan Reportes y Gastos por OS
+async function gastosExcel(fs, G, por, periodo, archivo) {
+  const XLSX = await cargarXLSX();
   const cab = ['Persona', 'Correo', 'Viaje / servicio', 'Cliente', 'COT', 'OS', 'Ciudad', 'Centro de costo', 'Fecha', 'Concepto', 'Subconcepto', 'Proveedor', 'NIT', 'Factura', 'Descripción', 'Valor', 'Pagado por', 'Soporte', 'Estado'];
   const filas = fs.sort((a, b) => (a.x.nombre + (a.g.fecha || '')).localeCompare(b.x.nombre + (b.g.fecha || ''))).map(({ x, g, est }) => [x.nombre, x.e, nomViaje(x.v), x.v.cliente || '', x.v.cot || '', g.os || x.v.os || '', x.v.ciudad || '', x.v.centroCosto || '', xDate(g.fecha), g.concepto || '', g.sub || '', g.proveedor || '', g.nit || '', g.factura || '', [g.desc, txtExtraGasto(g)].filter(Boolean).join(' · '), Number(g.valor) || 0, g.pagadoPor || '', g.soporte || '', EST_TXT[est]]);
   const ws = XLSX.utils.aoa_to_sheet([cab, ...filas], { cellDates: true }); ws['!cols'] = cab.map((c, i) => ({ wch: [22, 26, 28, 18, 8, 8, 12, 14, 11, 16, 18, 24, 12, 10, 26, 12, 11, 10, 11][i] }));
   for (let r = 1; r <= filas.length; r++) { const c = ws[XLSX.utils.encode_cell({ r, c: 15 })]; if (c) c.z = '#,##0'; const d = ws[XLSX.utils.encode_cell({ r, c: 8 })]; if (d) d.z = 'dd/mm/yyyy'; }
-  const res = XLSX.utils.aoa_to_sheet([[`Resumen por ${REP_POR[REP.por]} · ${mesTxt(REP.mes)}`], [], [REP_POR[REP.por][0].toUpperCase() + REP_POR[REP.por].slice(1), 'Gastos', 'Empleado', 'Sistronic', 'Total'], ...G.map(o => [o.k, o.n, o.emp, o.sis, o.emp + o.sis]), ['Total', fs.length, sum(G, o => o.emp), sum(G, o => o.sis), sum(G, o => o.emp + o.sis)]]);
+  const res = XLSX.utils.aoa_to_sheet([[`Resumen por ${por} · ${periodo}`], [], [por[0].toUpperCase() + por.slice(1), 'Gastos', 'Empleado', 'Sistronic', 'Total'], ...G.map(o => [o.k, o.n, o.emp, o.sis, o.emp + o.sis]), ['Total', fs.length, sum(G, o => o.emp), sum(G, o => o.sis), sum(G, o => o.emp + o.sis)]]);
   res['!cols'] = [{ wch: 30 }, { wch: 8 }, { wch: 14 }, { wch: 14 }, { wch: 14 }];
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Gastos'); XLSX.utils.book_append_sheet(wb, res, 'Resumen');
   const out = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
-  await entregarArchivo(new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `Viáticos de todos - ${mesTxt(REP.mes)} - ${todayISO()}.xlsx`);
+  await entregarArchivo(new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `${archivo} - ${todayISO()}.xlsx`);
+}
+/* 1.73 (pedido de Andres): gastos por orden de servicio. Junta los gastos de todas las personas en cada OS:
+   en Servicios diarios la OS está en cada gasto; en un proyecto, en el viaje. "3201", "OS 3201" y "os-3201" son la misma. */
+const OSV = { q: '', mes: '', cli: '', abierta: '' };
+const SIN_OS = '-';
+const osDeGasto = (v, g) => osNorm(g.os || (!esServ(v) && v.os !== SERV ? v.os : '')) || SIN_OS;
+const osNom = k => k === SIN_OS ? 'Sin OS' : 'OS ' + k;
+const osVal = r => Number(r.g.valor) || 0;
+function osFilas() {
+  const out = [];
+  for (const x of cursoTodos()) for (const g of conValor(x.v)) if (!OSV.mes || (g.fecha || '').slice(0, 7) === OSV.mes) out.push({ x, g, est: estGasto(x.v, g), os: osDeGasto(x.v, g) });
+  return out;
+}
+function osGrupos(fs) {
+  const m = new Map();
+  for (const r of fs) {
+    const v = r.x.v, o = m.get(r.os) || { k: r.os, n: 0, emp: 0, sis: 0, cli: new Map(), per: new Set(), det: new Set(), filas: [] };
+    const c = r.g.osCliente || (!esServ(v) ? v.cliente : ''); if (c && (!esServ(v) || !o.cli.has(colabBusca(c)))) o.cli.set(colabBusca(c), c.trim()); // manda el nombre del proyecto
+    const d = esServ(v) ? '' : [v.servicio, v.ciudad].filter(Boolean).join(' · '); if (d) o.det.add(d);
+    o.n++; o.per.add(r.x.nombre); o.filas.push(r); if (r.g.pagadoPor === 'Sistronic') o.sis += osVal(r); else o.emp += osVal(r); m.set(r.os, o);
+  }
+  return [...m.values()].map(o => ({ ...o, tot: o.emp + o.sis, cli: [...o.cli.values()] })).sort((a, b) => (a.k === SIN_OS) - (b.k === SIN_OS) || b.k.localeCompare(a.k, 'es', { numeric: true }));
+}
+function osFiltradas() {
+  const q = colabBusca(OSV.q).replace(/^os[\s.:#-]*(?=\d)/, '');
+  return osGrupos(osFilas()).filter(o => (!OSV.cli || o.cli.some(c => colabBusca(c) === colabBusca(OSV.cli))) && (!q || colabBusca([osNom(o.k), ...o.cli, ...o.det].join(' ')).includes(q)));
+}
+const osPlural = (n, a, b) => `${n} ${n === 1 ? a : b}`;
+function osListaHTML() {
+  const l = osFiltradas();
+  if (!l.length) return `<div class="empty">${Object.keys(CURSO.recs).length ? 'No hay órdenes de servicio con estos filtros.' : '<span class="spin"></span> Cargando los datos de todos…'}</div>`;
+  const nOS = l.filter(o => o.k !== SIN_OS).length;
+  return `<div class="adm-kpis"><div><small>Total gastado</small><b class="num">${fmtCOP(sum(l, o => o.tot))}</b></div><div><small>Pagó el empleado</small><b class="num">${fmtCOP(sum(l, o => o.emp))}</b></div><div><small>Pagó Sistronic</small><b class="num">${fmtCOP(sum(l, o => o.sis))}</b></div></div>
+  <h2>${osPlural(nOS, 'orden de servicio', 'órdenes de servicio')}</h2>
+  <div class="list adm-list">${l.map(o => `<button class="item adm-item" data-act="os-abrir" data-id="${esc(o.k)}"><span class="t">${o.k === SIN_OS ? '⚠ ' : ''}${esc([osNom(o.k), ...o.cli].join(' · '))}</span><span class="a num">${fmtCOP(o.tot)}</span>
+    <span class="s" style="grid-column:1/-1">${esc(o.k === SIN_OS ? 'Gastos a los que les falta la orden de servicio' : [...o.det].join(' / ') || SERV)}</span>
+    <span class="s" style="grid-column:1/-1">${osPlural(o.per.size, 'persona', 'personas')} · ${osPlural(o.n, 'gasto', 'gastos')}</span></button>`).join('')}</div>
+  <div class="row" style="margin-top:10px"><button class="btn primary block" data-act="os-excel">⬇ Descargar Excel de estas OS</button></div>`;
+}
+function osPintarLista() { const el = $('#os-lista'); if (el) el.innerHTML = osListaHTML(); }
+document.addEventListener('input', e => { if (e.target.id === 'os-q') { OSV.q = e.target.value; osPintarLista(); } });
+function vGastosOS() {
+  if (!fbListo()) return '<div class="note">Esta vista necesita la base central. Revise su conexión.</div>';
+  if (OSV.abierta) return vOSDetalle();
+  const todos = cursoTodos(), meses = [...new Set(todos.flatMap(x => x.v.gastos.map(g => (g.fecha || '').slice(0, 7)).filter(Boolean)))].sort().reverse();
+  const cli = [...new Map(osGrupos(osFilas()).flatMap(o => o.cli).map(c => [colabBusca(c), c])).values()].sort((a, b) => a.localeCompare(b, 'es')); if (OSV.cli && !cli.some(c => colabBusca(c) === colabBusca(OSV.cli))) cli.push(OSV.cli);
+  if (OSV.mes && !meses.includes(OSV.mes)) meses.push(OSV.mes);
+  return `<div class="card form" style="margin:10px 0"><input id="os-q" type="search" autocomplete="off" value="${esc(OSV.q)}" placeholder="🔎 Buscar por número de OS o cliente" aria-label="Buscar por número de OS o cliente">
+    <div class="row" style="gap:8px;flex-wrap:nowrap"><select id="os-mes" aria-label="Mes" style="flex:1;min-width:0"><option value="">Todas las fechas</option>${meses.map(m => `<option value="${m}" ${OSV.mes === m ? 'selected' : ''}>${mesTxt(m)}</option>`).join('')}</select><select id="os-cli" aria-label="Cliente" style="flex:1;min-width:0"><option value="">Todos los clientes</option>${cli.map(c => `<option ${colabBusca(OSV.cli) === colabBusca(c) ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div></div>
+  ${vCursoAlcance()}<div id="os-lista">${osListaHTML()}</div>`;
+}
+function osTabla(tit, fs, clave) {
+  const m = new Map(); for (const r of fs) { const k = clave(r), o = m.get(k) || { k, emp: 0, sis: 0 }; if (r.g.pagadoPor === 'Sistronic') o.sis += osVal(r); else o.emp += osVal(r); m.set(k, o); }
+  return `<h2>Por ${tit}</h2><div class="tbl-wrap"><table><tr><th>${tit[0].toUpperCase() + tit.slice(1)}</th><th class="r">Empleado</th><th class="r">Sistronic</th><th class="r">Total</th></tr>${[...m.values()].sort((a, b) => b.emp + b.sis - a.emp - a.sis).map(o => `<tr><td>${esc(o.k)}</td><td class="r">${fmtCOP(o.emp)}</td><td class="r">${fmtCOP(o.sis)}</td><td class="r"><b>${fmtCOP(o.emp + o.sis)}</b></td></tr>`).join('')}</table></div>`;
+}
+function vOSDetalle() {
+  const o = osGrupos(osFilas()).find(x => x.k === OSV.abierta), volver = '<button class="btn adm-volver" data-act="os-volver">← Volver a las OS</button>';
+  if (!o) return `${volver}<div class="empty">${Object.keys(CURSO.recs).length ? `${esc(osNom(OSV.abierta))} no tiene gastos${OSV.mes ? ' en ' + mesTxt(OSV.mes) : ''}.` : '<span class="spin"></span> Cargando los datos de todos…'}</div>`;
+  const gs = [...o.filas].sort((a, b) => (b.g.fecha || '').localeCompare(a.g.fecha || ''));
+  return `${volver}
+  <div class="card adm-cab"><b>${esc([osNom(o.k), ...o.cli].join(' · '))}</b>${o.det.size ? `<div class="hint" style="margin:2px 0 8px">${esc([...o.det].join(' / '))}</div>` : ''}
+  <div class="adm-kpis"><div><small>Total gastado</small><b class="num">${fmtCOP(o.tot)}</b></div><div><small>Pagó el empleado</small><b class="num">${fmtCOP(o.emp)}</b></div><div><small>Pagó Sistronic</small><b class="num">${fmtCOP(o.sis)}</b></div></div>${OSV.mes ? `<div class="hint">Solo ${mesTxt(OSV.mes)}</div>` : ''}</div>
+  ${vCursoAlcance()}${osTabla('persona', o.filas, r => r.x.nombre)}${osTabla('concepto', o.filas, r => r.g.concepto || 'Sin concepto')}
+  <h2>Gastos (${o.n})</h2><div class="list os-gs">${gs.map(({ x, g, est }) => `<div class="item"><span class="t">${esc(g.sub || g.concepto || 'Gasto')}${g.proveedor ? ' · ' + esc(g.proveedor) : ''}</span><span class="a num">${fmtCOP(g.valor)}</span><span class="s" style="grid-column:1/-1">${fmtFecha(g.fecha)} · ${esc(x.nombre)}${g.pagadoPor === 'Sistronic' ? ' · Pagó Sistronic' : ''}${g.factura ? ' · Fact. ' + esc(g.factura) : ''} · ${EST_TXT[est] || ''}</span></div>`).join('')}</div>
+  <div class="row" style="margin-top:10px"><button class="btn primary block" data-act="os-excel">⬇ Descargar Excel de ${esc(osNom(o.k))}</button></div>`;
+}
+function osExcel() {
+  const l = OSV.abierta ? osGrupos(osFilas()).filter(o => o.k === OSV.abierta) : osFiltradas(), fs = l.flatMap(o => o.filas), per = mesTxt(OSV.mes);
+  return gastosExcel(fs, l.map(o => ({ ...o, k: [osNom(o.k), ...o.cli].join(' · ') })), 'orden de servicio', per, `Gastos ${OSV.abierta ? osNom(OSV.abierta) : 'por OS'} - ${per}`);
 }
 function vFBLinea() {
   if (!enAndroidGoogle()) return '';
@@ -8613,7 +8686,7 @@ document.addEventListener('click', async e => {
     case 'rev-com-activar': guardarAreas({}, `Listo: las legalizaciones del perfil Comercial ahora las revisa ${nombreCorto(revLegDe().com || '')}.`); break;
     case 'rev-quitar': { const l = revFijosLista().filter(e => e !== t.dataset.e); if (!l.length && !revPerfilesLista().length) break; guardarAreas({ revisores: l, revFijos: l }, `${nombreCorto(t.dataset.e)} ya no hace la revisión final.`); break; }
     case 'perfil-agregar': { const c = ($('#perfil-nuevo')?.value || '').trim().toLowerCase(); if (!correoValido(c)) { toast('Escriba un correo válido'); break; } if (c === ADMIN_CORREO) { toast('Esa cuenta es el administrador principal'); break; } guardarPerfil(c, $('#perfil-nuevo-r').value); break; }
-    case 'panel-ir': cerrarMenu(); ponerModoAdmin(true); tab = 'inicio'; ADM.vista = t.dataset.v || 'leg'; if (t.dataset.t) ADM.tipo = t.dataset.t; if (t.dataset.f) { ADM.filtro = t.dataset.f; SOL.filtro = t.dataset.f; } ADM.abierta = ''; SOL.admAbierta = ''; CURSO.abierto = ''; ADM.devolviendo = false; if (ADM.vista !== 'leg') cursoIniciar(); render(); window.scrollTo(0, 0); break;
+    case 'panel-ir': cerrarMenu(); ponerModoAdmin(true); tab = 'inicio'; ADM.vista = t.dataset.v || 'leg'; if (t.dataset.t) ADM.tipo = t.dataset.t; if (t.dataset.f) { ADM.filtro = t.dataset.f; SOL.filtro = t.dataset.f; } ADM.abierta = ''; SOL.admAbierta = ''; CURSO.abierto = ''; OSV.abierta = ''; ADM.devolviendo = false; if (ADM.vista !== 'leg') cursoIniciar(); render(); window.scrollTo(0, 0); break;
     case 'nc-guardar': ncGuardar(); break;
     case 'nc-editar': ADM.ncEditando = true; render(); break;
     case 'ant-agregar': { if (viajeBloqueado(viaje())) { toast('La legalización está enviada: no se puede modificar'); break; } const v = viaje(); anticiposDe(v).push({ id: uid(), fecha: todayISO(), valor: 0, destino: 'empleado', nota: '' }); antQuitando = ''; await guardar(); const y = window.scrollY; render(); window.scrollTo(0, y); const ins = document.querySelectorAll('[data-ant="valor"]'); if (ins.length) { ins[ins.length - 1].focus(); ins[ins.length - 1].select(); } break; }
@@ -8732,6 +8805,9 @@ document.addEventListener('click', async e => {
     case 'cu-tipo': CURSO.fT = t.dataset.f; render(); break;
     case 'cu-ocultos': CURSO.verOcultos = !CURSO.verOcultos; CURSO.fE = CURSO.verOcultos ? 'todas' : ''; CURSO.fT = ''; CURSO.abierto = ''; render(); window.scrollTo(0, 0); break;
     case 'cu-volver': CURSO.borrar = ''; CURSO.abierto = ''; render(); window.scrollTo(0, 0); break;
+    case 'os-abrir': OSV.abierta = t.dataset.id; render(); window.scrollTo(0, 0); break;
+    case 'os-volver': OSV.abierta = ''; render(); window.scrollTo(0, 0); break;
+    case 'os-excel': osExcel().catch(e => toast(e.message || 'No se pudo crear el Excel')); break;
     case 'rp-excel': repExcel().catch(e => toast(e.message || 'No se pudo crear el Excel')); break;
     case 'adm-recargar': admCargar(); break;
     case 'adm-login': GW.pedir().then(() => { ADM.error = ''; admCargar(); }).catch(e => toast(e.message)); break;
@@ -8967,6 +9043,8 @@ document.addEventListener('change', async e => {
   if (el.id === 'ia-auto') { IA.auto = el.checked; guardarIA(); }
   if (el.id === 'cu-p') { CURSO.fP = el.value; render(); }
   if (el.id === 'cu-c') { CURSO.fC = el.value; render(); }
+  if (el.id === 'os-mes') { OSV.mes = el.value; render(); }
+  if (el.id === 'os-cli') { OSV.cli = el.value; render(); }
   if (el.id === 'rp-mes') { REP.mes = el.value; REP._ini = 1; render(); }
   if (el.id === 'rp-por') { REP.por = el.value; render(); }
   if (el.id === 'rp-per') { REP.per = el.value; render(); }
