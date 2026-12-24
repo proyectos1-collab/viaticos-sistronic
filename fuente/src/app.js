@@ -512,7 +512,7 @@ function render0() {
   $('#tabs').innerHTML = TABS.slice(0, 2).map(bt).join('') + `<button class="tab-nuevo" data-act="nuevo-gasto" aria-label="Registrar gasto" ${viajeBloqueado(v) ? 'aria-disabled="true"' : ''}><i>${ICON.plus}</i><span>Registrar</span></button>` + TABS.slice(2).map(bt).join('');
   $('#fab').hidden = true; // el botón de registrar ahora va en el centro de la barra inferior
   const main = $('#main');
-  main.innerHTML = vVolverOS() + (tb === 'gastos' ? vVistasG() : '') + (tab === 'legal' && !viajeBloqueado(v) ? vFaltanDatos(v) + vFechasMalas(v) : '') + ({ inicio: vInicio, gastos: vGastos, resumen: vResumen, facturas: vFacturas, legal: vLegal, viaje: vViaje, config: vConfig, conceptos: vConceptos, admin: vAdmin, tiquetes: vTiquetes, cuentas: vCuentas, solicitudes: vSolicitudes })[tab](v);
+  main.innerHTML = vVolverOS() + (tb === 'gastos' ? vVistasG() : '') + (tab === 'legal' && !viajeBloqueado(v) ? vFaltanDatos(v) + vFechasMalas(v) + vFacturasFuera(v) + vPorVencer() : '') + ({ inicio: vInicio, gastos: vGastos, resumen: vResumen, facturas: vFacturas, legal: vLegal, viaje: vViaje, config: vConfig, conceptos: vConceptos, admin: vAdmin, tiquetes: vTiquetes, cuentas: vCuentas, solicitudes: vSolicitudes })[tab](v);
   if (tab === 'legal' && viajeBloqueado(v)) main.querySelectorAll('[data-vf]').forEach(x => { x.disabled = true; });
   pintarAvatar(); pintarAvisosBtn(); if (tab === 'inicio') activarCarrusel();
   main.focus({ preventScroll: true });
@@ -640,6 +640,7 @@ function notiAbrir(id) {
 function notiNavegar(ir) {
   cerrarSheet(); cerrarMenu();
   if (ir.encuesta) { encAbrir(); render(); return; }
+  if (ir.vence) { if (modoAdmin) ponerModoAdmin(false); const x = facturasPorVencer()[0]; if (x) S.activo = x.v.id; tab = 'legal'; render(); window.scrollTo(0, 0); return; }
   if (ir.colab) { if (modoAdmin) ponerModoAdmin(false); render(); abrirColab(ir.colab); return; }
   if (ir.panel) {
     ponerModoAdmin(true); tab = 'inicio'; ADM.vista = 'leg'; ADM.tipo = ir.panel;
@@ -771,13 +772,14 @@ async function pushGuardar() {
 // Al tocar un aviso que llegó con la app cerrada, ese aviso puede no estar en la campana de este equipo: el destino sale de su id
 function notiIrDe(id) {
   if (id === 'Rsol' || id === 'Rleg') return { panel: id.slice(1), id: '' }; // 1.65: recordatorio de lo que tiene por aprobar
+  if (id === 'Rven') return { vence: 1 }; // 1.78: facturas por vencer
   const m = /^(MS|ML|CO|S|L|N)(.+)$/.exec(String(id || '')); if (!m || !m[2].includes('__')) return null;
   const x = m[2]; return m[1] === 'S' ? { panel: 'sol', id: x } : m[1] === 'L' || m[1] === 'N' ? { panel: 'leg', id: x } : m[1] === 'MS' ? { sol: x } : m[1] === 'CO' ? { colab: x } : { viaje: x.split('__').slice(1).join('__').split(':')[0] };
 }
 function notiAbrirPush(id, n = 0) {
   notiCargar(); if (NOTI.lista.some(x => x.id === id)) { notiAbrir(id); return; }
   const ir = notiIrDe(id); if (!ir) return;
-  const hay = ir.panel && !ir.id ? tienePanel() : ir.panel === 'sol' ? !!SOL.todas[ir.id] : ir.panel === 'leg' ? ADM.fichas.some(f => f.fs === ir.id) : ir.sol ? !!SOL.mias[ir.sol] : ir.colab ? !!CO.lista[ir.colab] : !!(S && S.viajes.some(v => v.id === ir.viaje));
+  const hay = ir.vence ? !!(S && S.viajes.length) : ir.panel && !ir.id ? tienePanel() : ir.panel === 'sol' ? !!SOL.todas[ir.id] : ir.panel === 'leg' ? ADM.fichas.some(f => f.fs === ir.id) : ir.sol ? !!SOL.mias[ir.sol] : ir.colab ? !!CO.lista[ir.colab] : !!(S && S.viajes.some(v => v.id === ir.viaje));
   if (hay && (!ir.panel || tienePanel())) notiNavegar(ir); else if (n < 25) setTimeout(() => notiAbrirPush(id, n + 1), 1000); // la app se está abriendo
 }
 /* ----- v94: encuesta (Google Forms) -----
@@ -876,7 +878,8 @@ function listaAvisos() {
   if (!v || modoAdmin) return out;
   const nDup = gruposDuplicados().filter(gr => gr.some(x => x.v.id === v.id)).length;
   if (nDup) out.push({ c: 'red', h: `<div class="note dup">⛔ <b>${nDup === 1 ? 'Hay una factura registrada más de una vez' : `Hay ${nDup} facturas registradas más de una vez`}</b> en este viaje.<div class="row" style="margin-top:8px"><button class="btn dup-btn" data-act="dup-abrir">Revisar y eliminar repetidas</button></div></div>` });
-  if (!viajeBloqueado(v)) { const f = vFaltanDatos(v); if (f) out.push({ h: f }); const m = vFechasMalas(v); if (m) out.push({ c: 'red', h: m }); }
+  if (!viajeBloqueado(v)) { const f = vFaltanDatos(v); if (f) out.push({ h: f }); const m = vFechasMalas(v); if (m) out.push({ c: 'red', h: m }); const fm = vFacturasFuera(v); if (fm) out.push({ c: 'red', h: fm }); }
+  const pv = vPorVencer(); if (pv) out.push({ h: pv });
   const r = vRecordatorio(); if (r) out.push({ h: r });
   try { const a = tqAviso(); if (a) out.push(a); } catch (e) { console.error(e); }
   try { const a = ccAviso(); if (a) out.push(a); } catch (e) { console.error(e); }
@@ -1039,7 +1042,7 @@ function vGastos(v) {
     const e = estado(g);
     h += `<button class="item" data-edit="${g.id}">
       <span class="t">${esc(g.sub || g.concepto)}${g.proveedor ? ' · ' + esc(g.proveedor) : ''}</span><span class="a num">${fmtCOP(g.valor)}</span>
-      <span class="s">${fechaMala(g.fecha, v) ? '⛔ Revise la fecha · ' : ''}${esServ(v) ? (porOS ? fmtFecha(g.fecha) + ' · ' : (g.os ? 'OS ' + esc(g.os) + ' · ' : '⚠ Sin OS · ')) : ''}${esc(g.desc || g.concepto)}${g.factura ? ' · Fact. ' + esc(g.factura) : ''}${g.foto ? ' · 📷' : ''}${g.por ? ' · 👥 ' + esc(porNombre(g)) : ''}${g.corte && corteDeGasto(g) ? ' · 🔒 Corte ' + corteDeGasto(g).n : ''}</span><span class="chip ${chipClass(e)}">${e === 'PAGADO POR SISTRONIC' ? 'SISTRONIC' : e}</span>
+      <span class="s">${fechaMala(g.fecha, v) ? '⛔ Revise la fecha · ' : fueraDeMes(g, viajeDeGasto(g) || v) ? '<b class="fuera-txt">⛔ Fuera del mes</b> · ' : ''}${esServ(v) ? (porOS ? fmtFecha(g.fecha) + ' · ' : (g.os ? 'OS ' + esc(g.os) + ' · ' : '⚠ Sin OS · ')) : ''}${esc(g.desc || g.concepto)}${g.factura ? ' · Fact. ' + esc(g.factura) : ''}${g.foto ? ' · 📷' : ''}${g.por ? ' · 👥 ' + esc(porNombre(g)) : ''}${g.corte && corteDeGasto(g) ? ' · 🔒 Corte ' + corteDeGasto(g).n : ''}</span><span class="chip ${chipClass(e)}">${e === 'PAGADO POR SISTRONIC' ? 'SISTRONIC' : e}</span>
     ${trasVale(g, viajeDeGasto(g)) ? `<span class="s ant-de" style="grid-column:1/-1">${esc(textoAntDe(g))}</span>` : ''}</button>`;
   }
   return h + '</div>';
@@ -1764,8 +1767,73 @@ function fechaSugerida(f, v) {
   const a = Number(todayISO().slice(0, 4)), ini = Number(String((v && v.inicio) || '').slice(0, 4));
   return [a, a - 1, ini].filter(Boolean).map(y => y + f.slice(4)).find(x => { const d = parseISO(x); return d && toISO(d) === x && !fechaMala(x, v); }) || '';
 }
+/* 1.78 (pedido de Andres): una factura se recibe en su mes y hasta 8 días calendario después de que el mes termina. Pasado ese plazo sale en
+   rojo a quien registra y a quien revisa. Cuenta el día en que cada gasto se envió por primera vez: si la legalización se devuelve, lo que ya
+   iba a tiempo sigue a tiempo. Solo avisa: no frena guardar, enviar ni revisar. */
+const DIAS_GABELA = 8;
+const plazoFactura = f => { const d = parseISO(f || ''); return d ? toISO(new Date(d.getFullYear(), d.getMonth() + 1, DIAS_GABELA)) : ''; };
+const diaDe = iso => { const d = new Date(iso || ''); return isNaN(d) ? '' : toISO(d); }; // la hora de envío se guarda en UTC: se mira el día de aquí
+const mesFactura = f => { const d = parseISO(f); return `${MESES_L[d.getMonth()]} de ${d.getFullYear()}`.toLowerCase(); };
+// Día en que el gasto se envió por primera vez ('' si todavía no se ha enviado)
+const ENV1 = new WeakMap();
+function primerEnvio(v, g) {
+  const ds = [], c = g.corte ? corteDeGasto(g) : null, suyo = L => !L.corteId ? (L.clase === 'final' || !g.corte) : L.corteId === g.corte;
+  for (const L of Object.values(MIS_LEGS)) {
+    if (!v || !g.id || L.viajeId !== v.id) continue;
+    if (!ENV1.has(L)) { let x = null; try { x = JSON.parse(L.d).env1 || null; } catch {} ENV1.set(L, x); }
+    const env1 = ENV1.get(L);
+    if (env1) { if (env1[g.id]) ds.push(env1[g.id]); } else if (suyo(L) && !g._nuevo) ds.push(diaDe(L.enviado)); // enviada antes de la 1.78
+  }
+  const rv = (c && c.revision) || (v && v.revision);
+  if (!ds.length && rv) { if (rv.estado === 'enviado') ds.push(diaDe(rv.fecha)); else if (rv.estado === 'aprobado') return g.fecha; } // lo ya revisado no se marca
+  return ds.filter(Boolean).sort()[0] || '';
+}
+const fueraDeMes = (g, v, dia) => !!parseISO(g.fecha || '') && !fechaMala(g.fecha, v) && plazoFactura(g.fecha) < (dia || primerEnvio(v, g) || todayISO());
+const facturasFuera = (v, gs = conValor(v)) => gs.filter(g => fueraDeMes(g, v));
+const filaFuera = g => ({ fecha: g.fecha, factura: g.factura || '', prov: g.proveedor || g.razon || g.sub || g.concepto || 'Gasto', valor: Number(g.valor) || 0 });
+function vFacturasFuera(v) {
+  const l = facturasFuera(v).filter(g => !bloqueado(g)); if (!l.length) return '';
+  return `<div class="note dup no-print fuera-mes">⛔ <b>${l.length === 1 ? '1 factura ya no se puede recibir' : l.length + ' facturas ya no se pueden recibir'}: ${l.length === 1 ? 'está' : 'están'} fuera del mes.</b> El plazo es hasta ${DIAS_GABELA} días calendario después de terminar el mes de la factura.<div class="row" style="margin-top:8px">${l.slice(0, 5).map(g => `<button class="btn" data-edit="${esc(g.id)}">${esc(filaFuera(g).prov)} · ${esc(fmtFecha(g.fecha))}</button>`).join('')}</div>${l.length > 5 ? `<small>Y ${l.length - 5} más, marcadas en rojo en Gastos.</small>` : ''}</div>`;
+}
+// Facturas del mes que ya cerró y que nadie ha enviado: salen del día 1 al 8, mientras corre la gabela. El recordatorio con la app cerrada lo manda el servicio (recordarVencer)
+function facturasPorVencer() {
+  const hoy = todayISO(), out = [];
+  if (Number(hoy.slice(8)) > DIAS_GABELA || !S) return out;
+  const plazo = hoy.slice(0, 8) + pad(DIAS_GABELA);
+  for (const v of S.viajes) { if (viajeDeRelleno(v)) continue; const l = conValor(v).filter(g => plazoFactura(g.fecha) === plazo && !fechaMala(g.fecha, v) && !primerEnvio(v, g)); if (l.length) out.push({ v, l, plazo }); }
+  return out.sort((a, b) => b.l.length - a.l.length);
+}
+function vPorVencer() {
+  const x = facturasPorVencer(); if (!x.length) return '';
+  const n = sum(x, y => y.l.length), dias = DIAS_GABELA - Number(todayISO().slice(8));
+  return `<div class="note no-print por-vencer">⏳ <b>${n === 1 ? '1 factura' : n + ' facturas'} de ${esc(mesFactura(x[0].l[0].fecha))} sin enviar: ${dias ? `${n === 1 ? 'vence' : 'vencen'} el ${esc(fmtFecha(x[0].plazo))} (${dias === 1 ? 'mañana' : `en ${dias} días`})` : `${n === 1 ? 'vence' : 'vencen'} hoy`}.</b> Después de ese día ya no se pueden recibir.
+    <div class="row" style="margin-top:8px">${x.slice(0, 3).map(y => `<button class="btn" data-act="rec-ir" data-id="${esc(y.v.id)}">${esc(tituloViaje(y.v))} · ${y.l.length}</button>`).join('')}</div></div>`;
+}
+/* En el panel: la lista viaja con la legalización (fmes). Las que se enviaron antes de la 1.78 no la traen: se leen los gastos de ese viaje una sola vez. */
+const FMES = {};
+function fichaFuera(f) {
+  if (Array.isArray(f.d.fmes)) return f.d.fmes;
+  if (f.p.estado !== 'pendiente' || !f.fs || !fbListo()) return [];
+  const k = f.id + '|' + f.p.enviado; if (!FMES[k]) { FMES[k] = { l: [] }; fmesLeer(f, FMES[k]); }
+  return FMES[k].l;
+}
+async function fmesLeer(f, x) {
+  try {
+    const M = FBX.M, corte = f.d.corteId || f.p.corteId || '', dia = diaDe(f.p.enviado), gs = [];
+    (await M.getDocsFromServer(M.query(M.collection(FBX.db, 'datos', duenoFicha(f), 'recs'), M.where('viaje', '==', f.d.viajeId || f.p.viajeId)))).forEach(d => {
+      if (!decodeURIComponent(d.id).startsWith('g:')) return; try { const r = JSON.parse(d.data().j); if (!r.x && r.d) gs.push(r.d); } catch {} });
+    x.l = gs.filter(g => (g.corte || '') === corte && g.valor !== '' && g.valor != null && fueraDeMes(g, { inicio: f.d.inicio }, dia)).sort((a, b) => a.fecha.localeCompare(b.fecha)).map(filaFuera);
+    if (x.l.length && modoAdmin) render();
+  } catch (e) { console.warn('facturas fuera del mes', e); }
+}
+function vFichaFuera(f) {
+  const l = fichaFuera(f); if (!l.length) return '';
+  return `<div class="note dup fuera-mes">⛔ <b>${l.length === 1 ? '1 factura fuera del mes: ya no se puede recibir' : l.length + ' facturas fuera del mes: ya no se pueden recibir'}</b><br>Suman <b>${fmtCOP(sum(l, x => x.valor))}</b>. Se enviaron después del plazo (${DIAS_GABELA} días calendario después de terminar el mes de la factura).
+  <div class="tbl-wrap"><table><tr><th>Factura</th><th>Plazo</th><th class="r">Valor</th></tr>${l.map(x => `<tr><td><b>${esc(x.prov)}</b><br>${x.factura ? 'N° ' + esc(x.factura) + ' · ' : ''}${esc(fmtFecha(x.fecha))}</td><td>${esc(fmtFecha(plazoFactura(x.fecha)))}</td><td class="r">${fmtCOP(x.valor)}</td></tr>`).join('')}</table></div></div>`;
+}
 function avisoFechaHTML(f, v) {
-  const m = fechaMala(f, v); if (!m) return '';
+  const m = fechaMala(f, v);
+  if (!m) return !fueraDeMes({ ...(editando || {}), fecha: f }, v) ? '' : `<div class="note dup fuera-mes">⛔ <b>Esta factura ya no se puede recibir: está fuera del mes.</b> Es de ${esc(mesFactura(f))} y el plazo para enviarla era hasta el ${esc(fmtFecha(plazoFactura(f)))}. Si la fecha está mal leída, corríjala.</div>`;
   const s = fechaSugerida(f, v);
   return `<div class="note dup" id="g-fecha-mala">⛔ <b>Revise la fecha: ${esc(fmtFecha(f))}.</b> ${m === 'futura' ? 'Ese día todavía no ha llegado.' : `Estamos en ${todayISO().slice(0, 4)} y la factura quedó con el año ${esc(f.slice(0, 4))}.`} No se puede guardar hasta corregirla.${s ? `<div class="row" style="margin-top:8px"><button type="button" class="btn" data-act="g-fecha-ok" data-f="${s}">Cambiar a ${esc(fmtFecha(s))}</button></div>` : ''}</div>`;
 }
@@ -2148,7 +2216,7 @@ function pintarGasto(anim) {
       ${km ? vCampoKm(g) : ''}
       ${esServ(v) ? vCampoOS(g, v) : ''}
       <div class="grid2">
-        <label class="field"><span>Fecha</span><input id="g-fecha" type="date" required value="${esc(g.fecha)}" ${fechaMala(g.fecha, v) ? 'class="mala"' : ''}></label>
+        <label class="field"><span>Fecha</span><input id="g-fecha" type="date" required value="${esc(g.fecha)}" ${avisoFechaHTML(g.fecha, v) ? 'class="mala"' : ''}></label>
         <label class="field"><span>N° Factura / Comprobante</span><input id="g-factura" value="${esc(g.factura)}"></label>
       </div>
       <div id="g-fecha-av">${avisoFechaHTML(g.fecha, v)}</div>
@@ -4677,6 +4745,8 @@ function datosFicha(d) {
   base.nGastos = conValor(v).length; base.nFotos = v.gastos.filter(g => g.foto).length;
   { const fd = conValor(v).filter(g => g.fdup); if (fd.length) base.fdup = fd.map(g => ({ factura: g.factura || '', proveedor: g.proveedor || g.razon || '', valor: Number(g.valor) || 0, quien: quienTq(g.fdup) })); }
   { const ex = conValor(v).filter(g => txtExtraGasto(g)); if (ex.length) base.extra = ex.slice(0, 60).map(g => ({ fecha: g.fecha || '', desc: g.desc || g.proveedor || g.concepto || '', valor: Number(g.valor) || 0, txt: txtExtraGasto(g) })); }
+  { const hoy = diaDe(base.enviado); base.env1 = Object.fromEntries(conValor(v).map(g => [g.id, primerEnvio(v0, g) || hoy]));
+    base.fmes = conValor(v).filter(g => fueraDeMes(g, v0, base.env1[g.id])).sort((a, b) => a.fecha.localeCompare(b.fecha)).slice(0, 100).map(filaFuera); }
   base.sistronic = sum(conValor(v).filter(g => g.pagadoPor === 'Sistronic'), g => g.valor);
   if (fin) {
     const R = filasResumenCortes(v0), T = R.total;
@@ -4873,7 +4943,7 @@ function vAprobacionesLeg() {
     <span class="t">${esc(d.trabajador || f.dueño.displayName || d.email)}</span><span class="a num">${fmtCOP(d.total)}</span>
     <span class="s">${esc(tituloFicha(d))}</span><span class="s" style="text-align:right">Saldo ${fmtCOP(d.saldo)}</span>
     <span class="s" style="grid-column:1/-1">${esc(d.tipoLeg)} · ${fechaCorta(d.inicio)} a ${fechaCorta(d.fin)}</span>
-    <span class="s" style="grid-column:1/-1;margin-top:3px"><span class="chip ${legEst(f)[1]}">${legEst(f)[0].toUpperCase()}</span>${f.cons ? ` <b>${esc(f.cons)}</b>` : ''} ${p.estado === 'pendiente' ? (f.ruta && legRevisor(f) !== yo ? `La revisa ${esc(nombreCorto(legRevisor(f)))} · ` : '') + 'Enviada ' + fmtFH(p.enviado) + (Number(p.envios) > 1 ? ` · <b>reenvío ${p.envios}</b>` : '') : fmtFH(p.decididoEn) + (p.decididoPor ? ' por ' + esc(p.decididoPor.split('@')[0]) : '')}${p.estado === 'aprobado' && esConta() ? (f.nc && f.nc.num ? ` · <b>🧾 NC ${esc(f.nc.num)}</b>` : ' · <b style="color:var(--amber)">Sin nota contable</b>') : ''}${p.estado === 'pendiente' && esAdmin() && duenoFicha(f) === correoActual() ? ' · <b>es suya</b>' : ''}</span></button>`; }).join('')}</div>`;
+    <span class="s" style="grid-column:1/-1;margin-top:3px"><span class="chip ${legEst(f)[1]}">${legEst(f)[0].toUpperCase()}</span>${f.cons ? ` <b>${esc(f.cons)}</b>` : ''} ${p.estado === 'pendiente' ? (f.ruta && legRevisor(f) !== yo ? `La revisa ${esc(nombreCorto(legRevisor(f)))} · ` : '') + 'Enviada ' + fmtFH(p.enviado) + (Number(p.envios) > 1 ? ` · <b>reenvío ${p.envios}</b>` : '') : fmtFH(p.decididoEn) + (p.decididoPor ? ' por ' + esc(p.decididoPor.split('@')[0]) : '')}${p.estado === 'aprobado' && esConta() ? (f.nc && f.nc.num ? ` · <b>🧾 NC ${esc(f.nc.num)}</b>` : ' · <b style="color:var(--amber)">Sin nota contable</b>') : ''}${p.estado === 'pendiente' && esAdmin() && duenoFicha(f) === correoActual() ? ' · <b>es suya</b>' : ''}</span>${fichaFuera(f).length ? `<span class="s fuera-txt" style="grid-column:1/-1">⛔ <b>${fichaFuera(f).length === 1 ? '1 factura' : fichaFuera(f).length + ' facturas'} fuera del mes</b></span>` : ''}</button>`; }).join('')}</div>`;
   return h;
 }
 // 1.27: los Excel revisados antes de la 1.26 tienen el LG en G7 (fuera del cuadro): al abrir la legalización se pasa a H7 en Drive
@@ -4942,6 +5012,7 @@ function vFichaDetalle(f) {
   h += `<div class="row adm-arch">${arch.map((a, i) => a.link ? `<button class="btn" data-act="adm-link" data-i="${i}">${a.pdf ? '📄 PDF de facturas' : arch.filter(x => !x.pdf).length > 1 && /^Resumen/.test(a.nombre) ? '📊 Resumen de cortes' : '📊 Excel de legalización'}</button>` : '').join('')}${d.carpetaLink ? `<button class="btn" data-act="adm-link" data-i="carpeta">📁 Carpeta</button>` : ''}</div>`;
   if (d.sol) h += `<h2>Solicitud ${esc(d.sol.cons || '')}</h2><div class="tbl-wrap"><table><tr><th>Aprobado en la solicitud</th><th class="r">Legalizado</th><th class="r">Diferencia</th></tr><tr><td><b>${fmtCOP(d.sol.sol)}</b></td><td class="r"><b>${fmtCOP(d.sol.leg)}</b></td><td class="r" ${d.sol.leg > d.sol.sol ? 'style="color:var(--amber);font-weight:700"' : ''}>${fmtCOP(d.sol.sol - d.sol.leg)}</td></tr></table></div>`;
   if (d.extra && d.extra.length) h += `<div class="note">💱🚗 <b>Gastos calculados (moneda extranjera o kilometraje):</b><br>${d.extra.map(x => `${esc(fmtFecha(x.fecha))} · ${esc(x.desc)}: ${fmtCOP(x.valor)} = ${esc(x.txt)}`).join('<br>')}</div>`;
+  h += vFichaFuera(f);
   if (d.fdup && d.fdup.length) h += `<div class="note dup">⚠ <b>${d.fdup.length === 1 ? 'Una factura de esta legalización también la registró otra persona' : d.fdup.length + ' facturas de esta legalización también las registró otra persona'}:</b><br>${d.fdup.map(x => `Factura ${esc(x.factura)} de ${esc(x.proveedor)} por ${fmtCOP(x.valor)}: también la tiene ${esc(x.quien)}`).join('<br>')}</div>`;
   if (d.descuentos && d.descuentos.length) h += `<h2>De dónde sale el anticipo para este viaje</h2><div class="card">${vDescuentosAnt(d)}</div>`;
   if (d.corteAnt) h += `<div class="hint corte-ant">El corte anterior quedó con <b>${fmtCOP(d.corteAnt)}</b> a favor del trabajador. Se paga o se cruza con esa legalización; aquí no se suma.</div>${vCorteXL(f)}`;
@@ -5210,7 +5281,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.77 (24/12/2026)';
+const APP_VERSION = '1.78 (24/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {

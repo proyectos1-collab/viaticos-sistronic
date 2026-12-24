@@ -26,8 +26,9 @@ const g = { console, JSON, Date,
     if (url.includes('accounts:lookup')) { const m = /^correo:(\S+?)\.*$/.exec(b.idToken); return m ? resp(200, { users: [{ email: m[1], emailVerified: true }] }) : resp(400); }
     if (url.includes('fcm.googleapis.com')) { const c = b.validate_only ? 400 : fcm(b.message.token); if (c === 200) envios.push(b.message); return resp(c); }
     if (url.endsWith(':runQuery')) { const q = b.structuredQuery, f = q.where.fieldFilter, v = 'integerValue' in f.value ? Number(f.value.integerValue) : f.value.stringValue;
-      return resp(200, [...BD].filter(([k, x]) => k.startsWith(q.from[0].collectionId + '/') && typeof x[f.field.fieldPath] === typeof v && (f.op === 'EQUAL' ? x[f.field.fieldPath] === v : f.op === 'LESS_THAN' ? x[f.field.fieldPath] < v : x[f.field.fieldPath] >= v)).map(([k, x]) => ({ document: { name: 'x/' + k, fields: aF(x) } }))); }
+      return resp(200, [...BD].filter(([k, x]) => k.startsWith((decodeURIComponent(url.slice(BASE.length, -9)) + '/' + q.from[0].collectionId + '/').slice(1)) && typeof x[f.field.fieldPath] === typeof v && (f.op === 'EQUAL' ? x[f.field.fieldPath] === v : f.op === 'LESS_THAN' ? x[f.field.fieldPath] < v : x[f.field.fieldPath] >= v)).map(([k, x]) => ({ document: { name: 'x/' + k, fields: aF(x) } }))); }
     const u = new URL(url), r = decodeURIComponent(url.slice(BASE.length + 1).split('?')[0]);
+    if (r === 'equipos') return resp(200, { documents: [...BD.keys()].filter(k => k.startsWith('equipos/')).map(k => ({ name: 'x/' + k })) });
     if (o.method === 'get') return BD.has(r) ? resp(200, { fields: aF(BD.get(r)) }) : resp(404);
     if (o.method === 'delete') { BD.delete(r); return resp(200); }
     if (o.method === 'post') { const k = r + '/' + u.searchParams.get('documentId'); if (BD.has(k)) return resp(409); BD.set(k, { f: Number(b.fields.f.integerValue) }); return resp(200); }
@@ -93,6 +94,22 @@ t('las pruebas seguidas se frenan', llama(LUIS, { c: 'prueba' }).ok === false);
   t('recordatorio: los 18 festivos de Colombia de 2026', no.join() === fest.join(), no.join());
   BD.clear(); BD.set('config/empresa', { liderDe: {} }); BD.set('config/acceso', {}); BD.set('equipos/' + ADM, { pc: { tok: 'pc-' + ADM } }); sl('sin', '2027-01-14T09:00', { lider: ANA });
   t('recordatorio: si no hay quién apruebe, le llega al administrador', !!rec('2027-01-21T08:01')[ADM]); }
+
+// 1.78: facturas del mes anterior sin enviar
+{ BD.clear(); BD.set('config/acceso', { bloqueados: ['malo@sistronic.com.co'] }); for (const e of [ANA, LUIS, APR, 'malo@sistronic.com.co']) BD.set('equipos/' + e, { pc: { tok: 'pc-' + e } });
+  const co = s => Date.parse(s + ':00-05:00'), rec = s => { envios.length = 0; g.recordarVencer(co(s), g.contexto(BD.get('config/acceso'))); return Object.fromEntries(envios.splice(0).map(m => [m.token.slice(3), m.data])); };
+  const gs = (e, id, fecha, x = {}, j = {}) => BD.set(`datos/${e}/recs/g%3A${id}`, { t: 'g', viaje: 'v1', mod: co('2026-12-20T10:00'), j: JSON.stringify({ mod: 1, d: { id, _viaje: 'v1', fecha, valor: 1000, ...x }, ...j }) });
+  gs(ANA, 'a', '2026-12-03'); gs(ANA, 'b', '2026-12-31'); gs(ANA, 'c', '2027-01-01'); gs(ANA, 'd', '2026-11-30'); gs(ANA, 'borrado', '2026-12-10', {}, { x: 1 }); gs(ANA, 'sinvalor', '2026-12-10', { valor: '' });
+  gs(ANA, 'enviado', '2026-12-10', { _viaje: 'v2' }); BD.set('legalizaciones/' + ANA + '__v2:viaje', { email: ANA, viajeId: 'v2', clase: 'unica', d: '{}' });
+  gs(ANA, 'corte', '2026-12-10', { corte: 'k1' }); BD.set('legalizaciones/' + ANA + '__v1:k1', { email: ANA, viajeId: 'v1', corteId: 'k1', clase: 'parcial', d: JSON.stringify({ env1: { corte: '2026-12-28' } }) });
+  gs(LUIS, 'l', '2026-12-10', { _viaje: 'v3' }); BD.set('legalizaciones/' + LUIS + '__v3:viaje', { email: LUIS, viajeId: 'v3', clase: 'unica', d: '{}' }); gs('malo@sistronic.com.co', 'm', '2026-12-10');
+  t('por vencer: ni antes de las 8 ni los demás días', !Object.keys(rec('2027-01-01T07:50')).length && !Object.keys(rec('2027-01-03T08:05')).length && !Object.keys(rec('2027-01-09T08:05')).length);
+  let r = rec('2027-01-01T08:05');
+  t('por vencer: solo a quien tiene facturas del mes anterior sin enviar', Object.keys(r).join() === ANA && r[ANA].titulo === '⏳ 2 facturas de diciembre vencen el 8 de enero' && /^Quedan 7 días/.test(r[ANA].cuerpo) && r[ANA].id === 'Rven', JSON.stringify(r));
+  t('por vencer: una vez al día', !Object.keys(rec('2027-01-01T08:15')).length);
+  fcm = () => 500; r = rec('2027-01-07T08:05'); fcm = () => 200; const r2 = rec('2027-01-07T08:15');
+  t('por vencer: si falla se reintenta', !r[ANA] && /^Queda 1 día/.test((r2[ANA] || {}).cuerpo || ''), JSON.stringify([r, r2]));
+  r = rec('2027-01-08T08:05'); t('por vencer: el último día dice hoy', /vencen hoy$/.test((r[ANA] || {}).titulo || ''), JSON.stringify(r)); }
 
 /* ---------- 2. La app ---------- */
 console.log('La app');
