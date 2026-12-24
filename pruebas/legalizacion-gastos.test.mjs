@@ -12,7 +12,8 @@ const t = (nombre, cond, det = '') => { if (cond) { ok++; console.log('  ✔', n
 const srv = http.createServer((q, r) => { let p = decodeURIComponent(q.url.split('?')[0]); if (p.endsWith('/')) p += 'index.html'; const f = path.join(RAIZ, p); if (!f.startsWith(RAIZ) || !fs.existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'Content-Type': f.endsWith('.html') ? 'text/html' : /m?js$/.test(f) ? 'text/javascript' : 'application/octet-stream' }); fs.createReadStream(f).pipe(r); }).listen(8781);
 const b = await chromium.launch();
 const JA = 'jaime@sistronic.com.co', ANA = 'administracion@sistronic.com.co', AD = 'proyectos1@sistronic.com.co', hoy = new Date().toISOString().slice(0, 10);
-const leg = (viajeId, estado, x, d) => ({ email: JA, nombre: 'Jaime Prueba', driveId: 'drv-' + viajeId, fichaId: viajeId + ':viaje', viajeId, corteId: '', clase: 'unica', estado, enviado: hoy + 'T10:00:00.000Z', enviadoMs: Date.now(), envios: 1, nota: '', decididoPor: '', decididoEn: '', firmado: '', ruta: 'adm', num: 0, cons: '', ...x,
+// Enviadas a la medianoche UTC de hoy: con una hora fija más tarde, de 7 PM a 5 AM en Bogotá el envío quedaba en el futuro y la revisión no se aplicaba
+const leg = (viajeId, estado, x, d) => ({ email: JA, nombre: 'Jaime Prueba', driveId: 'drv-' + viajeId, fichaId: viajeId + ':viaje', viajeId, corteId: '', clase: 'unica', estado, enviado: hoy + 'T00:00:00.000Z', enviadoMs: Date.now(), envios: 1, nota: '', decididoPor: '', decididoEn: '', firmado: '', ruta: 'adm', num: 0, cons: '', ...x,
   d: JSON.stringify({ app: 'viaticos-sistronic', viajeId, corteId: '', clase: 'unica', tipoLeg: 'Legalización de viáticos', trabajador: 'Jaime Prueba', email: JA, cliente: 'Bime', inicio: hoy, fin: hoy, anticipos: [], nGastos: 1, nFotos: 1, ...d }) });
 const BIME = { cot: '120126HS-202 V1', total: 529502, anticipo: 500000, saldo: -29502, archivos: [{ id: 'xl-vB', nombre: 'B.xlsx' }, { id: 'pdf-vB', nombre: 'B.pdf', pdf: true }], cruce: { valor: 318002, legs: [{ fs: JA + '__vA', cons: 'LG-0005', valor: 318002 }] },
   lineas: [{ d: 'Almuerzo', n: 1, t: 81500, f: '7765' }, { d: 'Anticipo usado en gastos de Servicios diarios · Jaime', n: 1, t: 130000, f: 'Traslado' }, { d: 'Saldo a favor cruzado (LG-0005)', n: 1, t: 318002, f: 'Cruce' }] };
@@ -52,7 +53,7 @@ console.log('Una legalización enviada antes de la 1.66');
 console.log('Jaime abre la app: las tres enviadas se ponen al día solas, sin devolverlas');
 const J = await abrir(JA);
 const F = await J.p.evaluate(async h => {
-  const g = (id, valor, x) => ({ id, fecha: h, concepto: 'Alimentación', sub: 'Almuerzo', proveedor: 'Restaurante', valor, pagadoPor: 'Empleado', factura: 'F-' + id, soporte: 'Sí', ...x }), dev = { estado: 'enviado', fecha: h + 'T10:00:00.000Z' };
+  const g = (id, valor, x) => ({ id, fecha: h, concepto: 'Alimentación', sub: 'Almuerzo', proveedor: 'Restaurante', valor, pagadoPor: 'Empleado', factura: 'F-' + id, soporte: 'Sí', ...x }), dev = { estado: 'enviado', fecha: h + 'T00:00:00.000Z' };
   S.viajes = [
     { id: 'vB', cliente: 'Bime', cot: '120126HS-202 V1', inicio: h, fin: h, trabajador: 'Jaime Prueba', gastos: [g('b1', 81500, { factura: '7765' })], anticipos: [{ id: 'x2', fecha: h, valor: 500000, destino: 'tarjeta' }], cruce: { valor: 318002, legs: [{ fs: 'x', cons: 'LG-0005', valor: 318002 }] }, revision: dev },
     { id: 'vD', cliente: 'Bime', cot: '121126HS-276 V1', inicio: h, fin: h, trabajador: 'Jaime Prueba', gastos: [g('d1', 251200)], anticipos: [{ id: 'x3', fecha: h, valor: 400000, destino: 'tarjeta' }], revision: dev },
@@ -67,7 +68,7 @@ const F = await J.p.evaluate(async h => {
   return { n, L, quedan: legsViejas().length, SUB, nuevo: nuevo.antDe || '', txt: $('#main').innerText, inicio: indicadores(S.viajes[0]).saldo };
 }, hoy);
 const B = F.L.vB.d, D = F.L.vD.d, K = F.L.k1.d, tres = d => [d.anticipo, d.total, d.saldo];
-t('se actualizaron las 3, siguen enviadas, con la misma fecha y sin reenvío', F.n === 3 && F.quedan === 0 && ['vB', 'vD', 'k1'].every(k => F.L[k].estado === 'pendiente' && F.L[k].enviado === hoy + 'T10:00:00.000Z' && F.L[k].envios === 1), JSON.stringify([F.n, F.quedan]));
+t('se actualizaron las 3, siguen enviadas, con la misma fecha y sin reenvío', F.n === 3 && F.quedan === 0 && ['vB', 'vD', 'k1'].every(k => F.L[k].estado === 'pendiente' && F.L[k].enviado === hoy + 'T00:00:00.000Z' && F.L[k].envios === 1), JSON.stringify([F.n, F.quedan]));
 t('se reemplazó el mismo Excel de Drive de cada una y no el PDF', JSON.stringify(Object.keys(F.SUB).sort()) === '["xl-k1","xl-vB","xl-vD"]' && B.archivos.length === 2 && F.SUB['xl-vB'].length > 5000, Object.keys(F.SUB).join());
 t('la LG-0005 no se tocó', F.L.vA.estado === 'aprobado' && F.L.vA.d.total === 718002 && !F.L.vA.d.cuentas);
 t('Bime 202: anticipo $500.000, legalizado $81.500, saldo $418.500', JSON.stringify(tres(B)) === '[500000,81500,418500]' && !B.descuentos && !B.cruce, JSON.stringify(B));
