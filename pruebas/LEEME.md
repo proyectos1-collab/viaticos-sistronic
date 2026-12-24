@@ -27,6 +27,7 @@ Revisan, antes de publicar, lo que no puede fallar:
 - `cuentas-cobro.test.mjs`: 1.70, cuentas de cobro desde el correo (Gmail y Gemini simulados): las encuentra en PDF, foto, Word o ZIP, pregunta quién la pagó antes de asignarla al viaje, y no deja asignar la misma dos veces ni en dos cuentas.
 - `fecha-fin.test.mjs`: 1.71, la fecha de fin del viaje no se escribe: la pone la app el día del corte o del envío a revisión; en curso llega hasta el último gasto.
 - `colab-lista.test.mjs`: 1.72, al agregar un colaborador salen los usuarios de la app con su nombre y se filtran al escribir; los nombres los publica la app del administrador principal.
+- `fecha-factura.test.mjs`: 1.74, una factura con el año equivocado o con fecha futura no se deja guardar ni enviar; la app propone el mismo día en el año correcto (caso Jaime: 2024 por 2026).
 - `gastos-os.test.mjs`: 1.73, Gastos por OS junta lo de todas las personas en cada orden de servicio (proyectos y servicios diarios), con búsqueda, filtros, detalle y Excel.
 - `foto-perfil.test.mjs`: 1.72, la foto y el nombre de Google se vuelven a leer al abrir la app y al renovar el permiso, sin cambiar de cuenta (antes un equipo podía quedarse con la foto vieja).
 - `solicitudes.test.mjs`: solicitudes en dos pasos (líder → Administración). 1.60: la OS es obligatoria en el formulario completo y la fecha de la solicitud la pone la app el día en que se envía.
