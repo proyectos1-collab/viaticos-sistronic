@@ -1,4 +1,4 @@
-// 1.81: rodamiento de comerciales desde el mapa. TomTom es simulado: aquí se prueba lo de la app (km dentro y fuera de Cali, cuentas, legalización y Excel).
+// 1.81 y 1.82: rodamiento de comerciales desde el mapa, factura de gasolina y captura de la ruta para quien revisa. TomTom es simulado: aquí se prueba lo de la app (km dentro y fuera de Cali, cuentas, legalización y Excel).
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import { chromium } from 'playwright';
 import { doc, setDoc, getDoc } from 'firebase/firestore';
@@ -7,14 +7,14 @@ const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), O
 const env = await initializeTestEnvironment({ projectId: 'viaticos-sistronic-4507d', firestore: { rules: fs.readFileSync(path.join(RAIZ, 'firebase/reglas-firestore.txt'), 'utf8'), host: '127.0.0.1', port: 8085 } });
 await env.clearFirestore();
 let ok = 0, mal = 0; const t = (n, c, d = '') => { if (c) { ok++; console.log('  ✔', n); } else { mal++; console.log('  ✖', n, d); } };
-const ADM = 'proyectos1@sistronic.com.co', HAM = 'hamilton@sistronic.com.co', ANA = 'ana@sistronic.com.co';
+const ADM = 'proyectos1@sistronic.com.co', HAM = 'hamilton@sistronic.com.co', ANA = 'ana@sistronic.com.co', REV = 'administracion@sistronic.com.co';
 const KEY = 'PruebaPruebaPruebaPrueba12345678';
 await env.withSecurityRulesDisabled(async c => { const d = c.firestore();
-  await setDoc(doc(d, 'config/empresa'), { admin: ADM, actualizado: '2030-01-01T00:00:00.000Z', aprobadores: [], perfiles: { [HAM]: 'com', [ANA]: 'ing' }, perfilesDef: { com: { nombre: 'Comercial', desc: '', p: { via: true, sol: true } } }, bloqueados: [],
+  await setDoc(doc(d, 'config/empresa'), { admin: ADM, actualizado: '2030-01-01T00:00:00.000Z', aprobadores: [REV], revLeg: { adm: REV, ing: REV }, revLegDe: { adm: REV, ing: REV, com: REV }, perfiles: { [HAM]: 'com', [ANA]: 'ing', [REV]: 'adm' }, perfilesDef: { com: { nombre: 'Comercial', desc: '', p: { via: true, sol: true } } }, bloqueados: [],
     rod: { gas: 16300, key: KEY, base: { n: 'Sistronic', pid: 'pois/pid_sistronic' }, veh: { [HAM]: { v: 'Motor 2000 cc', rc: 30, rf: 120, d: 850 } } } });
-  await setDoc(doc(d, 'config/acceso'), { aprobadores: [], bloqueados: [], externos: [], contadores: [], lectores: [], admins: [] });
+  await setDoc(doc(d, 'config/acceso'), { aprobadores: [REV], bloqueados: [], externos: [], contadores: [], lectores: [], admins: [] });
   await setDoc(doc(d, 'config/avisos'), { directorio: [{ e: HAM, n: 'Hamilton Prueba' }, { e: ANA, n: 'Ana Prueba' }] });
-  for (const [e, n] of [[ADM, 'Edison Prueba'], [HAM, 'Hamilton Prueba'], [ANA, 'Ana Prueba']]) await setDoc(doc(d, 'usuarios', e), { email: e, nombre: n, viajes: [], ultima: new Date().toISOString() });
+  for (const [e, n] of [[ADM, 'Edison Prueba'], [HAM, 'Hamilton Prueba'], [ANA, 'Ana Prueba'], [REV, 'Revisora Prueba']]) await setDoc(doc(d, 'usuarios', e), { email: e, nombre: n, viajes: [], ultima: new Date().toISOString() });
 });
 const tipos = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.webmanifest': 'application/json', '.png': 'image/png', '.css': 'text/css' };
 const srv = http.createServer((q, r) => { let p = decodeURIComponent(q.url.split('?')[0]); if (p.endsWith('/')) p += 'index.html'; const f = path.join(RAIZ, p); if (!f.startsWith(RAIZ) || !fs.existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'Content-Type': tipos[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(r); }).listen(8811);
@@ -83,7 +83,7 @@ await p.evaluate(() => { document.querySelector('.rod-hoja').scrollTop = 1e5; })
 await p.fill('#rod-cliente', 'Cliente Palmira'); await p.click('#rod-ok'); await p.waitForFunction(() => !ROD.f);
 let g = await p.evaluate(() => viaje().gastos[0]);
 const esp = Math.round(g.rod.dentro / 30 * 16300) + Math.round(g.rod.fuera / 120 * 16300) + Math.round(Math.round((g.rod.dentro + g.rod.fuera) * 10) / 10 * 850) + 14000;
-t('queda como gasto de Transporte pagado por el empleado, con el valor de las fórmulas', g.valor === esp && g.concepto === 'Transporte' && g.pagadoPor === 'Empleado' && g.soporte === 'Excepción', JSON.stringify(g));
+t('queda como gasto de Transporte pagado por el empleado, con el valor de las fórmulas, y queda pendiente de la factura de gasolina', g.valor === esp && g.concepto === 'Transporte' && g.pagadoPor === 'Empleado' && g.soporte === 'No', JSON.stringify(g));
 t('no se guardan coordenadas de TomTom, solo el nombre y su identificador', g.rod.pts.every(x => x.pid && x.lat === undefined));
 t('el detalle va en el Excel y a quien aprueba', await p.evaluate(() => /km en Cali y .* km fuera \(Sistronic → Genfar, Cali → Cliente Palmira → Sistronic\)/.test(txtExtraGasto(viaje().gastos[0]))));
 t('enlace para ver la ruta en Google Maps', await p.evaluate(() => rodEnlace(viaje().gastos[0].rod).startsWith('https://www.google.com/maps/dir/?api=1&travelmode=driving&origin=Sistronic&destination=Sistronic&waypoints=Genfar%2C%20Cali%7C')));
@@ -104,6 +104,53 @@ t('Excel con las columnas de la hoja y totales', X[3].slice(0, 9).join('|') === 
 // corregir: abre el mapa con lo guardado y conserva la tarifa vieja
 await p.evaluate(() => { CENTRAL.rod.gas = 20000; }); await p.click('.item[data-act="rod-editar"] >> nth=0'); await p.waitForFunction(() => ROD.mapa && ROD.f.dentro != null && !ROD.calc);
 t('al corregir un recorrido conserva el precio de la gasolina con que se registró', await p.evaluate(() => ROD.f.tar.gas === 16300)); await p.click('.rod-hoja [data-close]');
+
+console.log('Factura de gasolina');
+const FOTO = await p.evaluate(() => { const c = lienzo(300, 420), x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 300, 420); x.fillStyle = '#222'; x.font = '20px sans-serif'; x.fillText('EDS LA FLORA', 60, 60); x.fillText('GASOLINA CORRIENTE', 30, 110); return c.toDataURL('image/jpeg', .8); });
+const tot = () => p.evaluate(() => { const v = viaje(), L = legalizacion(vistaAbierta(v)); return { v: v.gastos.map(g => ({ id: g.id, valor: g.valor, fac: g.rodFac || '', F: g.rodF, est: estado(g), sub: g.sub })), L: L.total, ok: L.ok, lin: L.lineas.map(l => [l.d, l.n, l.t]), tan: v.gastos.filter(esRod).map(rodTan), x: v.gastos.map(txtExtraGasto) }; });
+await p.evaluate(() => { tab = 'rodamiento'; render(); }); let A = await tot(); const calc = A.tan.reduce((a, b) => a + b, 0);
+t('dice cuánto debe tanquear, sin contar los peajes', (await p.textContent('.rod-tan')).includes(await p.evaluate(x => fmtCOP(x), calc)) && A.L === calc + 14000 && /2 recorridos sin factura/.test(await p.textContent('.rod-tan')), JSON.stringify(A)); await shot(p, '7-debe-tanquear.png');
+await p.evaluate(async () => { tab = 'legal'; render(); await subirDrive('xlsx'); });
+t('sin la factura no se envía y lleva a Rodamiento', await p.evaluate(() => tab === 'rodamiento' && !driveSubiendo && !viaje().revision && /No se envió: falta la factura de gasolina de 2 recorridos/.test(document.body.textContent)));
+await p.waitForTimeout(300); await p.click('.rod-tan [data-act="rod-fac"]'); await p.waitForSelector('#rodf-sel');
+t('la factura abre con los recorridos marcados y sin los campos que no aplican', await p.evaluate(() => document.querySelectorAll('[data-rodf]:checked').length === 2 && document.querySelector('#g-sub').offsetParent === null && !document.querySelector('[data-otro]')));
+await p.fill('#g-valor', String(calc)); t('avisa que es igual a lo calculado', /Es igual a lo calculado/.test(await p.textContent('#rodf-cmp')));
+await p.fill('#g-factura', 'EDS-771'); await p.fill('#g-prov', 'EDS La Flora'); await p.click('#g-form [type="submit"]'); await p.waitForTimeout(200);
+t('pide la foto de la factura', await p.evaluate(() => !!editando && !viaje().gastos.some(esRodF) && /Falta la foto/.test(document.body.textContent)));
+await p.evaluate(f => { fotoTmp = f; const i = document.querySelector('#g-foto-prev'); i.src = f; i.hidden = false; }, FOTO); await p.uncheck('[data-rodf] >> nth=1');
+t('al quitar un recorrido compara solo con el que queda', /Se reconoce solo lo calculado/.test(await p.textContent('#rodf-cmp'))); await p.check('[data-rodf] >> nth=1'); await shot(p, '8-factura.png');
+await p.evaluate(() => { document.querySelector('#g-form').scrollTop = 420; }); await shot(p, '9-factura-valor.png');
+await p.click('#g-form [type="submit"]'); await p.waitForFunction(() => !editando && viaje().gastos.some(esRodF)); A = await tot();
+t('la factura suma una sola vez y los recorridos solo sus peajes', A.L === calc + 14000 && A.ok && A.lin.map(x => x.join()).sort().join('|') === `Gasolina (con factura),1,${calc}|Peajes de rodamiento,1,14000` && A.v.filter(x => x.fac).length === 2 && !A.v.some(x => x.est === 'PENDIENTE'), JSON.stringify(A));
+t('ya no falta nada para enviar', await p.evaluate(() => !frenarRod(viaje(), viaje().gastos) && !vFaltaRod(viaje()))); await shot(p, '10-con-factura.png');
+await p.evaluate(() => { tab = 'gastos'; render(); }); t('en la lista de gastos dice que el recorrido ya está en la factura', /ya está en la factura de gasolina/.test(await p.textContent('#main')) && /cubre 2 recorridos/.test(await p.textContent('#main')));
+await p.evaluate(() => { tab = 'legal'; render(); }); t('la legalización muestra los recorridos que la soportan', /Recorridos que soportan la factura/.test(await p.textContent('#main'))); await shot(p, '11-legalizacion.png', true);
+const fid = A.v.find(x => x.F).id, poner = n => p.evaluate(async ([id, n]) => { abrirGasto(id); const x = document.querySelector('#g-valor'), antes = x.value; x.value = String(n); await guardarGasto(false); return antes; }, [fid, n]);
+await poner(calc + 5000); A = await tot(); t('tanqueó de más: se reconoce lo calculado', A.L === calc + 14000 && A.v.find(x => x.F).F.fac === calc + 5000, JSON.stringify(A.v));
+const antes = await poner(calc - 3000); A = await tot(); t('tanqueó de menos: se reconoce la factura, y al abrirla sale lo que dice la factura', A.L === calc - 3000 + 14000 && antes.replace(/\D/g, '') === String(calc + 5000), JSON.stringify(A.v));
+t('el Excel explica la diferencia', A.x.some(x => /calculado .* factura .* diferencia .* se reconoce lo de la factura/.test(x)) && A.x.some(x => /ya están en la factura de gasolina EDS-771: no suman otra vez/.test(x)), A.x.join('|'));
+const H = await p.evaluate(async () => { const { blob } = await exportarExcel(true, vistaAbierta(viaje())), XLSX = await cargarXLSX(), w = XLSX.read(await blob.arrayBuffer(), { type: 'array' }); return w.SheetNames.map(n => [n, XLSX.utils.sheet_to_json(w.Sheets[n], { header: 1 }).flat().filter(x => x !== '' && x != null).map(String)]); });
+{ const G = H.find(x => /Control de Gastos/i.test(x[0])), F = H.find(x => /FO-AD-03|Legaliz/i.test(x[0])), n = String(calc - 3000);
+  t('el Excel trae la factura una vez y los recorridos como soporte', F[1].includes('Gasolina (con factura)') && F[1].includes('Peajes de rodamiento') && F[1].includes(String(A.L)) && G[1].includes(n) && G[1].filter(x => /no suman otra vez/.test(x)).length === 2, JSON.stringify([F, G]).slice(0, 1500)); }
+const q0 = A.v.find(x => x.fac).id; await p.evaluate(async id => { const g = viaje().gastos.find(x => x.id === id); g.rod = { ...g.rod, fuera: g.rod.fuera + 10 }; await guardar(); }, q0); let B = await tot();
+t('si se corrige un recorrido, la factura se compara otra vez', B.v.find(x => x.F).F.calc > calc && B.ok, JSON.stringify(B.v));
+await p.evaluate(async id => { const g = viaje().gastos.find(x => x.id === id); g.rod = { ...g.rod, fuera: Math.round((g.rod.fuera - 10) * 10) / 10 }; await guardar(); }, q0);
+const J = await p.evaluate(() => { const v = viaje(), F = v.gastos.find(esRodF); return [rodJuntos(v, [F]).length, rodJuntos(v, v.gastos.filter(esRod).slice(0, 1)).length]; }); t('un corte se lleva juntos la factura y sus recorridos', J.join() === '3,3', J.join());
+const D = await p.evaluate(async () => { const v = viaje(), F = v.gastos.find(esRodF), resto = v.gastos; v.gastos = v.gastos.filter(x => x !== F); await guardar(); const r = { n: rodSinFac(v).length, L: legalizacion(vistaAbierta(v)).total }; v.gastos = resto; await guardar(); return { ...r, L2: legalizacion(vistaAbierta(v)).total }; });
+t('si se borra la factura, los recorridos vuelven a quedar pendientes', D.n === 2 && D.L === calc + 14000 && D.L2 === calc - 3000 + 14000, JSON.stringify(D));
+
+console.log('Lo que recibe quien revisa');
+const PDF = await p.evaluate(async () => { const v = vistaAbierta(viaje()), r = await pdfFacturas(v, v.gastos); let s = ''; for (const c of r.bytes) s += String.fromCharCode(c); return { sin: r.sinMapa, pag: (s.match(/\/Type \/Page /g) || []).length, b64: btoa(s), txt: s.includes('Deb\\355a tanquear') && s.includes('Factura de gasolina EDS-771') && s.includes('Diferencia') }; });
+t('el PDF de facturas trae la factura y una página por recorrido con su mapa y su cuenta', PDF.sin === 0 && PDF.pag === 4 && PDF.txt, JSON.stringify({ ...PDF, b64: 0 })); if (OUT) fs.writeFileSync(path.join(OUT, 'facturas.pdf'), Buffer.from(PDF.b64, 'base64'));
+TT.estado = 429; const P2 = await p.evaluate(async () => { RODM.clear(); rodPos.clear(); const v = vistaAbierta(viaje()); return (await pdfFacturas(v, v.gastos)).sinMapa; }); TT.estado = 200; t('si TomTom falla el PDF sale igual, con la cuenta', P2 === 2, P2);
+const ficha = await p.evaluate(async () => { const v = viaje(), d = datosFicha({ ctx: { tipo: 'xlsx', viajeId: v.id }, archivos: [] }); await fsPublicarLeg(d, v.id + ':viaje', 'drv1'); return d; });
+t('la ficha lleva los recorridos sin coordenadas de TomTom', ficha.rod.length === 1 && ficha.rod[0].recs.length === 2 && ficha.rod[0].recs[0].r.pts.every(x => !x.pid || x.lat === undefined) && !ficha.extra, JSON.stringify(ficha.rod));
+const pr = await abrir(REV); await pr.waitForFunction(() => ADM.fichas.length, null, { timeout: 15000 }).catch(() => {});
+await pr.evaluate(() => { ponerModoAdmin(true); tab = 'inicio'; ADM.vista = 'leg'; ADM.tipo = 'leg'; ADM.abierta = ADM.fichas[0].id; render(); });
+await pr.waitForSelector('.rod-cap'); const nc = await pr.locator('.rod-cap').count(); for (let i = 0; i < nc; i++) { await pr.locator('.rod-cap').nth(i).scrollIntoViewIfNeeded(); await pr.waitForSelector(`.rod-cap >> nth=${i} >> img`, { timeout: 10000 }).catch(() => {}); }
+const M = await pr.evaluate(() => ({ img: [...document.querySelectorAll('.rod-cap img')].filter(x => x.naturalWidth === 840).length, res: document.querySelector('.rod-res').textContent, cap: document.querySelector('.rod-cap').textContent, d3: fmtCOP(-3000) }));
+t('ve una captura por recorrido con la ruta y la cuenta', M.img === 2 && /Gasolina en Cali \(.*÷ 30 ×/.test(M.cap) && /Debía tanquear/.test(M.cap), JSON.stringify(M));
+t('ve lo calculado, la factura y la diferencia', /Calculado \(2 recorridos\)/.test(M.res) && M.res.includes(M.d3), M.res); await shot(pr, '12-revision.png', true);
 await p.evaluate(() => { viaje().revision = { estado: 'enviado', enviado: new Date().toISOString() }; }); const bl = await p.evaluate(() => bloqueado(viaje().gastos[0]));
 if (bl) { await p.evaluate(() => abrirGasto(viaje().gastos[0].id)); t('enviado: solo se consulta', await p.evaluate(() => !ROD.f && /Ver en Google Maps/.test(document.querySelector('#sheet').textContent))); await shot(p, '5-enviado.png'); } else t('enviado: solo se consulta', false, 'no quedó bloqueado');
 
