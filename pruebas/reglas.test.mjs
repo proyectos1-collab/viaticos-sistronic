@@ -210,6 +210,30 @@ console.log('v1.22: sin áreas, aprueba quien se eligió para el perfil');
   await t('perfil sin quién apruebe: Luis no la aprueba', assertFails(setDoc(doc(db(LUIS), 'solicitudes', CAR + '__x'), p1(LUIS), { merge: true })));
   await t('…el administrador principal sí', assertSucceeds(setDoc(doc(db(ADM), 'solicitudes', CAR + '__x'), p1(ADM), { merge: true })));
 }
+console.log('1.79: varias personas por perfil y por ruta; basta con una');
+{
+  const PA = 'pa@sistronic.com.co', PB = 'pb@sistronic.com.co', PZ = 'pz@sistronic.com.co', SO = 'soli@sistronic.com.co', NN = 'sinperfil@sistronic.com.co';
+  let antes; await sembrar(async d => { antes = (await getDoc(doc(d, 'config/empresa'))).data();
+    await setDoc(doc(d, 'config/empresa'), { liderDe: { [SO]: PA, [PA]: PB }, aprobDe: { [SO]: [PA, PB], [PA]: [PB] }, aprobBase: [PB], liderBase: PB, lideres: [PA, PB], revisores: [APR], revLegDe: { adm: APR, ing: PA }, revLegTodos: { adm: [APR], ing: [PA, PB] } });
+    for (const [i, e, l] of [['1', SO, PA], ['2', SO, PA], ['3', SO, PA], ['4', NN, PB], ['5', SO, PZ]]) await setDoc(doc(d, 'solicitudes', e + '__m' + i), { email: e, id: 'm' + i, estado: 'pendiente', paso: 1, lider: l, num: 50, consecutivo: 'SV-0050', d: '{}' });
+    for (const i of ['1', '2']) await setDoc(doc(d, 'legalizaciones', SO + '__k' + i), { email: SO, estado: 'pendiente', ruta: 'ing', enviadoMs: 1, num: 70, cons: 'LG-0070', nc: null, colab: i === '2' ? [PB] : [], decididoPor: '' }); });
+  const p1 = q => ({ estado: 'pendiente', paso: 2, aprob1: { por: q, nombre: q, fecha: 'x' }, nota: '', decididoPor: q, decididoEn: 'x' }), S = (q, id, e = SO) => setDoc(doc(db(q), 'solicitudes', e + '__' + id), p1(q), { merge: true });
+  const L = (q, id, estado) => setDoc(doc(db(q), 'legalizaciones', SO + '__' + id), { estado, nota: '', decididoPor: q, decididoEn: 'x', firmado: '', aprob: { por: q } }, { merge: true });
+  await t('la segunda persona de la lista lee la solicitud', assertSucceeds(getDoc(doc(db(PB), 'solicitudes', SO + '__m1'))));
+  await t('aprueba la primera de la lista', assertSucceeds(S(PA, 'm1')));
+  await t('…y la segunda ya no la puede aprobar otra vez', assertFails(S(PB, 'm1')));
+  await t('aprueba la segunda de la lista', assertSucceeds(S(PB, 'm2')));
+  await t('quien no está en la lista no aprueba', assertFails(S(PZ, 'm3')));
+  await t('a quien quitaron de la lista ya no le toca, aunque la solicitud se haya enviado a su nombre', assertFails(S(PZ, 'm5')));
+  await t('sin perfil asignado: aprueba la lista de Ingeniería', assertSucceeds(S(PB, 'm4', NN)));
+  await t('legalización: quien no está en la lista no la revisa', assertFails(L(PZ, 'k1', 'aprobado')));
+  await t('legalización: la de la otra ruta no la revisa', assertFails(L(APR, 'k1', 'aprobado')));
+  await t('legalización: la revisa la segunda de la lista', assertSucceeds(L(PB, 'k1', 'aprobado')));
+  await t('legalización: la primera no pisa esa revisión', assertFails(L(PA, 'k1', 'aprobado')));
+  await t('legalización: quien colaboró no la revisa aunque esté en la lista', assertFails(L(PB, 'k2', 'aprobado')));
+  await t('legalización: el administrador principal también puede', assertSucceeds(L(ADM, 'k2', 'aprobado')));
+  await sembrar(d => setDoc(doc(d, 'config/empresa'), antes));
+}
 console.log('v1.31: pagos de saldos a favor');
 {
   const PAG = 'pagadora@sistronic.com.co', LG = ANA + '__vPag:viaje';
