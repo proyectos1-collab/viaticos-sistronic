@@ -3536,8 +3536,20 @@ const GW = {
      Por eso, en cualquier toque, si al permiso le quedan menos de 10 minutos (o ya venció) se pide uno nuevo sin preguntar nada
      (prompt vacío + la cuenta conocida): la ventana de Google se abre y se cierra sola. Si falla, se espera antes de volver a intentar. */
   _renov: 0,
-  renovarAlTocar() {
+  /* 1.80: ya no se renueva en cualquier toque (Andres veía la ventana de Google cada vez que entraba). Solo en los botones que usan
+     Drive, Gmail o los tiquetes, o cuando hay algo esperando para subir a Drive (fotos o el Excel en vivo). Los datos van por la base central. */
+  ACTS: /^(drive-|mail-|tq-|cc-(buscar|asignar|a-viaje)$|vivo-|sync-ahora$|copia-|cfg-resubir$|ficha-reintentar$|adm-(aprobar|devolver-ok|abrir|link)$|nc-guardar$|corte-enviar$|ir-enviar$|rec-enviar$|sol-(enviar|aprobar|devolver-ok|pdf)$|limp-|comun-|firma-(ok|subir)$|ia-)/,
+  hayPendDrive() {
+    try {
+      if (typeof fotosSinCopia === 'function' && fotosSinCopia() > 0) return true;
+      if (syncEstado && syncEstado.estado === 'auth') return true;
+      const v = S && S.activo && viaje(); if (v && typeof vivoActivo === 'function' && vivoActivo() && v.driveVivo && vivoPendiente(v)) return true;
+    } catch {}
+    return false;
+  },
+  renovarAlTocar(act) {
     if (!this.ls('email') || !GOOGLE_CLIENT_ID || !navigator.onLine || this.pendiente) return;
+    if (!(act && this.ACTS.test(act)) && !this.hayPendDrive()) return;
     if (this.tok && Date.now() < this.exp - 600000) return;
     if (!(window.google && google.accounts && google.accounts.oauth2)) { this.cargarGIS().catch(() => {}); return; } // sin la librería la ventana no abriría dentro del toque
     if (Date.now() < this._renov) return;
@@ -3718,7 +3730,7 @@ async function zipCrcFix(bytes) {
 function instalarGoogleWeb() {
   if (window.Android || inIframe) return;
   // 1.29: renovar el permiso de Google en cualquier toque, antes de que venza (ver GW.renovarAlTocar)
-  document.addEventListener('click', ev => { try { const b = ev.target && ev.target.closest && ev.target.closest('[data-act]'); if (b && /^(login|adm-login)$/.test(b.dataset.act)) return; GW.renovarAlTocar(); } catch {} }, true);
+  document.addEventListener('click', ev => { try { const b = ev.target && ev.target.closest && ev.target.closest('[data-act]'); if (b && /^(login|adm-login)$/.test(b.dataset.act)) return; GW.renovarAlTocar(b && b.dataset.act); } catch {} }, true);
   if (GW.ls('email')) GW.cargarGIS().catch(() => {});
   const err = e => (e && e.message) || 'Error desconocido.';
   window.Android = {
@@ -5290,7 +5302,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.79 (24/12/2026)';
+const APP_VERSION = '1.80 (24/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
