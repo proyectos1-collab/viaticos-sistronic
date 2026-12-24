@@ -917,7 +917,7 @@ function pintarMenu() {
   const itRep = (puede('rep') ? it('data-act="panel-ir" data-v="rep"', '📈', 'Reportes', '', enP && ADM.vista === 'rep') + it('data-act="panel-ir" data-v="os"', '🔧', 'Gastos por OS', '', enP && ADM.vista === 'os') : '') + (veAnticipos() ? it('data-act="ant-ir"', '💰', 'Anticipos por persona', '', tab === 'admin' && admVista === 'anticipos') : '') + (vePagos() ? it('data-act="pag-ir"', '💸', 'Saldos a favor por pagar', pagPend() ? `<b class="n">${pagPend()}</b>` : '', tab === 'admin' && admVista === 'pagos') : '');
   const tb = tabBarra(tab);
   let sd = syncDotHTML();
-  d.innerHTML = `<div class="drw" role="dialog" aria-label="Menú">
+  ponerMenu(d, `<div class="drw" role="dialog" aria-label="Menú">
     <div class="drw-h"><img src="${esc(logoEmp())}" alt="Sistronic" class="drw-logo">
       ${p ? `<div class="drw-u">${avatarHTML(p)}<div><b>${esc(p.nombre)}</b><small>${esc(p.email)}</small><small class="drw-perfil">${esc(esAdminPrincipal() ? 'Administrador principal' : nombrePerfil(miRol()))}</small></div></div>` : '<div class="drw-u"><div><b>Viáticos Sistronic</b></div></div>'}</div>
     <div class="drw-b">
@@ -966,11 +966,22 @@ function pintarMenu() {
     </div>
     ${p ? `<div class="dg">${it('data-act="logout"', '↩️', 'Cerrar sesión')}</div>` : ''}
     <p class="hint drw-ver">Versión ${APP_VERSION}</p>
-    </div></div><button class="drw-back" data-act="menu-cerrar" aria-label="Cerrar menú" tabindex="-1"></button>`;
+    </div></div><button class="drw-back" data-act="menu-cerrar" aria-label="Cerrar menú" tabindex="-1"></button>`);
+}
+// 1.75: al abrir la app llegan datos varias veces seguidas y el menú se vuelve a pintar. Solo se cambian las secciones
+// que traen algo distinto: si se rehace todo, la lista vuelve arriba mientras la persona la está desplazando.
+function ponerMenu(d, html) {
+  const caja = d.querySelector('.drw-b'); if (!caja) { d.innerHTML = html; return; }
+  const n = document.createElement('template'); n.innerHTML = html;
+  const cab = d.querySelector('.drw-h'), cabN = n.content.querySelector('.drw-h'); if (!cab.isEqualNode(cabN)) cab.replaceWith(cabN);
+  const viejas = [...caja.children], nuevas = [...n.content.querySelector('.drw-b').children];
+  nuevas.forEach((x, i) => { const y = viejas[i]; if (!y) caja.append(x); else if (!y.isEqualNode(x)) y.replaceWith(x); });
+  viejas.slice(nuevas.length).forEach(x => x.remove());
 }
 function abrirMenu() {
   let d = $('#drawer'); if (!d) { d = document.createElement('div'); d.id = 'drawer'; document.body.appendChild(d); }
-  pintarMenu(); requestAnimationFrame(() => d.classList.add('on'));
+  const cerrado = !menuAbierto(); pintarMenu(); if (cerrado) { const c = d.querySelector('.drw-b'); if (c) c.scrollTop = 0; } // al abrirlo empieza arriba
+  requestAnimationFrame(() => d.classList.add('on'));
 }
 function cerrarMenu() { const d = $('#drawer'); if (d) d.classList.remove('on'); }
 /* Gestos: deslizar desde el borde izquierdo abre el menú; dentro del menú, hacia la izquierda lo cierra;
@@ -5197,7 +5208,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.74 (23/12/2026)';
+const APP_VERSION = '1.75 (24/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
