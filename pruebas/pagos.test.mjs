@@ -89,7 +89,18 @@ console.log('Administración (registra pagos: ve el de todos)');
   await p.click(`[data-act="pag-abrir"][data-id="${LUIS}__vL:viaje"]`); await p.waitForTimeout(400);
   await p.fill('#pag-valor', '150000'); await p.fill('#pag-obs', 'Prueba 1.53');
   if (OUT) await p.screenshot({ path: OUT + '/5-admin-marcar.png' });
+  // 1.76: "Marcar como pagado" se salía y volvía a entrar: la pantalla se pintaba 4 veces, borraba lo escrito y saltaba
+  await p.evaluate(() => { render(); });
+  t('lo escrito no se borra si llegan datos y la pantalla se vuelve a pintar', await p.evaluate(() => $('#pag-valor').value === '150000' && $('#pag-obs').value === 'Prueba 1.53'));
+  await p.fill('#pag-valor', '1000000000'); await p.click('[data-act="pag-guardar"]'); await p.waitForTimeout(200); // las reglas no lo dejan guardar
+  const mirar = () => p.evaluate(() => { window.PASOS = []; let u = ''; if (window.MIRA) MIRA.disconnect(); const f = () => { const it = document.querySelector('[data-act="pag-abrir"][data-id^="luis"]'), s = [it ? 'tarjeta' : 'sin tarjeta', $('#pag-valor') ? 'abierta ' + $('#pag-valor').value : 'cerrada', it ? it.querySelector('.a').textContent.trim() : ''].join(' · '); if (s !== u) { u = s; PASOS.push(s); } }; f(); window.MIRA = new MutationObserver(f); MIRA.observe($('#main'), { childList: true, subtree: true }); });
+  await mirar(); await p.click('[data-act="pag-guardar"]'); await p.waitForTimeout(1500);
+  const f1 = await p.evaluate(() => ({ pasos: PASOS, obs: ($('#pag-obs') || {}).value, off: ($('[data-act="pag-guardar"]') || {}).disabled, toast: $('#toast').textContent }));
+  t('si no se pudo guardar, la tarjeta no se mueve y queda lo escrito', f1.pasos.length === 1 && f1.obs === 'Prueba 1.53' && f1.off === false && /No se pudo guardar/.test(f1.toast), JSON.stringify(f1));
+  await p.fill('#pag-valor', '150000'); await mirar();
   await p.click('[data-act="pag-guardar"]'); await p.waitForTimeout(2000);
+  const f2 = await p.evaluate(() => PASOS);
+  t('al guardar, la tarjeta cambia una sola vez: de abierta a cerrada con el saldo nuevo', f2.length === 2 && /abierta 150000/.test(f2[0]) && /^tarjeta · cerrada · .*350\.000/.test(f2[1]), JSON.stringify(f2));
   const t3 = await p.evaluate(() => document.body.innerText);
   t('Administración marca como pagado sin error', /registrado/.test(t3) && !/No se pudo guardar/.test(t3), t3.slice(0, 600));
   let nuevo = null; await env.withSecurityRulesDisabled(async c => { const { getDocs, collection } = await import('firebase/firestore'); (await getDocs(collection(c.firestore(), 'pagosSaldo'))).forEach(x => { if ((x.data().obs || '') === 'Prueba 1.53') nuevo = x.data(); }); });
