@@ -85,7 +85,7 @@ const pd = await abrir(ADM);
 await pd.evaluate(() => { ponerModoAdmin(false); tab = 'admin'; cfgAbierta = true; admVista = 'usuarios'; USR.tab = 'areas'; render(); }).catch(e => console.log(e.message));
 await pd.waitForTimeout(2500); await pd.evaluate(() => render());
 if (SHOT) await pd.screenshot({ path: path.join(SHOT, 'areas.png'), fullPage: true });
-t('pantalla Quién aprueba (por perfil)', await pd.evaluate(() => /Quién aprueba las solicitudes/i.test(document.body.innerText) && !!document.querySelector('[data-lider-perfil="ing"]') && !document.querySelector('[data-area-de]')));
+t('pantalla Quién aprueba (por perfil)', await pd.evaluate(() => /Quién aprueba las solicitudes/i.test(document.body.innerText) && !!document.querySelector('[data-aprob-agregar="ing"]') && !document.querySelector('[data-area-de]')));
 // 6. v1.41: la revisión final por perfil: cualquiera con el perfil Administración puede dar el REVISÓ
 const emp = async () => { let r; await env.withSecurityRulesDisabled(async c => { r = (await getDoc(doc(c.firestore(), 'config/empresa'))).data(); }); return r; };
 t('María (Administración) todavía no hace la revisión final', !(await emp()).revisores.includes(MARIA));

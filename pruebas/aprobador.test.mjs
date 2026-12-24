@@ -39,7 +39,7 @@ const pd = await abrir(ADM);
 t('la app del admin calcula Luis para Ana', await pd.evaluate(() => liderDe('ana@sistronic.com.co')) === LUIS);
 await pd.evaluate(() => { ponerModoAdmin(false); tab = 'admin'; cfgAbierta = true; admVista = 'usuarios'; USR.tab = 'areas'; render(); });
 await pd.waitForTimeout(1500); await pd.evaluate(() => render());
-const aviso = await pd.evaluate(() => (document.querySelector('[data-lider-perfil="ing"]')?.closest('.area-card')?.innerText || ''));
+const aviso = await pd.evaluate(() => (document.querySelector('[data-aprob-agregar="ing"]')?.closest('.area-card')?.innerText || ''));
 t('en Ingeniería avisa que la base central tiene otro aprobador', /En la base central/.test(aviso) && /todavía tiene/.test(aviso), aviso);
 if (SHOT) await pd.screenshot({ path: path.join(SHOT, '1-aviso-base-central.png'), fullPage: true });
 // 2. Ana envía: la app usa lo que dice la base central (si no, el servidor la rechaza)

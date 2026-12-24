@@ -178,7 +178,9 @@ function eventos(c, id, x, cx) {
     var tit = [d.cliente, d.cot ? 'COT ' + d.cot : '', d.ciudad], paso2 = Number(x.paso) === 2, a1 = x.aprob1;
     if (x.estado === 'pendiente' && !paso2) {
       var m = emp.liderDe || {}, lid = typeof x.lider === 'string' ? x.lider : x.email in m ? m[x.email] : emp.liderBase || '';
-      poner('S', 'p' + x.enviadoMs, x.enviadoMs, [lid, ADMIN], '📝 ' + quien + ' envió una solicitud de viáticos' + cons, tit, [lid]);
+      // 1.79: varias personas por perfil: les avisa a todas
+      var lids = emp.aprobDe ? (x.email in emp.aprobDe ? emp.aprobDe[x.email] : emp.aprobBase || []) : [lid];
+      poner('S', 'p' + x.enviadoMs, x.enviadoMs, lids.concat(ADMIN), '📝 ' + quien + ' envió una solicitud de viáticos' + cons, tit, lids);
     } else if (x.estado === 'pendiente') {
       var rev = (emp.revisores || [REVISOR_BASE]).filter(function (e) { return !(a1 && a1.por === e); });
       poner('S', 'p' + x.enviadoMs + (a1 ? 'r' : ''), a1 ? a1.fecha : x.enviadoMs, rev, a1 ? '📝 Solicitud' + cons + ' de ' + quien + ' lista para su revisión' : '📝 ' + quien + ' envió una solicitud de viáticos' + cons, tit, rev);
@@ -190,8 +192,8 @@ function eventos(c, id, x, cx) {
     cons = x.cons ? ' ' + x.cons : '';
     var lt = d.servicios ? '🧰 Servicios diarios' : [d.cliente || 'Sin cliente', d.cot ? 'COT ' + d.cot : ''].filter(Boolean).join(' · '), colab = x.colab || [];
     if (x.estado === 'pendiente') {
-      var rl = emp.revLegDe || { adm: REVISOR_BASE, ing: REVISOR_BASE }, para = x.ruta ? [rl[x.ruta]] : (acc.aprobadores || []).concat(ADMIN);
-      poner('L', 'p' + x.enviadoMs, x.enviadoMs, para.filter(function (e) { return colab.indexOf(e) < 0; }), '✅ ' + quien + ' envió una legalización', [lt, 'Toque para revisarla y aprobarla'], (x.ruta ? [rl[x.ruta]] : acc.aprobadores || []).filter(function (e) { return colab.indexOf(e) < 0; }));
+      var rl = emp.revLegDe || { adm: REVISOR_BASE, ing: REVISOR_BASE }, rt = (emp.revLegTodos || {})[x.ruta] || [rl[x.ruta]], para = x.ruta ? rt : (acc.aprobadores || []).concat(ADMIN);
+      poner('L', 'p' + x.enviadoMs, x.enviadoMs, para.filter(function (e) { return colab.indexOf(e) < 0; }), '✅ ' + quien + ' envió una legalización', [lt, 'Toque para revisarla y aprobarla'], (x.ruta ? rt : acc.aprobadores || []).filter(function (e) { return colab.indexOf(e) < 0; }));
     } else if (/^(aprobado|devuelto)$/.test(x.estado) && x.decididoEn) {
       poner('ML', x.estado + x.decididoEn, x.decididoEn, [x.email], x.estado === 'devuelto' ? '↩ Le devolvieron la legalización' : x.ruta ? '✔ Revisaron su legalización' + cons : '✔ Le aprobaron la legalización', [lt, x.estado === 'devuelto' && x.nota ? 'Motivo: ' + x.nota : '']);
       if (x.estado === 'aprobado' && x.ruta && !(x.nc && x.nc.num)) poner('N', 'r' + x.decididoEn, x.decididoEn, (acc.contadores || []).concat(ADMIN), '🧾 Legalización' + cons + ' de ' + quien + ' lista para nota contable', [lt, 'Toque para poner la nota contable']);

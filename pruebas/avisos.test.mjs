@@ -55,6 +55,15 @@ Object.assign(sol, { paso: 2, aprob1: { por: LUIS, nombre: 'Luis Líder', fecha:
 t('paso 2: a Administración y a quien pidió', tomar() === [`cel-${APR}`, `cel-${ANA}`, `pc-${APR}`, `pc-${ANA}`].sort().join());
 Object.assign(sol, { estado: 'aprobado', decididoEn: iso(2000) }); g.repasar();
 t('si la app no alcanzó a llamar, el repaso lo envía', tomar() === `cel-${ANA},pc-${ANA}`);
+{ // 1.79: varias personas por perfil y por ruta: les llega a todas
+  const antes = BD.get('config/empresa'), DOS = [LUIS, APR].sort(), eq2 = l => l.flatMap(e => ['cel-' + e, 'pc-' + e]).sort().join();
+  BD.set('config/empresa', { ...antes, aprobDe: { [ANA]: [LUIS, APR] }, aprobBase: [LUIS], revLegTodos: { adm: [APR], ing: [LUIS, APR] } });
+  const S9 = ANA + '__s9'; BD.set('solicitudes/' + S9, { ...sol, estado: 'pendiente', paso: 1, aprob1: null, decididoEn: '', decididoPor: '', lider: LUIS }); llama(ANA, { c: 'solicitudes', id: S9 });
+  t('1.79: la solicitud les llega a todas las personas del perfil (y al administrador)', tomar() === eq2([...DOS, ADM]));
+  const L9 = ANA + '__v9:final'; BD.set('legalizaciones/' + L9, { email: ANA, nombre: 'Ana Prueba', estado: 'pendiente', ruta: 'ing', enviadoMs: ahora, colab: [], d: '{}' }); llama(ANA, { c: 'legalizaciones', id: L9 });
+  t('1.79: la legalización les llega a todas las de su ruta', tomar() === eq2(DOS));
+  BD.delete('solicitudes/' + S9); BD.delete('legalizaciones/' + L9); BD.set('config/empresa', antes);
+}
 const L1 = ANA + '__v1:final', leg = { email: ANA, nombre: 'Ana Prueba', estado: 'pendiente', ruta: 'ing', enviadoMs: ahora, colab: [], d: JSON.stringify({ cliente: 'Abbott', cot: '1' }) };
 BD.set('legalizaciones/' + L1, leg); llama(ANA, { c: 'legalizaciones', id: L1 });
 t('legalización: solo a quien le toca según la ruta', tomar() === `cel-${LUIS},pc-${LUIS}`);
