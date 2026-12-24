@@ -25,6 +25,7 @@ Revisan, antes de publicar, lo que no puede fallar:
 - `corte-deuda.test.mjs`: 1.67, el saldo a favor de un corte no pasa como anticipo negativo al corte siguiente (caso Fanalca, LG-0009 y LG-0012). Las ya revisadas se leen corregidas y su Excel de Drive se corrige al abrirlas, sin tocar firma, consecutivo ni estado.
 - `cuentas-persona.test.mjs`: 1.68, cuadro de cuentas por persona: lo que hay a su favor frente a lo que le sobró y es de la empresa (revisado y por revisar), sin lo ya pagado o cruzado.
 - `cuentas-cobro.test.mjs`: 1.70, cuentas de cobro desde el correo (Gmail y Gemini simulados): las encuentra en PDF, foto, Word o ZIP, pregunta quién la pagó antes de asignarla al viaje, y no deja asignar la misma dos veces ni en dos cuentas.
+- `fecha-fin.test.mjs`: 1.71, la fecha de fin del viaje no se escribe: la pone la app el día del corte o del envío a revisión; en curso llega hasta el último gasto.
 - `solicitudes.test.mjs`: solicitudes en dos pasos (líder → Administración). 1.60: la OS es obligatoria en el formulario completo y la fecha de la solicitud la pone la app el día en que se envía.
 
 Corren solas en GitHub en cada cambio que se propone para publicar (pestaña "Actions"). Para correrlas a mano: `cd pruebas && npm install && npm run todo` (necesita Java).

@@ -1036,6 +1036,20 @@ const esServ = v => !!v && v.tipo === 'servicios';
 const osClientes = () => (S.osClientes = S.osClientes || {});
 const osTxt = g => g.os ? `OS ${g.os}${g.osCliente ? ' (' + g.osCliente + ')' : ''}` : 'Sin OS';
 function tituloViaje(v) { if (!v) return 'Mis viáticos'; return esServ(v) ? `🧰 ${SERV}${v.trabajador ? ' · ' + v.trabajador.split(' ')[0] : ''}` : [v.cliente || 'Viaje sin nombre', v.cot ? 'COT ' + v.cot : ''].filter(Boolean).join(' · '); }
+/* 1.71 (pedido de Andres): la fecha de fin no se escribe; la pone la app el día en que se hace el corte o se envía a revisión.
+   Mientras el viaje está en curso solo crece hasta el último gasto, para que ningún gasto quede "fuera del rango". */
+function finEnCurso(v) {
+  if (!viajeAbierto(v)) return;
+  const hoy = todayISO(), f = [v.fin, v.inicio, ...v.gastos.map(g => g.fecha).filter(x => x && x <= hoy)].filter(Boolean).sort().pop() || '';
+  if (f && f !== v.fin) v.fin = f;
+}
+// Al enviar: el día del envío. Si la devolvieron y se vuelve a enviar, se conserva la del primer envío (salvo gastos posteriores)
+function finAlEnviar(v) {
+  if (v.revision && v.revision.estado === 'devuelto') { finEnCurso(v); return; }
+  v.fin = [todayISO(), v.inicio].filter(Boolean).sort().pop();
+}
+// Al hacer un corte: hasta donde llega el corte; si ya hay gastos posteriores, hasta el último
+function finAlCortar(v, hasta) { v.fin = [hasta, v.inicio].filter(Boolean).sort().pop(); finEnCurso(v); }
 function subViaje(v) { if (!v) return 'Todavía no tiene viajes'; return esServ(v) ? `${v.servicio && v.servicio !== SERV ? v.servicio + ' · ' : ''}${fmtFecha(v.inicio)} a ${fmtFecha(v.fin)}` : `${v.servicio || ''}${v.ciudad ? ' — ' + v.ciudad : ''} · ${fmtFecha(v.inicio)} a ${fmtFecha(v.fin)}`; }
 function hacerServicios(v, si) {
   if (si) { v.tipo = 'servicios'; v.cot = SERV; v.os = SERV; if (!v.cliente) v.cliente = 'Varios (ver OS)'; if (!v.servicio) v.servicio = SERV; }
@@ -1140,6 +1154,7 @@ let saveRes = [];
 function guardar() { clearTimeout(saveTimer); return new Promise(r => { saveRes.push(r); saveTimer = setTimeout(guardarYa, 60); }); }
 async function guardarYa() {
   clearTimeout(saveTimer); const rs = saveRes; saveRes = [];
+  try { if (S) S.viajes.forEach(finEnCurso); } catch (e) { console.error(e); }
   try { recalcAnticipos(); } catch (e) { console.error(e); }
   await DB.set('state', S);
   fbProgramar();
@@ -1410,6 +1425,7 @@ function menuFijo() {
 (() => { let t = null, ant = esPC(); addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => { const pc = esPC(); if (pc !== ant) { ant = pc; cerrarMenu(); try { render(); } catch (e) { console.error(e); } } }, 150); }); })();
 function render() { CRU_MEMO = null; render0(); try { menuFijo(); } catch (e) { console.error(e); } if (navListo && !navPend) { navPend = true; setTimeout(() => { navPend = false; try { navRegistrar(); } catch (e) { console.error(e); } }, 0); } } // un solo paso de historial por toque
 function render0() {
+  try { if (S) S.viajes.forEach(finEnCurso); } catch (e) { console.error(e); }
   try { recalcAnticipos(); } catch (e) { console.error(e); }
   const v = viaje();
   if (modoAdmin && !tienePanel()) modoAdmin = false;
@@ -2192,7 +2208,7 @@ function sugerirRango(v) {
   if (ult) { const d = parseISO(ult.hasta); desde = toISO(new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)); }
   const d0 = parseISO(desde) || new Date(), finMes = toISO(new Date(d0.getFullYear(), d0.getMonth() + 1, 0));
   const hoy = todayISO(), hasta = [finMes, hoy < desde ? desde : hoy].sort()[0];
-  return { desde, hasta: v.fin && v.fin < hasta ? v.fin : hasta };
+  return { desde, hasta };
 }
 let corteForm = null, corteDevolviendo = null;
 function vCortes(v) {
@@ -2235,7 +2251,7 @@ async function crearCorte() {
   const gs = v.gastos.filter(g => !g.corte && g.valor !== '' && g.valor != null && g.fecha >= f.desde && g.fecha <= f.hasta);
   if (!gs.length) { toast('No hay gastos en esas fechas'); return; }
   const c = { id: uid(), n: cortesDe(v).length + 1, desde: f.desde, hasta: f.hasta, adicional: f.adicional, creado: new Date().toISOString() };
-  v.cortes.push(c); gs.forEach(g => { g.corte = c.id; });
+  v.cortes.push(c); gs.forEach(g => { g.corte = c.id; }); finAlCortar(v, c.hasta);
   corteForm = null; await guardar(); render();
   subirDrive('corte', c.id);
 }
@@ -2327,11 +2343,12 @@ async function enviarFinalCortes() {
   if (!enAndroidGoogle()) { toast('Subir a Drive requiere iniciar sesión con Google'); return; }
   if (driveSubiendo) return;
   const v = viaje(), cs = cortesDe(v), resto = v.gastos.filter(g => !g.corte && g.valor !== '' && g.valor != null);
-  v.fechaLeg = todayISO(); // v1.21: fecha del envío
+  v.fechaLeg = todayISO(); finAlEnviar(v); // v1.21: fecha del envío
   let k = null;
   if (resto.length) {
     const ult = cs[cs.length - 1], d = parseISO(ult.hasta), desde = toISO(new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1));
-    const ultG = resto.map(g => g.fecha).filter(Boolean).sort().pop() || desde, hasta = [ultG, desde].sort().pop();
+    const ultG = resto.map(g => g.fecha).filter(Boolean).sort().pop() || desde, hoy = todayISO(), hasta = [ultG, desde, ...(hoy.slice(0, 7) === ultG.slice(0, 7) ? [hoy] : [])].sort().pop(); // 1.71: el día del envío, sin cambiarle el mes al corte
+   
     k = { id: uid(), n: cs.length + 1, desde: [desde, resto.map(g => g.fecha).filter(Boolean).sort()[0] || desde].sort()[0], hasta, adicional: 0, creado: new Date().toISOString(), final: true };
     cs.push(k); resto.forEach(g => { g.corte = k.id; }); await guardar();
   }
@@ -2999,7 +3016,7 @@ function abrirGasto(id) {
   pintarGasto(true);
   if (g?.foto) DB.get('foto:' + g.id).then(src => { if (src && editando?.id === g.id) { const im = $('#g-foto-prev'); if (im) { im.src = src; im.hidden = false; } } });
 }
-function hoyEnRango(v) { const t = todayISO(); if (v.inicio && t < v.inicio) return v.inicio; if (v.fin && t > v.fin) return v.fin; return t; }
+function hoyEnRango(v) { const t = todayISO(); if (v.inicio && t < v.inicio) return v.inicio; if (v.fin && t > v.fin && !viajeAbierto(v)) return v.fin; return t; }
 function vCampoOS(g, v) {
   const rec = osDelViaje(v).filter(([o]) => o !== g.os).slice(0, 8);
   return `<div class="grid2 os-campos">
@@ -3831,11 +3848,11 @@ const NV_CAMPOS = { trabajador: 'Trabajador', cedula: 'Cédula', cliente: 'Clien
 function camposObligatorios(sv, form) { const l = sv ? ['trabajador', 'cedula', 'inicio'] : ['trabajador', 'cedula', 'cliente', 'servicio', ...(form && !esComercialId(miRol()) ? ['cot', 'os'] : []), 'ciudad', 'inicio']; if (centrosCosto().length) l.push('centroCosto'); return l; }
 function faltanDatos(v, sv = esServ(v), form = false) {
   const f = camposObligatorios(sv, form).filter(k => !String(v[k] || '').trim()).map(k => NV_CAMPOS[k]);
-  if (v.inicio && v.fin && v.fin < v.inicio) f.push('la fecha de fin es antes del inicio');
+  if (!form && v.inicio && v.fin && v.fin < v.inicio) f.push('la fecha de fin es antes del inicio');
   return f;
 }
 let NV = null;
-function abrirFormViaje(tipo, v) {
+function abrirFormViaje(tipo, v) { // 1.71: sin fecha de fin
   const P = S.perfil || {}, ult = [...S.viajes].reverse().find(x => x.trabajador) || {};
   NV = v ? { editar: v.id, tipo: esServ(v) ? 'servicios' : 'proyecto', ...Object.fromEntries(Object.keys(NV_CAMPOS).map(k => [k, v[k] || ''])), os: esServ(v) ? '' : v.os || '' }
     : { editar: '', tipo, trabajador: P.trabajador || ult.trabajador || (perfil() || {}).nombre || '', cedula: P.cedula || ult.cedula || '', cliente: '', servicio: '', cot: '', os: '', ciudad: '', inicio: todayISO(), fin: todayISO(), centroCosto: '', antValor: '', antDestino: 'empleado', antFecha: todayISO() };
@@ -3853,7 +3870,8 @@ function pintarFormViaje(anim) {
       ${sv ? '' : f('cliente', 'Cliente / Empresa', 'text', 'list="dl-clientes"') + f('servicio', 'Proyecto / servicio', 'text', 'list="dl-proyectos"')}
       ${sv ? '' : `<div class="grid2">${f('cot', 'COT / Orden de compra')}${f('os', 'OS No.')}</div>`}
       ${f('ciudad', 'Ciudad')}
-      <div class="grid2">${f('inicio', 'Fecha inicio', 'date')}${f('fin', 'Fecha fin (opcional)', 'date')}</div>
+      ${f('inicio', 'Fecha inicio', 'date')}
+      <p class="hint" style="margin:0">📅 La fecha de fin la pone la app el día en que haga un corte de mes o envíe la legalización a revisión.</p>
       ${centrosCosto().length ? `<label class="field"><span>Centro de costo *</span><select data-nv="centroCosto"><option value="">— Elija el centro de costo —</option>${[...new Set([...centrosCosto(), ...(n.centroCosto ? [n.centroCosto] : [])])].map(c => `<option ${c === n.centroCosto ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>` : ''}
       ${n.editar ? '' : `<div class="field ant-box"><span>Anticipo (opcional, puede agregar más después en Viaje)</span>
         <div class="grid2"><label class="field"><span>Valor</span><input inputmode="numeric" data-money data-nv="antValor" value="${n.antValor ? Number(n.antValor).toLocaleString('es-CO') : ''}" placeholder="$ 0"></label><label class="field"><span>Fecha</span><input type="date" data-nv="antFecha" value="${esc(n.antFecha)}"></label></div>
@@ -3869,7 +3887,8 @@ async function guardarFormViaje() {
   const datos = {}; for (const k of [...Object.keys(NV_CAMPOS), 'os']) if (k in n) datos[k] = String(n[k] || '').trim();
   if (n.tipo === 'servicios') { delete datos.cliente; delete datos.servicio; delete datos.cot; delete datos.os; }
   let v;
-  if (n.editar) { v = S.viajes.find(x => x.id === n.editar); if (!v) return; Object.assign(v, datos); }
+  delete datos.fin; if (!n.editar) datos.fin = datos.inicio;
+  if (n.editar) { v = S.viajes.find(x => x.id === n.editar); if (!v) return; Object.assign(v, datos); finEnCurso(v); }
   else {
     v = nuevoViaje(datos); if (n.tipo === 'servicios') hacerServicios(v, true);
     const val = Number(n.antValor) || 0; v.anticipos = val > 0 ? [{ id: uid(), fecha: n.antFecha || v.inicio, valor: val, destino: n.antDestino, nota: '' }] : []; sincAnticipo(v);
@@ -4916,7 +4935,7 @@ async function subirDrive(tipo, corteId) {
   if (!enAndroidGoogle()) { toast('Subir a Drive solo funciona en la app instalada'); return; }
   if (driveSubiendo) return;
   const v0 = viaje(), corte = corteId ? cortesDe(v0).find(x => x.id === corteId) : null;
-  if (tipo === 'xlsx' || tipo === 'corte') { v0.fechaLeg = todayISO(); await guardar(); } // v1.21: la fecha de legalización es la del envío; el consecutivo LG lo pone la revisión
+  if (tipo === 'xlsx' || tipo === 'corte') { v0.fechaLeg = todayISO(); if (!corte && !cortesDe(v0).length) finAlEnviar(v0); await guardar(); } // v1.21: la fecha de legalización es la del envío; el consecutivo LG lo pone la revisión
   driveSubiendo = true; pdfSubidos = []; driveTipo = tipo === 'corte' ? 'xlsx' : tipo; driveViaje = S.activo; driveCtx = { tipo, viajeId: S.activo, corteId: corte ? corte.id : '' }; correoEstado = null; driveUltimo = { estado: 'subiendo' }; render();
   try {
     const vx = corte ? vistaCorte(v0, corte) : vistaAbierta(v0);
@@ -6084,7 +6103,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.70 (23/12/2026)';
+const APP_VERSION = '1.71 (23/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
