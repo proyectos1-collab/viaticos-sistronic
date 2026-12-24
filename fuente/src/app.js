@@ -476,7 +476,7 @@ function render0() {
   const enAjustes = ['config', 'conceptos', 'admin'].includes(tab);
   if (!modoAdmin && !haceViaticos() && tienePanel() && !enAjustes) modoAdmin = true; // Administración y Contabilidad no llevan viáticos propios
   if (correoActual() && !haceViaticos() && !enAjustes && !tienePanel()) tab = 'config';
-  if ((tab === 'facturas' && !puede('fac')) || (['tiquetes', 'cuentas'].includes(tab) && !puede('tq')) || (tab === 'solicitudes' && !puede('sol'))) tab = 'inicio';
+  if ((tab === 'facturas' && !puede('fac')) || (['tiquetes', 'cuentas'].includes(tab) && !puede('tq')) || (tab === 'solicitudes' && !puede('sol')) || (tab === 'rodamiento' && !puedeRod())) tab = 'inicio';
   if (tab === 'conceptos' && !puede('emp')) tab = 'config';
   if (tab === 'admin' && !administra() && !(admVista === 'anticipos' && veAnticipos()) && !(admVista === 'pagos' && veMiSaldo())) tab = 'config';
   const enPanel = modoAdmin && !enAjustes;
@@ -512,7 +512,7 @@ function render0() {
   $('#tabs').innerHTML = TABS.slice(0, 2).map(bt).join('') + `<button class="tab-nuevo" data-act="nuevo-gasto" aria-label="Registrar gasto" ${viajeBloqueado(v) ? 'aria-disabled="true"' : ''}><i>${ICON.plus}</i><span>Registrar</span></button>` + TABS.slice(2).map(bt).join('');
   $('#fab').hidden = true; // el botón de registrar ahora va en el centro de la barra inferior
   const main = $('#main');
-  main.innerHTML = vVolverOS() + (tb === 'gastos' ? vVistasG() : '') + (tab === 'legal' && !viajeBloqueado(v) ? vFaltanDatos(v) + vFechasMalas(v) + vFacturasFuera(v) + vPorVencer() : '') + ({ inicio: vInicio, gastos: vGastos, resumen: vResumen, facturas: vFacturas, legal: vLegal, viaje: vViaje, config: vConfig, conceptos: vConceptos, admin: vAdmin, tiquetes: vTiquetes, cuentas: vCuentas, solicitudes: vSolicitudes })[tab](v);
+  main.innerHTML = vVolverOS() + (tb === 'gastos' ? vVistasG() : '') + (tab === 'legal' && !viajeBloqueado(v) ? vFaltanDatos(v) + vFechasMalas(v) + vFacturasFuera(v) + vPorVencer() : '') + ({ inicio: vInicio, gastos: vGastos, resumen: vResumen, facturas: vFacturas, legal: vLegal, viaje: vViaje, rodamiento: vRodamiento, config: vConfig, conceptos: vConceptos, admin: vAdmin, tiquetes: vTiquetes, cuentas: vCuentas, solicitudes: vSolicitudes })[tab](v);
   if (tab === 'legal' && viajeBloqueado(v)) main.querySelectorAll('[data-vf]').forEach(x => { x.disabled = true; });
   pintarAvatar(); pintarAvisosBtn(); if (tab === 'inicio') activarCarrusel();
   main.focus({ preventScroll: true });
@@ -927,7 +927,7 @@ function pintarMenu() {
     ${origenOS() ? `<div class="dg">${it('data-act="volver-os"', '←', `Volver a OS ${esc(origenOS())}`)}</div>` : ''}
     ${haceViaticos() ? `<div class="dg solo-pc">
       <button class="btn primary drw-reg" data-act="nuevo-gasto" ${viajeBloqueado(viaje()) ? 'disabled' : ''}>${ICON.plus}<span>Registrar gasto</span></button>
-      ${TABS.map(([k, l, i]) => it(`data-tab="${k}"`, i, l, '', !enP && !['config', 'conceptos', 'admin', 'solicitudes', 'tiquetes', 'cuentas'].includes(tab) && tb === k)).join('')}
+      ${TABS.map(([k, l, i]) => it(`data-tab="${k}"`, i, l, '', !enP && !['config', 'conceptos', 'admin', 'solicitudes', 'tiquetes', 'cuentas', 'rodamiento'].includes(tab) && tb === k)).join('')}
     </div>` : ''}
     ${puede('sol') ? `<div class="dg"><div class="gt">Solicitudes de viáticos</div>
       ${it('data-act="sol-ir"', '📝', 'Mis solicitudes', nSol ? `<b class="n">${nSol}</b>` : '', !modoAdmin && tab === 'solicitudes')}
@@ -950,6 +950,7 @@ function pintarMenu() {
       ${it('data-tab="legal"', '📋', 'Legalización del viaje', '', !modoAdmin && tab === 'legal')}
       ${it('data-tab="resumen"', '📊', 'Resumen y gráficas', '', !modoAdmin && tab === 'resumen')}
       ${puede('fac') ? it('data-tab="facturas"', '🧾', 'Facturas y proveedores', '', !modoAdmin && tab === 'facturas') : ''}
+      ${puedeRod() ? it('data-act="rod-ir"', '🚗', 'Rodamiento', '', !modoAdmin && tab === 'rodamiento') : ''}
       ${puede('tq') ? it('data-act="tq-ir"', '✈️', 'Tiquetes aéreos', tqPendientes().length ? `<b class="n">${tqPendientes().length}</b>` : '', !modoAdmin && tab === 'tiquetes') : ''}
       ${puede('tq') ? it('data-act="cc-ir"', '🧾', 'Cuentas de cobro', ccPendientes().length ? `<b class="n">${ccPendientes().length}</b>` : '', !modoAdmin && tab === 'cuentas') : ''}
       ${puede('xls') ? it('data-act="xlsx"', '📤', 'Exportar a Excel') : ''}
@@ -2073,6 +2074,7 @@ function vCampoKm(g) {
 // Texto para observaciones del Excel y para quien aprueba
 function txtExtraGasto(g) {
   const o = [];
+  if (esRod(g)) o.push(txtRod(g));
   if (esExtranjera(g) && g.valorMon) o.push(`${fmtDec(g.valorMon)} ${g.moneda === 'Otra' ? 'en moneda extranjera' : g.moneda} × ${g.moneda === 'USD' ? 'TRM' : 'tasa'} ${fmtDec(g.trm)}`);
   if (g.km) o.push(`Kilometraje: ${fmtDec(g.km)} km × ${fmtCOP(g.tarifaKm)}${g.recorrido ? ' (' + g.recorrido + ')' : ''}`);
   return o.join(' · ');
@@ -2162,12 +2164,368 @@ async function probarIA() {
   } finally { const b2 = document.querySelector('[data-act="ia-probar"]'); if (b2) b2.disabled = false; }
 }
 
+/* ---------- 1.81 (pedido de Andres): rodamiento de los comerciales desde el mapa ----------
+   El comercial marca salida, paradas y destino en el mapa (TomTom); la app separa los km dentro y fuera de Cali y calcula el reembolso como la
+   hoja "Control de reembolso de rodamiento": km en Cali ÷ rendimiento × gasolina + km fuera ÷ rendimiento × gasolina + km × desgaste + peajes.
+   Los parámetros van en la configuración central (central().rod). Cada recorrido queda como un gasto de Transporte en la legalización, con lo
+   que se usó para calcularlo (g.rod), así que un cambio de tarifas no mueve lo ya registrado. */
+const ROD_SUB = 'Rodamiento (vehículo propio)';
+const ROD_MAX = 10; // puntos por recorrido
+/* Límite de Cali: perímetro urbano oficial (POT 2014, IDESC, Alcaldía de Cali, CC BY-SA) con lo que dijo Andres el 2026-12-24: desde la
+   Universidad Autónoma de Occidente hacia el sur ya es fuera (Pance), y también el parque industrial La Esperanza, donde está Sistronic.
+   Lleva 35 m de tolerancia para que las vías que van por el borde no salten de un lado al otro. Pares lng,lat en diezmilésimas desde -76. */
+const CALI_LIMITE = '-5814,34552 -5823,34551 -5837,34572 -5853,34587 -5858,34598 -5866,34606 -5878,34611 -5877,34622 -5887,34628 -5903,34650 -5911,34655 -5902,34672 -5898,34671 -5888,34658 -5879,34651 -5873,34639 -5862,34632 -5851,34612 -5835,34603 -5830,34584 -5825,34585 -5823,34583 -5821,34579 -5823,34576 -5817,34570 -5803,34562 -5794,34575 -5787,34576 -5780,34571 -5776,34574 -5773,34578 -5765,34581 -5747,34571 -5741,34571 -5740,34564 -5734,34557 -5734,34553 -5722,34550 -5721,34546 -5711,34547 -5715,34559 -5706,34570 -5695,34567 -5690,34562 -5685,34566 -5683,34572 -5680,34574 -5673,34566 -5668,34568 -5665,34564 -5662,34564 -5664,34572 -5662,34574 -5650,34578 -5646,34576 -5642,34585 -5619,34612 -5616,34618 -5613,34619 -5612,34621 -5615,34630 -5611,34638 -5593,34638 -5589,34633 -5587,34633 -5576,34637 -5558,34617 -5542,34617 -5543,34602 -5530,34606 -5529,34612 -5526,34614 -5510,34607 -5503,34608 -5497,34598 -5490,34592 -5486,34591 -5484,34587 -5480,34585 -5470,34573 -5463,34577 -5455,34574 -5448,34568 -5440,34566 -5436,34555 -5431,34555 -5426,34561 -5413,34562 -5406,34539 -5411,34534 -5412,34527 -5410,34524 -5404,34522 -5401,34532 -5403,34541 -5400,34544 -5401,34547 -5395,34559 -5394,34568 -5386,34581 -5384,34590 -5377,34591 -5374,34601 -5376,34606 -5367,34620 -5366,34628 -5360,34636 -5360,34639 -5352,34645 -5354,34651 -5348,34655 -5348,34665 -5335,34685 -5332,34706 -5329,34708 -5324,34708 -5315,34726 -5316,34727 -5325,34730 -5325,34748 -5314,34758 -5307,34760 -5296,34787 -5296,34802 -5312,34809 -5316,34815 -5312,34822 -5307,34823 -5307,34831 -5321,34839 -5330,34850 -5331,34854 -5336,34856 -5336,34860 -5341,34862 -5347,34870 -5347,34874 -5353,34876 -5358,34882 -5355,34887 -5351,34888 -5353,34892 -5361,34898 -5360,34901 -5352,34907 -5352,34914 -5358,34918 -5358,34922 -5344,34932 -5341,34931 -5334,34921 -5331,34912 -5325,34910 -5322,34901 -5313,34906 -5309,34905 -5311,34886 -5302,34889 -5299,34888 -5296,34899 -5286,34902 -5283,34907 -5285,34911 -5284,34924 -5286,34927 -5287,34976 -5284,34978 -5270,34980 -5262,34975 -5250,34976 -5244,34970 -5240,34970 -5239,34968 -5239,34963 -5222,34947 -5126,34918 -5096,34906 -5092,34918 -5089,34919 -5080,34916 -5077,34923 -5072,34924 -5071,34928 -5087,34933 -5088,34936 -5087,34938 -4976,34987 -4976,34997 -4974,35005 -4967,35010 -4971,35021 -4968,35023 -4956,35022 -4959,35026 -4959,35029 -4948,35043 -4944,35043 -4947,35054 -4946,35056 -4916,35062 -4911,35056 -4912,35011 -4909,35004 -4897,34996 -4854,34975 -4844,34966 -4835,34951 -4828,34926 -4831,34923 -4838,34922 -4838,34905 -4817,34830 -4813,34823 -4793,34802 -4787,34768 -4767,34744 -4762,34735 -4763,34696 -4750,34674 -4749,34663 -4753,34647 -4774,34624 -4779,34610 -4773,34577 -4764,34578 -4761,34576 -4759,34552 -4753,34536 -4756,34503 -4758,34502 -4769,34501 -4768,34497 -4756,34489 -4750,34479 -4755,34442 -4746,34418 -4737,34407 -4731,34404 -4692,34409 -4679,34402 -4651,34373 -4636,34362 -4628,34353 -4614,34296 -4609,34266 -4625,34215 -4629,34175 -4634,34167 -4652,34153 -4670,34111 -4658,34071 -4659,34063 -4664,34055 -4679,34039 -4680,34028 -4671,33998 -4675,33996 -4685,34005 -4726,34008 -4732,34006 -4741,33992 -4751,33993 -4768,34019 -4773,34031 -4765,34050 -4764,34055 -4771,34062 -4792,34075 -4798,34082 -4798,34096 -4804,34121 -4801,34133 -4813,34145 -4827,34148 -4832,34134 -4866,34119 -4905,34093 -4914,34086 -4936,34059 -4957,34046 -4986,34021 -5031,33938 -5045,33918 -5081,33886 -5114,33878 -5129,33885 -5137,33861 -5139,33814 -5140,33626 -5143,33626 -5147,33627 -5156,33624 -5160,33629 -5159,33632 -5165,33638 -5165,33633 -5174,33631 -5177,33633 -5178,33639 -5182,33632 -5193,33626 -5198,33630 -5204,33631 -5211,33636 -5229,33631 -5239,33618 -5232,33549 -5233,33548 -5447,33589 -5446,33594 -5425,33614 -5488,33694 -5494,33678 -5503,33671 -5508,33661 -5511,33660 -5541,33670 -5549,33677 -5557,33672 -5583,33672 -5596,33681 -5596,33696 -5597,33697 -5602,33692 -5605,33692 -5611,33701 -5620,33707 -5620,33719 -5623,33729 -5617,33739 -5618,33759 -5615,33761 -5608,33760 -5605,33773 -5616,33782 -5617,33797 -5613,33803 -5606,33804 -5601,33802 -5603,33809 -5619,33823 -5619,33825 -5615,33829 -5618,33833 -5617,33842 -5620,33846 -5616,33855 -5621,33864 -5627,33864 -5630,33872 -5629,33875 -5639,33888 -5634,33893 -5629,33893 -5626,33896 -5630,33903 -5630,33906 -5618,33910 -5616,33918 -5619,33926 -5618,33951 -5609,33957 -5603,33955 -5598,33959 -5588,33957 -5583,33953 -5568,34061 -5584,34068 -5582,34092 -5593,34112 -5595,34105 -5601,34100 -5607,34101 -5613,34096 -5617,34099 -5623,34096 -5631,34081 -5635,34069 -5644,34072 -5653,34071 -5661,34082 -5655,34095 -5658,34098 -5665,34123 -5662,34126 -5640,34130 -5646,34142 -5644,34149 -5659,34152 -5669,34160 -5675,34169 -5684,34169 -5686,34171 -5665,34192 -5670,34211 -5669,34215 -5673,34220 -5672,34224 -5663,34225 -5659,34233 -5651,34233 -5647,34237 -5648,34241 -5647,34244 -5642,34243 -5637,34247 -5630,34246 -5622,34254 -5611,34253 -5608,34242 -5600,34240 -5598,34242 -5600,34245 -5599,34254 -5586,34256 -5573,34282 -5573,34286 -5569,34290 -5554,34289 -5551,34296 -5557,34310 -5545,34338 -5545,34347 -5542,34349 -5543,34351 -5553,34353 -5555,34357 -5545,34363 -5543,34366 -5529,34370 -5522,34380 -5513,34375 -5508,34376 -5505,34388 -5508,34389 -5512,34396 -5514,34397 -5515,34400 -5518,34397 -5521,34397 -5526,34406 -5533,34405 -5537,34413 -5553,34423 -5553,34430 -5569,34452 -5572,34451 -5575,34452 -5576,34459 -5586,34459 -5588,34461 -5588,34473 -5573,34478 -5568,34482 -5574,34487 -5575,34498 -5584,34498 -5592,34501 -5599,34506 -5609,34509 -5604,34502 -5609,34492 -5618,34491 -5622,34495 -5629,34493 -5653,34498 -5662,34495 -5664,34497 -5667,34514 -5674,34514 -5690,34504 -5697,34510 -5696,34520 -5715,34518 -5730,34513 -5756,34523 -5763,34524 -5777,34522 -5784,34531 -5799,34538 -5800,34540 -5798,34543 -5804,34548 -5806,34551 -5812,34554'.split(' ').map(p => { const [x, y] = p.split(',').map(Number); return [x / 1e4 - 76, y / 1e4]; });
+const ROD_CENTRO = { lat: 3.44, lng: -76.52 };
+const rodCfg = () => central().rod || {};
+// Sistronic no sale en TomTom: su salida es el parque industrial donde queda, mientras el administrador no ponga otra
+const ROD_SALIDA = { n: 'Sistronic', pid: 'pois/AmG3Xc5GVJPa7u-C2Yn1UA' }, rodSalida = () => rodCfg().base || ROD_SALIDA;
+const rodVeh = e => (rodCfg().veh || {})[String(e || '').toLowerCase()] || null;
+const rodListo = r => !!r && r.rc > 0 && r.rf > 0 && r.d >= 0;
+const puedeRod = () => haceViaticos() && (esComercialId(miRol()) || !!rodVeh(correoActual()));
+const esRod = g => !!(g && g.rod && typeof g.rod === 'object');
+function limpiarRod(d) {
+  const n = (x, max) => { const v = Number(x); return Number.isFinite(v) && v > 0 ? Math.min(max, Math.round(v * 100) / 100) : 0; }, t = (x, k) => String(x == null ? '' : x).trim().slice(0, k);
+  const o = { gas: Math.round(n(d.gas, 1000000)), veh: {} }, key = t(d.key, 80); if (/^[A-Za-z0-9_-]{20,80}$/.test(key)) o.key = key;
+  for (const [e, x] of Object.entries(d.veh || {}).slice(0, 300)) { const c = String(e).trim().toLowerCase(); if (correoValido(c) && x && typeof x === 'object') o.veh[c] = { v: t(x.v, 60), rc: n(x.rc, 1000), rf: n(x.rf, 1000), d: Math.round(n(x.d, 100000)) }; }
+  const b = rodPunto(d.base); if (b) o.base = b;
+  return o;
+}
+// De un lugar buscado solo se guarda el nombre que eligió la persona y su identificador en TomTom, no las coordenadas de su base; de un punto tocado en el mapa, las coordenadas
+function rodPunto(p) {
+  if (!p || typeof p !== 'object') return null; const n = String(p.n || '').trim().slice(0, 120);
+  if (p.pid && /^[a-z]+\/[\w\-~.=]{5,200}$/.test(p.pid)) return { n: n || 'Lugar', pid: p.pid };
+  return Number.isFinite(p.lat) && Number.isFinite(p.lng) && Math.abs(p.lat) <= 90 && Math.abs(p.lng) <= 180 ? { n: n || 'Punto en el mapa', lat: Math.round(p.lat * 1e5) / 1e5, lng: Math.round(p.lng * 1e5) / 1e5 } : null;
+}
+/* Cuentas */
+function rodDentro(x, y) { let s = false; for (let i = 0, j = CALI_LIMITE.length - 1; i < CALI_LIMITE.length; j = i++) { const [xi, yi] = CALI_LIMITE[i], [xj, yj] = CALI_LIMITE[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) s = !s; } return s; }
+function rodMetros(a, b) { const r = Math.PI / 180, h = Math.sin((b[1] - a[1]) * r / 2) ** 2 + Math.cos(a[1] * r) * Math.cos(b[1] * r) * Math.sin((b[0] - a[0]) * r / 2) ** 2; return 12742000 * Math.asin(Math.sqrt(h)); }
+// Parte la ruta donde cruza el límite. Devuelve los metros a cada lado y los tramos para pintarlos
+function rodPartir(ruta) {
+  let den = 0, fue = 0; const tramos = []; let act = null;
+  for (let i = 1; i < ruta.length; i++) {
+    const a = ruta[i - 1], b = ruta[i], dx = b[0] - a[0], dy = b[1] - a[1]; if (!dx && !dy) continue;
+    const ts = [0, 1];
+    for (let k = 0, j = CALI_LIMITE.length - 1; k < CALI_LIMITE.length; j = k++) {
+      const p = CALI_LIMITE[j], q = CALI_LIMITE[k], ex = q[0] - p[0], ey = q[1] - p[1], D = dx * ey - dy * ex; if (!D) continue;
+      const t = ((p[0] - a[0]) * ey - (p[1] - a[1]) * ex) / D, u = ((p[0] - a[0]) * dy - (p[1] - a[1]) * dx) / D;
+      if (t > 0 && t < 1 && u >= 0 && u <= 1) ts.push(t);
+    }
+    ts.sort((x, y) => x - y);
+    for (let k = 1; k < ts.length; k++) {
+      if (ts[k] === ts[k - 1]) continue;
+      const P = [a[0] + dx * ts[k - 1], a[1] + dy * ts[k - 1]], Q = [a[0] + dx * ts[k], a[1] + dy * ts[k]], en = rodDentro((P[0] + Q[0]) / 2, (P[1] + Q[1]) / 2), m = rodMetros(P, Q);
+      if (en) den += m; else fue += m;
+      if (!act || act.en !== en) tramos.push(act = { en, pts: [P] }); act.pts.push(Q);
+    }
+  }
+  return { den, fue, tramos };
+}
+// La distancia total es la de TomTom; la proporción dentro y fuera sale de la ruta dibujada
+function rodKm(ruta, metros) {
+  const p = rodPartir(ruta), t = p.den + p.fue || 1, tot = metros > 0 ? metros : p.den + p.fue, r1 = m => Math.round(m / 100) / 10, dentro = r1(tot * p.den / t);
+  return { dentro, fuera: Math.max(0, Math.round((r1(tot) - dentro) * 10) / 10), tramos: p.tramos };
+}
+function rodCuentas(r) {
+  const gc = Math.round((r.dentro || 0) / r.rc * r.gas), gf = Math.round((r.fuera || 0) / r.rf * r.gas), km = Math.round(((r.dentro || 0) + (r.fuera || 0)) * 10) / 10, des = Math.round(km * r.d), pj = Number(r.peajes) || 0;
+  return { gc, gf, km, des, pj, total: gc + gf + des + pj };
+}
+const rodRuta = r => { const n = (r.pts || []).map(p => p.n); if (r.iv && n.length) n.push(n[0]); return n.join(' → '); };
+function txtRod(g) {
+  const r = g.rod, c = rodCuentas(r);
+  return `Rodamiento: ${fmtDec(r.dentro)} km en Cali y ${fmtDec(r.fuera)} km fuera (${rodRuta(r)}). Gasolina ${fmtCOP(c.gc + c.gf)} + desgaste ${fmtCOP(c.des)}${c.pj ? ` + peajes ${fmtCOP(c.pj)}` : ''}${r.v ? ' · ' + r.v : ''}`;
+}
+// Abre el mismo recorrido en Google Maps (enlace público, sin clave ni costo), para compararlo
+function rodEnlace(r) {
+  const P = [...(r.pts || [])]; if (P.length < 1) return ''; if (r.iv) P.push(P[0]); if (P.length < 2) return '';
+  const q = p => encodeURIComponent(p.pid ? p.n : `${p.lat},${p.lng}`), m = P.slice(1, -1);
+  return `https://www.google.com/maps/dir/?api=1&travelmode=driving&origin=${q(P[0])}&destination=${q(P[P.length - 1])}` + (m.length ? `&waypoints=${m.map(q).join('%7C')}` : '');
+}
+/* TomTom: mapa, buscador y rutas. El plan gratis no pide tarjeta y permite uso comercial; al pasar el tope responde 429 y no cobra
+   (docs.tomtom.com/platform/documentation/faqs, 2026-12-24). Gratis al mes: 200.000 cuadros de mapa, 20.000 rutas, 10.000 sugerencias de lugares y 5.000 lugares elegidos. */
+const TT = 'https://api.tomtom.com';
+let rodLef = null; const rodPos = new Map(); // identificador del lugar → [lat, lng], solo mientras la app está abierta
+function rodCargar() { // Leaflet dibuja el mapa; se carga solo al abrirlo
+  if (!rodCfg().key) return Promise.reject(rodFalla('El administrador todavía no ha puesto la clave de TomTom'));
+  if (window.L && window.L.map) return Promise.resolve(window.L);
+  return rodLef = rodLef || new Promise((ok, no) => {
+    const c = document.createElement('link'); c.rel = 'stylesheet'; c.href = 'vendor/leaflet.css';
+    const s = document.createElement('script'); s.src = 'vendor/leaflet.js'; s.onerror = () => { s.remove(); c.remove(); rodLef = null; no(rodFalla('No se pudo abrir el mapa. Revise el internet e intente otra vez.')); }; c.onerror = s.onerror;
+    Promise.all([c, s].map(x => new Promise(r => { x.onload = r; }))).then(() => ok(window.L)); document.head.append(c, s); // sin el estilo, Leaflet mide mal el mapa
+  });
+}
+const rodFalla = m => Object.assign(new Error(m), { claro: true }); // su mensaje se muestra tal cual
+const rodErr = e => e && e.claro ? e.message : 'No se pudo calcular la ruta. Revise los puntos y el internet, e intente otra vez.';
+// La búsqueda y los lugares llevan la clave y los campos pedidos (attr) en los encabezados; las rutas, en la dirección
+async function rodPedir(ruta, { q, attr, cuerpo } = {}) {
+  const key = rodCfg().key; if (!key) throw rodFalla('El administrador todavía no ha puesto la clave de TomTom');
+  const c = new AbortController(), t = setTimeout(() => c.abort(), 20000);
+  try {
+    const r = await fetch(TT + ruta + (attr ? '' : '?' + new URLSearchParams({ key, ...q })), { signal: c.signal, ...(attr && { headers: { 'TomTom-Api-Key': key, 'TomTom-Api-Version': '3', Attributes: attr, 'Accept-Language': 'es', ...(cuerpo && { 'Content-Type': 'application/json' }) } }), ...(cuerpo && { method: 'POST', body: JSON.stringify(cuerpo) }) }).catch(() => { throw rodFalla('TomTom no respondió. Revise el internet e intente otra vez.'); });
+    if (r.status === 401 || r.status === 403) throw rodFalla('TomTom no aceptó la clave. El administrador debe revisarla en Configuración.');
+    if (r.status === 429) throw rodFalla('Se llegó al tope de consultas gratis de TomTom. Intente otra vez en un momento; si sigue igual, el tope del mes se acabó.');
+    if (!r.ok) throw new Error('TomTom ' + r.status);
+    return await r.json();
+  } finally { clearTimeout(t); }
+}
+/* Buscador de lugares: el mismo para el recorrido y para la salida habitual de Configuración.
+   Espera a que la persona deje de escribir, para no gastar las búsquedas gratis letra por letra */
+let rodBusT = null, rodBusN = 0; const rodYa = new Map();
+async function rodLugares(q) {
+  const k = q.toLowerCase(); if (rodYa.has(k)) return rodYa.get(k);
+  const d = await rodPedir('/maps/orbis/places/suggest', { attr: 'results', cuerpo: { query: q, maxResults: 8, filters: { countryCodesIso2: ['CO'] }, preferences: { geometry: { type: 'point', coordinates: [ROD_CENTRO.lng, ROD_CENTRO.lat] } } } });
+  const l = (d.results || []).filter(r => r.more && r.more.operation === 'details' && r.title).map(r => {
+    const sb = (r.subtitles || []).filter(x => x !== 'Colombia').map(x => x.replace(/\s*\([^)]*\)$/, '')), z = sb[sb.length - 1] || '', ar = k2 => (r.more.pathParameters.find(x => x.parameter === k2) || {}).argument;
+    return { n: (z && !r.title.toLowerCase().includes(z.toLowerCase()) ? `${r.title}, ${z}` : r.title).slice(0, 120), t: r.title, dir: sb.join(', '), pid: `${ar('type')}/${ar('id')}` }; });
+  rodYa.set(k, l); return l;
+}
+function rodBuscar(inp) {
+  const caja = inp.closest('.rod-p').querySelector('.rod-sug'), q = inp.value.trim(), n = ++rodBusN; clearTimeout(rodBusT);
+  if (q.length < 4) { caja.hidden = true; caja.innerHTML = ''; return; }
+  rodBusT = setTimeout(async () => {
+    try {
+      const l = await rodLugares(q); if (n !== rodBusN) return;
+      caja.innerHTML = l.length ? l.map((p, i) => `<button type="button" data-rod-lugar="${i}"><b>${esc(p.t)}</b><small>${esc(p.dir)}</small></button>`).join('') : '<p class="hint">No se encontró ese lugar. Pruebe con la dirección o toque el punto en el mapa.</p>';
+      caja._l = l; caja.hidden = false;
+    } catch (e) { if (n === rodBusN) { caja.innerHTML = `<p class="hint">⚠ ${esc(e.claro ? e.message : 'No se pudo buscar. Intente otra vez.')}</p>`; caja._l = []; caja.hidden = false; } }
+  }, 700);
+}
+function rodElegido(p) { rodBusN++; return { n: p.n, pid: p.pid }; }
+async function rodDonde(p) { // [lat, lng] de un punto; el de un lugar guardado se le vuelve a preguntar a TomTom
+  if (!p.pid) return [p.lat, p.lng];
+  if (rodPos.has(p.pid)) return rodPos.get(p.pid);
+  const d = await rodPedir('/maps/orbis/places/details/' + p.pid, { attr: 'id,position' }).catch(e => { if (e.claro) throw e; return {}; }), c = d.position && d.position.coordinates;
+  if (!c) throw rodFalla(`TomTom ya no encuentra “${p.n}”. Búsquelo otra vez o toque el punto en el mapa.`);
+  const x = [c[1], c[0]]; rodPos.set(p.pid, x); return x;
+}
+/* Registrar un recorrido */
+const ROD = { f: null, mapa: null, capas: [], n: 0, calc: false, err: '', rep: '', mes: '' };
+const rodViajes = () => viajesAbiertos();
+function rodAbrir(g, v) {
+  const yo = rodVeh(correoActual()), c = rodCfg();
+  if (g) { const r = g.rod; ROD.f = { id: g.id, viaje: v.id, fecha: g.fecha, cliente: r.cliente || '', os: g.os || '', pts: r.pts.map(p => ({ ...p })), iv: !!r.iv, peajes: r.peajes || 0, dentro: r.dentro, fuera: r.fuera, tar: { gas: r.gas, rc: r.rc, rf: r.rf, d: r.d, v: r.v }, obs: g.obs || '' }; }
+  else {
+    const l = rodViajes(); if (!l.length) { toast('Primero cree un viaje: el recorrido se guarda en su legalización', 4000); hojaNuevoViaje(); return; }
+    const vj = l.includes(viaje()) ? viaje() : l[l.length - 1];
+    ROD.f = { id: uid(), nuevo: true, viaje: vj.id, fecha: hoyEnRango(vj), cliente: esServ(vj) ? '' : vj.cliente || '', os: '', pts: [{ ...rodSalida() }, null], iv: true, peajes: 0, dentro: null, fuera: null, tar: rodListo(yo) && c.gas ? { gas: c.gas, rc: yo.rc, rf: yo.rf, d: yo.d, v: yo.v } : null, obs: '' };
+  }
+  Object.assign(ROD, { mapa: null, capas: [], calc: false, err: '', rep: '' });
+  const f = ROD.f, vs = f.nuevo ? rodViajes() : [v];
+  $('#sheet').innerHTML = `<div class="sheet-back" data-close="1"><div class="sheet anim rod-hoja"><div class="sheet-head"><h3>${f.nuevo ? 'Registrar recorrido' : 'Editar recorrido'}</h3><button type="button" class="x" data-close="1" aria-label="Cerrar">×</button></div>
+    <div class="form">
+    ${vs.length > 1 ? `<label class="field"><span>Va en la legalización de</span><select id="rod-viaje">${vs.map(x => `<option value="${esc(x.id)}" ${x.id === f.viaje ? 'selected' : ''}>${esc(tituloViaje(x).replace('🧰 ', ''))}</option>`).join('')}</select></label>` : `<div class="g-viaje" style="margin:0">📁 Va en la legalización de <b>${esc(tituloViaje(vs[0]).replace('🧰 ', ''))}</b></div>`}
+    <div class="grid2"><label class="field"><span>Fecha</span><input id="rod-fecha" type="date" value="${esc(f.fecha)}"></label>${cliCampo('Cliente', `<input id="rod-cliente" data-cli autocomplete="off" value="${esc(f.cliente)}" placeholder="Ej. Genfar">`)}</div>
+    <div id="rod-os"></div>
+    <div id="rod-pts"></div>
+    <div id="rod-mapa" class="rod-mapa"><div class="hint">Abriendo el mapa…</div></div>
+    <div class="rod-ley"><span><i class="en"></i>Dentro de Cali</span><span><i class="fu"></i>Fuera de Cali</span></div>
+    <div id="rod-km"></div>
+    <label class="field"><span>Peajes (total del recorrido)</span><input id="rod-peajes" inputmode="numeric" data-money placeholder="$ 0" value="${f.peajes ? Number(f.peajes).toLocaleString('es-CO') : ''}"></label>
+    <p class="hint" style="margin:0">Si escribe aquí los peajes, no los registre aparte como otro gasto.</p>
+    <label class="field"><span>Observaciones</span><input id="rod-obs" value="${esc(f.obs)}"></label>
+    <div id="rod-cta"></div><div id="rod-msg"></div>
+    <div class="row"><button type="button" class="btn primary" data-act="rod-guardar" id="rod-ok">Guardar en la legalización</button></div>
+    ${f.nuevo ? '' : '<button type="button" class="btn danger block" data-act="rod-borrar">Eliminar recorrido</button>'}
+    </div></div></div>`;
+  rodPintar(); rodPintarPts(); rodMapa();
+}
+const rodLetra = i => String.fromCharCode(65 + i);
+function rodPintarPts() {
+  const c = $('#rod-pts'), f = ROD.f; if (!c || !f) return; const u = f.pts.length - 1;
+  c.innerHTML = `<div class="card form rod-lista">${f.pts.map((p, i) => `<div class="rod-p"><b class="rod-l">${rodLetra(i)}</b><input data-rod-pt="${i}" autocomplete="off" aria-label="${i === 0 ? 'Salida' : i === u ? 'Destino' : 'Parada'}" placeholder="${i === 0 ? 'Salida: empresa o dirección' : i === u ? 'Destino: empresa o dirección' : 'Parada'}" value="${esc(p ? p.n : '')}">${f.pts.length > 2 ? `<button type="button" class="btn" data-act="rod-quitar" data-i="${i}" aria-label="Quitar ${rodLetra(i)}">×</button>` : ''}<div class="rod-sug" hidden></div></div>`).join('')}
+    <div class="row">${f.pts.length < ROD_MAX ? '<button type="button" class="btn" data-act="rod-parada">＋ Agregar parada</button>' : ''}<button type="button" class="btn" data-act="rod-iv" aria-pressed="${f.iv}">${f.iv ? '✔ ' : ''}Ida y vuelta</button></div>
+    <p class="hint" style="margin:0">${f.pts.some(p => !p) ? 'Busque el lugar por su nombre, o toque el mapa para ponerlo.' : 'Si tomó otro camino, agregue una parada por donde pasó.'}</p></div>`;
+}
+// Lo que cambia con las cuentas: km, valores y el botón
+function rodPintar() {
+  const f = ROD.f, k = $('#rod-km'), c = $('#rod-cta'); if (!f || !k) return;
+  const v = S.viajes.find(x => x.id === f.viaje), o = $('#rod-os');
+  if (o) { const sv = esServ(v); if (!sv) o.innerHTML = ''; else if (!o.innerHTML) o.innerHTML = `<label class="field"><span>Orden de servicio (OS) *</span><input id="rod-osn" autocomplete="off" value="${esc(f.os)}" placeholder="Ej. 3201"></label>`; }
+  const hay = f.dentro != null && !ROD.calc, km = x => hay ? fmtDec(x) + ' km' : '—';
+  k.innerHTML = (ROD.err ? `<div class="note">⚠ ${esc(ROD.err)}<div class="row" style="margin-top:8px"><button type="button" class="btn" data-act="rod-calcular">Intentar otra vez</button></div></div>` : '')
+    + (ROD.calc ? '<div class="note ia-busy"><span class="spin"></span> <span class="txt">Calculando la ruta…</span></div>' : '')
+    + `<div class="mini-kpis" style="margin:0"><div><div class="l">En Cali</div><div class="v num">${km(f.dentro)}</div></div><div><div class="l">Fuera</div><div class="v num">${km(f.fuera)}</div></div><div><div class="l">Total</div><div class="v num">${km((f.dentro || 0) + (f.fuera || 0))}</div></div></div>`;
+  if (!f.tar) c.innerHTML = '<div class="note" style="margin:0">⚠ El administrador todavía no ha puesto los datos de su vehículo o el precio de la gasolina. Puede ver los kilómetros, pero no guardar el reembolso.</div>';
+  else if (!hay) c.innerHTML = '';
+  else { const r = { ...f.tar, dentro: f.dentro, fuera: f.fuera, peajes: f.peajes }, q = rodCuentas(r), l = (a, b, x = '') => `<div class="rod-li ${x}"><span>${a}</span><b class="num">${fmtCOP(b)}</b></div>`;
+    c.innerHTML = `<div class="card" style="margin:0">${l(`Gasolina en Cali (${fmtDec(r.dentro)} ÷ ${fmtDec(r.rc)} × ${fmtCOP(r.gas)})`, q.gc)}${l(`Gasolina fuera (${fmtDec(r.fuera)} ÷ ${fmtDec(r.rf)} × ${fmtCOP(r.gas)})`, q.gf)}${l(`Desgaste (${fmtDec(q.km)} × ${fmtCOP(r.d)})`, q.des)}${q.pj ? l('Peajes', q.pj) : ''}${l('Total reembolso', q.total, 'tot')}</div>`; }
+  const b = $('#rod-ok'); if (b) b.disabled = !hay || !f.tar;
+}
+async function rodMapa() {
+  const el = $('#rod-mapa'), f = ROD.f; if (!el || !f) return;
+  let L; try { L = await rodCargar(); } catch (e) { if (ROD.f === f) { ROD.err = rodErr(e); el.innerHTML = '<div class="hint">Sin mapa</div>'; rodPintar(); } return; }
+  if (ROD.f !== f || !document.body.contains(el)) return;
+  el.innerHTML = '<div></div>'; ROD.err = '';
+  const m = ROD.mapa = L.map(el.firstChild, { center: [ROD_CENTRO.lat, ROD_CENTRO.lng], zoom: 11, maxZoom: 19 }); m.attributionControl.setPrefix(false);
+  L.tileLayer(`https://api.tomtom.com/map/1/tile/basic/main/{z}/{x}/{y}.png?key=${encodeURIComponent(rodCfg().key)}&tileSize=${devicePixelRatio > 1 ? 512 : 256}&language=es-ES`, { maxZoom: 19, attribution: '© TomTom' }).addTo(m);
+  L.polygon(CALI_LIMITE.map(([lng, lat]) => [lat, lng]), { interactive: false, color: '#1b5fae', opacity: .7, weight: 1.5, fillColor: '#257de0', fillOpacity: .07 }).addTo(m);
+  m.on('click', e => { const i = f.pts.findIndex(p => !p); if (i < 0) { toast('Para poner otro punto, toque primero “Agregar parada”'); return; }
+    f.pts[i] = rodPunto({ n: 'Punto en el mapa', lat: e.latlng.lat, lng: e.latlng.lng }); rodCambio(); });
+  rodCalcular();
+}
+const rodCapa = x => { x.addTo(ROD.mapa); ROD.capas.push(x); };
+const rodMarca = (pos, i) => rodCapa(L.marker(pos, { interactive: false, keyboard: false, icon: L.divIcon({ className: 'rod-pin', html: rodLetra(i), iconSize: [26, 26] }) }));
+function rodCambio() { rodPintarPts(); rodCalcular(); }
+async function rodCalcular() {
+  const f = ROD.f, n = ++ROD.n; if (!f) return;
+  if (!ROD.mapa) { if (ROD.err) rodMapa(); return; }
+  const vale = () => n === ROD.n && ROD.f === f;
+  ROD.capas.forEach(x => x.remove()); ROD.capas = [];
+  const falta = f.pts.some(p => !p); ROD.calc = !falta; ROD.err = ''; if (falta) f.dentro = f.fuera = null; rodPintar();
+  try {
+    const pos = await Promise.all(f.pts.map(p => p && rodDonde(p))); if (!vale()) return;
+    pos.forEach((x, i) => { if (x) rodMarca(x, i); });
+    if (falta) return;
+    const P = f.iv ? [...pos, pos[0]] : pos;
+    // Sin el tráfico del momento, para que el mismo recorrido dé siempre los mismos km
+    const d = await rodPedir(`/routing/1/calculateRoute/${P.map(x => x.join(',')).join(':')}/json`, { q: { travelMode: 'car', routeType: 'fastest', traffic: 'false' } }); if (!vale()) return;
+    const r = (d.routes || [])[0], ruta = r ? r.legs.flatMap(g => g.points.map(q => [q.longitude, q.latitude])) : []; if (ruta.length < 2) throw new Error('sin ruta');
+    const k = rodKm(ruta, r.summary.lengthInMeters); f.dentro = k.dentro; f.fuera = k.fuera;
+    for (const t of k.tramos) rodCapa(L.polyline(t.pts.map(([lng, lat]) => [lat, lng]), { color: t.en ? '#257de0' : '#e8590c', weight: 5, opacity: .9, interactive: false }));
+    ROD.mapa.fitBounds(L.latLngBounds(ruta.map(([lng, lat]) => [lat, lng])), { padding: [24, 24] });
+  } catch (e) { if (!vale()) return; console.warn('ruta', e); f.dentro = f.fuera = null; ROD.err = rodErr(e); }
+  ROD.calc = false; rodPintar();
+}
+function rodLeer() {
+  const f = ROD.f; if (!f || !$('#rod-fecha')) return;
+  if ($('#rod-viaje')) f.viaje = $('#rod-viaje').value;
+  f.fecha = $('#rod-fecha').value; f.cliente = $('#rod-cliente').value.trim(); f.peajes = parseValor($('#rod-peajes').value) || 0; f.obs = $('#rod-obs').value.trim();
+  if ($('#rod-osn')) f.os = $('#rod-osn').value.trim().replace(/^os\s*/i, '');
+}
+async function rodGuardar() {
+  rodLeer(); const f = ROD.f, v = f && S.viajes.find(x => x.id === f.viaje); if (!v || f.dentro == null || ROD.calc || !f.tar) return;
+  const ant = v.gastos.find(x => x.id === f.id), msg = h => { $('#rod-msg').innerHTML = `<div class="note dup" style="margin:0">⛔ ${h}</div>`; $('#rod-msg').scrollIntoView({ block: 'center', behavior: 'smooth' }); };
+  if (viajeBloqueado(v) || (ant && bloqueado(ant))) return msg('Esta legalización ya se envió: no se pueden cambiar sus recorridos.');
+  if (!f.cliente) { $('#rod-cliente').focus(); return msg('Escriba el cliente que visitó.'); }
+  if (!f.fecha) return msg('Elija la fecha del recorrido.');
+  if (fechaMala(f.fecha, v)) return msg(`Revise la fecha: ${esc(fmtFecha(f.fecha))}. ${f.fecha > todayISO() ? 'Ese día todavía no ha llegado.' : 'El año no corresponde.'}`);
+  if (esServ(v) && !f.os) { $('#rod-osn')?.focus(); return msg('Escriba la orden de servicio (OS).'); }
+  if (f.peajes < 0) return msg('Revise el valor de los peajes.');
+  const rod = { ...f.tar, dentro: f.dentro, fuera: f.fuera, peajes: f.peajes, iv: f.iv, cliente: cliNombre(f.cliente), pts: f.pts.map(rodPunto) }, q = rodCuentas(rod);
+  if (!(q.total > 0)) return msg('El recorrido quedó en cero. Revise los puntos.');
+  const ruta = rodRuta(rod), igual = S.viajes.flatMap(x => x.gastos).find(x => esRod(x) && x.id !== f.id && x.fecha === f.fecha && rodRuta(x.rod) === ruta), llave = f.fecha + ruta;
+  if (igual && ROD.rep !== llave) { ROD.rep = llave; return msg('Ya registró este mismo recorrido ese día. Si lo hizo dos veces, toque <b>Guardar</b> otra vez.'); }
+  const g = { factura: '', foto: false, ...(ant || {}), id: f.id, fecha: f.fecha, concepto: rodConcepto(), sub: ROD_SUB, proveedor: 'Vehículo propio', desc: `Rodamiento a ${rod.cliente}`.slice(0, 160), valor: q.total, pagadoPor: 'Empleado', soporte: 'Excepción', obs: f.obs, rod };
+  if (esServ(v)) { g.os = f.os; g.osCliente = rod.cliente; osClientes()[g.os] = g.osCliente; }
+  const i = v.gastos.findIndex(x => x.id === g.id); if (i >= 0) v.gastos[i] = g; else v.gastos.push(g);
+  recalcAnticipos(); await guardar(); rodCerrar(); toast(f.nuevo ? 'Recorrido guardado en la legalización' : 'Recorrido actualizado'); render();
+}
+const rodConcepto = () => Object.keys(S.listas || {}).find(c => /transporte/i.test(c)) || 'Transporte';
+function rodCerrar() { if (ROD.mapa) ROD.mapa.remove(); ROD.f = null; ROD.mapa = null; ROD.capas = []; ROD.n++; $('#sheet').innerHTML = ''; }
+async function rodBorrar() {
+  const f = ROD.f, v = f && S.viajes.find(x => x.id === f.viaje), g = v && v.gastos.find(x => x.id === f.id); if (!g || bloqueado(g)) return;
+  if (ROD.rep !== 'borrar') { ROD.rep = 'borrar'; const b = document.querySelector('[data-act="rod-borrar"]'); if (b) b.textContent = 'Toque otra vez para eliminarlo'; return; }
+  v.gastos = v.gastos.filter(x => x.id !== g.id); recalcAnticipos(); await guardar(); rodCerrar(); toast('Recorrido eliminado'); render();
+}
+/* Pantalla Rodamiento */
+const rodTodos = () => S.viajes.flatMap(v => v.gastos.filter(esRod).map(g => ({ g, v }))).sort((a, b) => (b.g.fecha || '').localeCompare(a.g.fecha || ''));
+const rodMes = () => ROD.mes || todayISO().slice(0, 7);
+function vRodamiento() {
+  const T = rodTodos(), mes = rodMes(), meses = [...new Set([todayISO().slice(0, 7), mes, ...T.map(x => (x.g.fecha || '').slice(0, 7)).filter(Boolean)])].sort().reverse(), l = T.filter(x => (x.g.fecha || '').startsWith(mes));
+  const km = k => Math.round(sum(l, x => x.g.rod[k]) * 10) / 10, nom = m => { const s = parseISO(m + '-01').toLocaleDateString('es-CO', { month: 'long', year: 'numeric' }); return s[0].toUpperCase() + s.slice(1); };
+  return `<h2>🚗 Rodamiento</h2><button class="btn primary block" data-act="rod-nuevo">Registrar recorrido</button>
+    <label class="field" style="margin:14px 0 10px"><span>Mes</span><select id="rod-mes">${meses.map(m => `<option value="${m}" ${m === mes ? 'selected' : ''}>${esc(nom(m))}</option>`).join('')}</select></label>
+    <div class="mini-kpis"><div><div class="l">En Cali</div><div class="v num">${fmtDec(km('dentro'))} km</div></div><div><div class="l">Fuera</div><div class="v num">${fmtDec(km('fuera'))} km</div></div><div><div class="l">Reembolso</div><div class="v num">${fmtCOP(sum(l, x => x.g.valor))}</div></div></div>
+    ${l.length ? `<div class="list">${l.map(({ g, v }) => `<button class="item" data-act="rod-editar" data-id="${esc(g.id)}" data-v="${esc(v.id)}"><span class="t">${esc(g.rod.cliente || g.desc)}</span><span class="a num">${fmtCOP(g.valor)}</span><span class="s">${fmtDia(g.fecha)} · ${fmtDec(g.rod.dentro)} km en Cali + ${fmtDec(g.rod.fuera)} km fuera${bloqueado(g) ? ' · 🔒 enviado' : ''}</span></button>`).join('')}</div>
+    <div class="row" style="margin-top:12px"><button class="btn" data-act="rod-excel">📊 Descargar Excel de rodamiento</button></div>` : '<div class="empty">No tiene recorridos en este mes.</div>'}`;
+}
+function rodVer(g, v) { // enviado: solo se consulta
+  const r = g.rod, q = rodCuentas(r), u = rodEnlace(r), l = (a, b, x = '') => `<div class="rod-li ${x}"><span>${a}</span><b class="num">${b}</b></div>`;
+  $('#sheet').innerHTML = `<div class="sheet-back" data-close="1"><div class="sheet anim"><div class="sheet-head"><h3>${esc(r.cliente || 'Recorrido')}</h3><button type="button" class="x" data-close="1" aria-label="Cerrar">×</button></div>
+    <div class="note">🔒 ${esc(msgBloqueo(g))}.</div><p>${fmtFecha(g.fecha)} · ${esc(tituloViaje(v).replace('🧰 ', ''))}<br>${esc(rodRuta(r))}</p>
+    <div class="card">${l('En Cali', fmtDec(r.dentro) + ' km')}${l('Fuera de Cali', fmtDec(r.fuera) + ' km')}${l('Gasolina', fmtCOP(q.gc + q.gf))}${l('Desgaste', fmtCOP(q.des))}${l('Peajes', fmtCOP(q.pj))}${l('Total reembolso', fmtCOP(q.total), 'tot')}</div>
+    ${u ? `<div class="row"><a class="btn" href="${esc(u)}" target="_blank" rel="noopener">🗺️ Ver en Google Maps</a></div>` : ''}</div></div>`;
+}
+// Las mismas columnas de la hoja de Sistronic
+function rodLibro(XLSX, l, mes) {
+  const cab = ['Fecha', 'Vendedor', 'Cliente / Destino', 'Kilometraje ciudad', 'Kilometraje por fuera', 'Peajes', 'Cálculo gasolina', 'Cálculo desgaste', 'Total reembolso', 'Recorrido', 'Vehículo'];
+  const filas = [...l].sort((a, b) => a.g.fecha.localeCompare(b.g.fecha)).map(({ g, v }) => { const r = g.rod, q = rodCuentas(r); return [parseISO(g.fecha), v.trabajador || (perfil() || {}).nombre || '', r.cliente || '', r.dentro, r.fuera, q.pj, q.gc + q.gf, q.des, q.total, rodRuta(r), r.v || '']; });
+  const s = c => Math.round(sum(filas, f => f[c]) * 10) / 10, a = [['SISTRONIC - CONTROL DE REEMBOLSO DE RODAMIENTO'], [`Mes: ${mes}`], [], cab, ...filas, [], ['', '', 'TOTALES', ...[3, 4, 5, 6, 7, 8].map(s)]];
+  const ws = XLSX.utils.aoa_to_sheet(a, { cellDates: true }); ws['!cols'] = [12, 26, 30, 13, 13, 12, 14, 14, 15, 60, 20].map(wch => ({ wch })); ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 8 } }];
+  for (let r = 4; r < a.length; r++) for (let c = 0; c < 9; c++) { const x = ws[XLSX.utils.encode_cell({ r, c })]; if (x && c !== 1 && c !== 2) x.z = c === 0 ? 'dd/mm/yyyy' : c < 5 ? '#,##0.0' : '"$"#,##0'; }
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Rodamiento'); return XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+}
+const rodExcel = async () => { const mes = rodMes(), XLSX = await cargarXLSX(); return entregarArchivo(new Blob([rodLibro(XLSX, rodTodos().filter(x => (x.g.fecha || '').startsWith(mes)), mes)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `Rodamiento ${mes}.xlsx`); };
+/* Configuración (quien administra la empresa): gasolina, clave, salida habitual y vehículo de cada comercial */
+const ROD_BASE = { rc: 30, rf: 120, d: 850 }; // los de la hoja de Sistronic, para el primer comercial
+function rodPersonas() {
+  const c = rodCfg().veh || {}, dir = new Map([...(USR.lista || []).map(u => [u.email, u.nombre]), ...directorio().map(x => [x.e, x.n])].filter(x => x[1])), m = new Map();
+  for (const [e, r] of Object.entries(perfilesMapa())) if (esComercialId(r)) m.set(e, 1); for (const e of Object.keys(c)) m.set(e, 1);
+  return [...m.keys()].map(e => ({ e, n: sinSistronicTodo(dir.get(e)) || nombreCorto(e), x: c[e] || null })).sort((a, b) => a.n.localeCompare(b.n, 'es'));
+}
+let rodEd = '', rodBaseEl = null;
+function vRodCfg() {
+  const c = rodCfg(), P = rodPersonas(), dis = admEstado && admEstado.estado === 'guardando' ? 'disabled' : '', dir = directorio().filter(u => !P.some(p => p.e === u.e)), base = rodBaseEl || rodSalida();
+  const n = (k, l, v, d) => `<label class="field"><span>${l}</span><input data-rv="${k}" inputmode="decimal" value="${v ? esc(fmtDec(v)) : ''}" placeholder="${d}"></label>`;
+  return `<h2>Rodamiento de comerciales</h2><div class="card form">
+    <label class="field"><span>Precio de la gasolina por galón (Cali)</span><input id="rod-gas" inputmode="numeric" data-money value="${c.gas ? c.gas.toLocaleString('es-CO') : ''}" placeholder="$ 16.300"></label>
+    <label class="field"><span>Clave del mapa (TomTom)</span><input id="rod-key" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(c.key || '')}" placeholder="Se copia de my.tomtom.com"></label>
+    <div class="field"><span>Salida habitual (sale puesta en cada recorrido)</span><div class="rod-p"><input id="rod-base" autocomplete="off" value="${esc(base ? base.n : '')}" placeholder="Ej. Sistronic"><div class="rod-sug" hidden></div></div></div>
+    <p class="hint" style="margin:0">Los recorridos ya guardados conservan el precio y el rendimiento que tenían. Para buscar la salida, guarde primero la clave.</p>
+    <div class="row"><button class="btn primary" data-act="rod-cfg-guardar" ${dis}>Guardar</button></div></div>
+    <div class="card form" style="margin-top:10px"><b>Vehículo de cada comercial</b>
+    ${P.map(p => rodEd === p.e ? `<div class="rod-ed" data-e="${esc(p.e)}"><b>${esc(p.n)}</b><label class="field"><span>Vehículo</span><input data-rv="v" value="${esc(p.x ? p.x.v : '')}" placeholder="Ej. Motor 2000 cc"></label>
+      <div class="grid2">${n('rc', 'Rendimiento en Cali (km/galón)', (p.x || ROD_BASE).rc, '30')}${n('rf', 'Rendimiento fuera (km/galón)', (p.x || ROD_BASE).rf, '120')}</div>
+      <label class="field"><span>Desgaste por km</span><input data-rv="d" inputmode="numeric" data-money value="${Number((p.x || ROD_BASE).d || 0).toLocaleString('es-CO')}"></label>
+      <div class="row"><button class="btn primary" data-act="rod-veh-ok" ${dis}>Guardar</button><button class="btn" data-act="rod-veh-ed" data-e="">Cancelar</button>${p.x ? `<button class="btn danger" data-act="rod-veh-quitar" ${dis}>Quitar</button>` : ''}</div></div>`
+      : `<div class="aprob-row"><span><b>${esc(p.n)}</b><br><small>${p.x ? `${esc(p.x.v || 'Vehículo')} · ${fmtDec(p.x.rc)} km/galón en Cali · ${fmtDec(p.x.rf)} fuera · ${fmtCOP(p.x.d)} por km` : '⚠ Sin vehículo: no puede guardar reembolsos'}</small></span><button class="btn" data-act="rod-veh-ed" data-e="${esc(p.e)}">${p.x ? 'Editar' : 'Poner'}</button></div>`).join('') || '<div class="note" style="margin:0">Nadie tiene todavía el perfil Comercial.</div>'}
+    ${dir.length ? `<label class="field"><span>Agregar a alguien que no tiene el perfil Comercial</span><select id="rod-otra"><option value="">Elegir…</option>${dir.map(u => `<option value="${esc(u.e)}">${esc(sinSistronicTodo(u.n) || u.e)}</option>`).join('')}</select></label>` : ''}
+    ${vAdmEstado()}</div>`;
+}
+const rodCfgGuardar = (x, msg) => admGuardar({ rod: { ...rodCfg(), ...x } }, msg);
+async function rodClick(t) {
+  const f = ROD.f, a = t.dataset.act;
+  if (a === 'rod-ir') { if (modoAdmin) ponerModoAdmin(false); tab = 'rodamiento'; render(); window.scrollTo(0, 0); }
+  else if (a === 'rod-nuevo') rodAbrir();
+  else if (a === 'rod-editar') { const v = S.viajes.find(x => x.id === t.dataset.v), g = v && v.gastos.find(x => x.id === t.dataset.id); if (g) (bloqueado(g) ? rodVer : rodAbrir)(g, v); }
+  else if (a === 'rod-excel') { try { await rodExcel(); } catch (e) { toast('No se pudo hacer el Excel: ' + (e.message || 'error')); } }
+  else if (a === 'rod-parada') { f.pts.splice(f.pts[f.pts.length - 1] ? f.pts.length - 1 : f.pts.length, 0, null); rodCambio(); }
+  else if (a === 'rod-quitar') { f.pts.splice(Number(t.dataset.i), 1); rodCambio(); }
+  else if (a === 'rod-iv') { f.iv = !f.iv; rodCambio(); }
+  else if (a === 'rod-calcular') rodCalcular();
+  else if (a === 'rod-guardar') { t.disabled = true; try { await rodGuardar(); } finally { if (ROD.f) rodPintar(); } }
+  else if (a === 'rod-borrar') await rodBorrar();
+  else if (a === 'rod-cfg-guardar') {
+    const key = $('#rod-key').value.trim(), gas = parseValor($('#rod-gas').value) || 0; if (key && !/^[A-Za-z0-9_-]{20,80}$/.test(key)) { toast('La clave de TomTom no está completa'); return; }
+    if (!gas || gas < 1000 || gas > 200000) { toast('Revise el precio de la gasolina'); return; }
+    const base = $('#rod-base').value.trim() ? rodBaseEl || rodSalida() : null; await rodCfgGuardar({ gas, key, base }, 'Guardado para todos.'); rodBaseEl = null;
+  }
+  else if (a === 'rod-veh-ed') { rodEd = t.dataset.e; render(); }
+  else if (a === 'rod-veh-ok') {
+    const c = t.closest('.rod-ed'), q = k => c.querySelector(`[data-rv="${k}"]`).value, x = { v: q('v').trim(), rc: Number(numDec(q('rc'))), rf: Number(numDec(q('rf'))), d: parseValor(q('d')) || 0 };
+    if (!(x.rc > 0 && x.rf > 0) || x.d < 0) { toast('Escriba el rendimiento en Cali y fuera'); return; }
+    rodEd = ''; await rodCfgGuardar({ veh: { ...(rodCfg().veh || {}), [c.dataset.e]: x } }, 'Vehículo guardado.');
+  }
+  else if (a === 'rod-veh-quitar') { const e = t.closest('.rod-ed').dataset.e, veh = { ...(rodCfg().veh || {}) }; delete veh[e]; rodEd = ''; await rodCfgGuardar({ veh }, 'Vehículo quitado.'); }
+}
+document.addEventListener('input', e => {
+  const x = e.target; if (!x.dataset) return;
+  if (x.dataset.rodPt !== undefined && ROD.f) { const i = Number(x.dataset.rodPt); if (ROD.f.pts[i]) { ROD.f.pts[i] = null; rodCalcular(); } rodBuscar(x); }
+  else if (x.id === 'rod-base') { rodBaseEl = null; rodBuscar(x); }
+  else if (x.id === 'rod-peajes' && ROD.f) { ROD.f.peajes = parseValor(x.value) || 0; rodPintar(); }
+});
+document.addEventListener('change', async e => {
+  const x = e.target;
+  if (x.id === 'rod-mes') { ROD.mes = x.value; render(); }
+  else if (x.id === 'rod-viaje' && ROD.f) { rodLeer(); rodPintar(); }
+  else if (x.id === 'rod-otra' && x.value) { const e2 = x.value; rodEd = e2; await rodCfgGuardar({ veh: { ...(rodCfg().veh || {}), [e2]: { v: '', ...ROD_BASE } } }, 'Agregado. Revise los datos de su vehículo.'); }
+});
+document.addEventListener('mousedown', e => { if (e.target.closest && e.target.closest('.rod-sug')) e.preventDefault(); });
+document.addEventListener('focusout', e => { const c = e.target.closest && e.target.closest('.rod-p'); if (c) setTimeout(() => { const s = c.querySelector('.rod-sug'); if (s && !c.contains(document.activeElement)) s.hidden = true; }, 200); });
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('[data-rod-lugar]'); if (!b) return;
+  const caja = b.closest('.rod-sug'), p = (caja._l || [])[Number(b.dataset.rodLugar)], inp = b.closest('.rod-p').querySelector('input'); if (!p) return;
+  const pt = rodElegido(p); caja.hidden = true; inp.value = pt.n;
+  if (inp.id === 'rod-base') { rodBaseEl = pt; return; }
+  if (ROD.f) { ROD.f.pts[Number(inp.dataset.rodPt)] = pt; rodCambio(); }
+});
+
 /* ---------- Hoja de gasto ---------- */
 let editando = null, fotoTmp = undefined;
 function abrirGasto(id) {
   const v = vEd();
   if (!id && viajeBloqueado(v)) { const co = CO.activo; CO.activo = false; toast(co ? '🔒 El responsable ya envió la legalización de este viaje: ya no se pueden registrar gastos' : txtBloqueo(v).replace('🔒 ', ''), 4000); return; }
   const g = id ? v.gastos.find(x => x.id === id) : null;
+  if (esRod(g) && !CO.activo) { (bloqueado(g) ? rodVer : rodAbrir)(g, v); return; } // 1.81: un recorrido se corrige en el mapa
   const ult = v.gastos[v.gastos.length - 1];
   editando = g ? { ...g } : { id: uid(), fecha: hoyEnRango(v), concepto: ult?.concepto || 'Transporte', sub: '', proveedor: '', desc: '', valor: '', pagadoPor: 'Empleado', factura: '', soporte: 'Sí', obs: '', foto: false, _nuevo: true };
   fotoTmp = undefined;
@@ -2489,7 +2847,7 @@ async function guardarGasto(otro, forzar) {
   else cerrarSheet();
   render();
 }
-function cerrarSheet() { const coVolver = CO.activo && editando; $('#sheet').innerHTML = ''; editando = null; fotoTmp = undefined; CO.activo = false; if (coVolver) { setTimeout(() => abrirColab(CO.k), 0); return; } if (!iaLista() || !IA.propia) setTimeout(() => ofrecerClaveIA(), 900); }
+function cerrarSheet() { if (ROD.f) { rodCerrar(); return; } const coVolver = CO.activo && editando; $('#sheet').innerHTML = ''; editando = null; fotoTmp = undefined; CO.activo = false; if (coVolver) { setTimeout(() => abrirColab(CO.k), 0); return; } if (!iaLista() || !IA.propia) setTimeout(() => ofrecerClaveIA(), 900); }
 
 /* ---------- Firma para la legalización (casilla "Solicitado por") ---------- */
 // Recorta lo transparente o blanco y devuelve PNG (máx. 600 x 240)
@@ -4756,7 +5114,7 @@ function datosFicha(d) {
   { const C = solComparar(v0); if (C) base.sol = { cons: C.cons, sol: C.sol, leg: C.leg }; }
   base.nGastos = conValor(v).length; base.nFotos = v.gastos.filter(g => g.foto).length;
   { const fd = conValor(v).filter(g => g.fdup); if (fd.length) base.fdup = fd.map(g => ({ factura: g.factura || '', proveedor: g.proveedor || g.razon || '', valor: Number(g.valor) || 0, quien: quienTq(g.fdup) })); }
-  { const ex = conValor(v).filter(g => txtExtraGasto(g)); if (ex.length) base.extra = ex.slice(0, 60).map(g => ({ fecha: g.fecha || '', desc: g.desc || g.proveedor || g.concepto || '', valor: Number(g.valor) || 0, txt: txtExtraGasto(g) })); }
+  { const ex = conValor(v).filter(g => txtExtraGasto(g)); if (ex.length) base.extra = ex.slice(0, 60).map(g => ({ fecha: g.fecha || '', desc: g.desc || g.proveedor || g.concepto || '', valor: Number(g.valor) || 0, txt: txtExtraGasto(g), ...(esRod(g) ? { ruta: rodEnlace(g.rod) } : {}) })); }
   { const hoy = diaDe(base.enviado); base.env1 = Object.fromEntries(conValor(v).map(g => [g.id, primerEnvio(v0, g) || hoy]));
     base.fmes = conValor(v).filter(g => fueraDeMes(g, v0, base.env1[g.id])).sort((a, b) => a.fecha.localeCompare(b.fecha)).slice(0, 100).map(filaFuera); }
   base.sistronic = sum(conValor(v).filter(g => g.pagadoPor === 'Sistronic'), g => g.valor);
@@ -5028,7 +5386,7 @@ function vFichaDetalle(f) {
   const arch = d.archivos || [];
   h += `<div class="row adm-arch">${arch.map((a, i) => a.link ? `<button class="btn" data-act="adm-link" data-i="${i}">${a.pdf ? '📄 PDF de facturas' : arch.filter(x => !x.pdf).length > 1 && /^Resumen/.test(a.nombre) ? '📊 Resumen de cortes' : '📊 Excel de legalización'}</button>` : '').join('')}${d.carpetaLink ? `<button class="btn" data-act="adm-link" data-i="carpeta">📁 Carpeta</button>` : ''}</div>`;
   if (d.sol) h += `<h2>Solicitud ${esc(d.sol.cons || '')}</h2><div class="tbl-wrap"><table><tr><th>Aprobado en la solicitud</th><th class="r">Legalizado</th><th class="r">Diferencia</th></tr><tr><td><b>${fmtCOP(d.sol.sol)}</b></td><td class="r"><b>${fmtCOP(d.sol.leg)}</b></td><td class="r" ${d.sol.leg > d.sol.sol ? 'style="color:var(--amber);font-weight:700"' : ''}>${fmtCOP(d.sol.sol - d.sol.leg)}</td></tr></table></div>`;
-  if (d.extra && d.extra.length) h += `<div class="note">💱🚗 <b>Gastos calculados (moneda extranjera o kilometraje):</b><br>${d.extra.map(x => `${esc(fmtFecha(x.fecha))} · ${esc(x.desc)}: ${fmtCOP(x.valor)} = ${esc(x.txt)}`).join('<br>')}</div>`;
+  if (d.extra && d.extra.length) h += `<div class="note">💱🚗 <b>Gastos calculados (moneda extranjera, kilometraje o rodamiento):</b><br>${d.extra.map(x => `${esc(fmtFecha(x.fecha))} · ${esc(x.desc)}: ${fmtCOP(x.valor)} = ${esc(x.txt)}${/^https:\/\/www\.google\.com\/maps\/dir\//.test(x.ruta || '') ? ` · <a href="${esc(x.ruta)}" target="_blank" rel="noopener">Ver la ruta en el mapa</a>` : ''}`).join('<br>')}</div>`;
   h += vFichaFuera(f);
   if (d.fdup && d.fdup.length) h += `<div class="note dup">⚠ <b>${d.fdup.length === 1 ? 'Una factura de esta legalización también la registró otra persona' : d.fdup.length + ' facturas de esta legalización también las registró otra persona'}:</b><br>${d.fdup.map(x => `Factura ${esc(x.factura)} de ${esc(x.proveedor)} por ${fmtCOP(x.valor)}: también la tiene ${esc(x.quien)}`).join('<br>')}</div>`;
   if (d.descuentos && d.descuentos.length) h += `<h2>De dónde sale el anticipo para este viaje</h2><div class="card">${vDescuentosAnt(d)}</div>`;
@@ -5302,7 +5660,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.80 (24/12/2026)';
+const APP_VERSION = '1.81 (24/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -5384,7 +5742,7 @@ function vConfig() {
   if (esAdminPrincipal()) h += vPushCfg();
   if (esAdminPrincipal()) h += vDriveComunCfg();
   if (esAdminPrincipal()) h += vPorDiaCfg();
-  if (puede('emp')) h += vAvisoCentralCfg() + vEncuestaCfg() + vKmCfg();
+  if (puede('emp')) h += vAvisoCentralCfg() + vEncuestaCfg() + vKmCfg() + vRodCfg();
   if (puede('emp') || haceViaticos()) h += `<h2>Empresa</h2>
   <div class="card form">
     ${empCentral().nit ? `<div class="field"><span>NIT de Sistronic</span><div class="note ok" style="margin:0">${esc(fmtNit(empCentral().nit))}${empCentral().razon ? ' · ' + esc(empCentral().razon) : ''} <small>(lo fija el administrador)</small></div></div>` : `<label class="field"><span>NIT de Sistronic (sin dígito de verificación)</span><input id="emp-nit" inputmode="numeric" value="${esc((S.empresa || {}).nit || '')}" placeholder="Ej. 900123456"></label>`}
@@ -5941,6 +6299,7 @@ function limpiarCentral(d) {
     o.conceptos = { listas: d.conceptos.listas, cfg: d.conceptos.cfg || {}, off: d.conceptos.off || {}, fecha: d.conceptos.fecha || '' };
   if (Array.isArray(d.proyectos)) o.proyectos = d.proyectos.map(p => ({ cliente: txt(p && p.cliente, 80), proyecto: txt(p && p.proyecto, 120) })).filter(p => p.cliente || p.proyecto).slice(0, 500);
   if (d.tarifaKm != null && d.tarifaKm !== '') o.tarifaKm = Math.max(0, Math.min(100000, Math.round(Number(d.tarifaKm)) || 0));
+  if (d.rod && typeof d.rod === 'object') o.rod = limpiarRod(d.rod);
   if (d.recordatorioDias != null && d.recordatorioDias !== '') o.recordatorioDias = Math.max(0, Math.min(365, Math.round(Number(d.recordatorioDias)) || 0));
   if (Array.isArray(d.bloqueados)) o.bloqueados = d.bloqueados.filter(x => /^[0-9a-f]{64}$/.test(x)).slice(0, 500);
   if (d.perfiles && typeof d.perfiles === 'object') { o.perfiles = {}; for (const [e, r] of Object.entries(d.perfiles).slice(0, 500)) { const c = String(e).trim().toLowerCase(); if (correoValido(c) && c !== ADMIN_CORREO && /^[a-z0-9_]{2,24}$/.test(String(r))) o.perfiles[c] = String(r); } }
@@ -9005,6 +9364,7 @@ document.addEventListener('click', async e => {
     pintarGasto(); if (k === 'moneda' && t.dataset.val === 'USD') buscarTRM(false); return;
   }
   if (window.Android && Android.web && /^(drive-(xlsx|backup|elegir|enlace|sel)|mail-enviar)$/.test(t.dataset.act || '')) Android.calentar();
+  if (/^rod-/.test(t.dataset.act || '')) { await rodClick(t); return; }
   switch (t.dataset.act) {
     case 'foto': if (editando) delete editando._qrFoto; $('#g-file').click(); break;
     case 'galeria': $('#g-galeria').click(); break;
@@ -10109,7 +10469,7 @@ function ccAviso() {
   { const ti = $('#trip-ic'); if (ti) ti.innerHTML = ICON.viaje; }
   $('#fab').addEventListener('click', () => abrirGasto());
   $('#fab').innerHTML = ICON.plus + '<span>Registrar gasto</span>';
-  try { const hs = location.hash.slice(1); if (hs && (TABS.some(t => t[0] === hs) || VISTAS_G.some(t => t[0] === hs) || hs === 'tiquetes' || hs === 'cuentas')) tab = hs; } catch {}
+  try { const hs = location.hash.slice(1); if (hs && (TABS.some(t => t[0] === hs) || VISTAS_G.some(t => t[0] === hs) || hs === 'tiquetes' || hs === 'cuentas' || hs === 'rodamiento')) tab = hs; } catch {}
   render();
   // Guía de la clave de IA: no depende de que la sincronización termine (puede quedar esperando un toque)
   leerModoAdmin(); navRestaurar(); if (tienePanel()) setTimeout(admCargar, 1500);
