@@ -713,7 +713,7 @@ async function pushConectar() {
 // Al cerrar sesión este equipo deja de recibir los avisos de esa cuenta
 function pushSalir() {
   let c = ''; try { c = localStorage.getItem('push:cuenta') || ''; } catch {}
-  PUSH.estado = ''; PUSH.cfg = null; if (!c) return;
+  PUSH.estado = ''; PUSH.cfg = null; PUSH.leida = false; if (!c) return;
   pushMensajeria().then(ms => PUSH.M.deleteToken(ms)).then(() => { try { localStorage.removeItem('push:cuenta'); localStorage.removeItem('push:reg:' + c); } catch {} }).catch(e => console.warn('avisos', e));
 }
 async function pushLlamar(q) {
@@ -764,7 +764,7 @@ async function pushGuardar() {
   if (!pushUrlOk(url)) { toast('El enlace debe empezar por https://script.google.com/ y terminar en /exec'); return; }
   if (!pushVapidOk(vapid)) { toast('Revise la clave pública: son unas 87 letras y números, sin espacios'); return; }
   if (!fbListo()) { toast('Sin conexión con la base central. Intente otra vez en un momento.'); return; }
-  try { await FBX.M.setDoc(FBX.M.doc(FBX.db, 'config', 'avisos'), { url, vapid, prueba, todos: !!(PUSH.cfg && PUSH.cfg.todos), actualizado: new Date().toISOString() }); PUSH.form = null; toast('Guardado. Ahora active las notificaciones en cada equipo.'); }
+  try { await FBX.M.setDoc(FBX.M.doc(FBX.db, 'config', 'avisos'), { url, vapid, prueba, todos: !!(PUSH.cfg && PUSH.cfg.todos), actualizado: new Date().toISOString() }, { merge: true }); PUSH.form = null; toast('Guardado. Ahora active las notificaciones en cada equipo.'); }
   catch (e) { toast(e && e.code === 'permission-denied' ? 'Falta pegar en Firebase las reglas 1.59.' : fbErrTxt(e), 5000); }
   render();
 }
@@ -3441,7 +3441,7 @@ const GW = {
       const c = google.accounts.oauth2.initTokenClient({
         client_id: GOOGLE_CLIENT_ID, scope: G_SCOPES + (tqOn() ? ' ' + GMAIL_RO : ''), include_granted_scopes: true,
         callback: r => {
-          if (r && r.access_token) { this.ls('scope', r.scope || ''); this.tok = r.access_token; this.exp = Date.now() + (Number(r.expires_in) || 3600) * 1000; try { localStorage.setItem('g:tok', JSON.stringify([this.tok, this.exp])); } catch {} res(this.tok); setTimeout(() => { window.programarSync && programarSync(800); window.programarVivo && programarVivo(5000); window.fbConectar && fbConectar(); }, 0); }
+          if (r && r.access_token) { this.ls('scope', r.scope || ''); this.tok = r.access_token; this.exp = Date.now() + (Number(r.expires_in) || 3600) * 1000; try { localStorage.setItem('g:tok', JSON.stringify([this.tok, this.exp])); } catch {} res(this.tok); setTimeout(() => { window.programarSync && programarSync(800); window.programarVivo && programarVivo(5000); window.fbConectar && fbConectar(); this.perfilRefrescar().catch(() => {}); }, 0); }
           else rej(new Error(r && r.error === 'access_denied' ? 'Inicio de sesión cancelado.' : 'Google no entregó el permiso (' + ((r && r.error) || 'sin respuesta') + ').'));
         },
         error_callback: e => { if (e && e.type === 'popup_closed') { clearTimeout(espera); espera = setTimeout(() => rej(new Error('Inicio de sesión cancelado.')), 8000); return; } rej(new Error( e && e.type === 'popup_failed_to_open' ? 'El navegador bloqueó la ventana de Google. Toque el botón otra vez.' : 'No se pudo abrir el inicio de sesión de Google.')); }
@@ -3471,6 +3471,16 @@ const GW = {
     const u = await this.api('GET', 'https://www.googleapis.com/oauth2/v3/userinfo');
     this.ls('email', u.email || ''); this.ls('perfil', JSON.stringify({ email: u.email || '', name: u.name || '', given_name: u.given_name || '', picture: u.picture || '' }));
     return u;
+  },
+  /* 1.72: el nombre y la foto solo se leían al iniciar sesión, y un equipo podía quedarse con una foto vieja.
+     Se vuelven a leer al abrir la app y al renovar el permiso. Nunca cambia de cuenta ni revive una sesión cerrada. */
+  async perfilRefrescar() {
+    if (!this.valido() || !this.ls('email')) return;
+    const u = await this.api('GET', 'https://www.googleapis.com/oauth2/v3/userinfo');
+    if (!u.email || u.email !== this.ls('email')) return;
+    const n = JSON.stringify({ email: u.email, name: u.name || '', given_name: u.given_name || '', picture: u.picture || '' });
+    if (n === this.ls('perfil')) return;
+    this.ls('perfil', n); window.onProfile && onProfile();
   },
   TODAS: 'supportsAllDrives=true&includeItemsFromAllDrives=true&corpora=allDrives',
   q: s => s.replace(/\\/g, '\\\\').replace(/'/g, "\\'"),
@@ -3605,7 +3615,7 @@ function instalarGoogleWeb() {
       }).then(u => window.onLoginOk && onLoginOk(u.email || ''))
         .catch(e => window.onLoginError && onLoginError(err(e), e && e.config ? 'config' : ''));
     },
-    refreshProfile() { if (GW.valido()) GW.perfilLeer().then(() => window.onProfile && onProfile()).catch(() => {}); },
+    refreshProfile() { GW.perfilRefrescar().catch(() => {}); },
     logoutSilencioso() {
       try { fbSalir(); } catch {}
       const t = GW.tok; GW.tok = ''; GW.exp = 0;
@@ -5147,7 +5157,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.71 (23/12/2026)';
+const APP_VERSION = '1.72 (23/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -5180,7 +5190,7 @@ function pintarAvatar() {
   b.innerHTML = avatarHTML(p) + `<span class="who"><b>${esc(p ? p.corto : 'Ajustes')}</b></span>`;
   b.title = p ? `${p.nombre} · ${p.email}` : 'Configuración';
 }
-window.onProfile = () => { pintarAvatar(); if (tab === 'config') render(); };
+window.onProfile = () => { pintarAvatar(); try { menuFijo(); } catch {} if (tab === 'config') render(); };
 
 function vConfig() {
   const p = perfil(), c = driveCfg();
@@ -6019,7 +6029,7 @@ function fbEscuchar() {
   fbParar(); const M = FBX.M, db = FBX.db;
   FBX.subs.push(M.onSnapshot(M.doc(db, 'config', 'empresa'), d => { FBX.remotoAct = d.exists() ? String(d.data().actualizado || '') : ''; FBX.remotoCfg = d.exists() ? d.data() : null; if (d.exists()) fbAplicarCentral(d.data()); try { notiEncuesta(); } catch (e) { console.error(e); } if (esAdminPrincipal()) fbSubirConfig(); }, fbFallo));
   if (esAdminPrincipal() || puede('usr') || veAnticipos() || vePagos()) FBX.subs.push(M.onSnapshot(M.collection(db, 'usuarios'), sn => fbUsuarios(sn).catch(console.error), fbFallo));
-  FBX.subs.push(M.onSnapshot(M.doc(db, 'config', 'avisos'), d => { PUSH.cfg = d.exists() ? d.data() : null; pushConectar(); }, e => console.warn('avisos', e && e.code))); // 1.59
+  FBX.subs.push(M.onSnapshot(M.doc(db, 'config', 'avisos'), d => { PUSH.cfg = d.exists() ? d.data() : null; PUSH.leida = true; dirPublicar(); pushConectar(); }, e => console.warn('avisos', e && e.code))); // 1.59
   fbEscucharDatos(); fbEscucharMisLegs(); fbEscucharMisSols(); colabEscuchar();
   if (!tienePanel() && (vePagos() || veAnticipos())) fbEscucharLegs(); // 1.45: anticipos por persona también mira las legalizaciones revisadas
   fbEscucharPagos(); // 1.40: sin permiso, solo los pagos de sus propias legalizaciones
@@ -6078,8 +6088,17 @@ async function fbPublicarUsuario(forzar) {
 async function fbUsuarios(sn) {
   const l = [];
   for (const d of sn.docs) { const x = d.data(); l.push({ email: d.id, nombre: x.nombre || d.id.split('@')[0], ultima: x.ultima || '', version: x.version || '', leg: x.leg || {}, viajes: Array.isArray(x.viajes) ? x.viajes : [], ia: 'ia' in x ? x.ia : undefined, fb: true, mig: x.mig || null, drive: x.drive || null, sha: await shaCorreo(d.id) }); }
-  FBX.usr = l; USR.fecha = Date.now(); usrCombinar(); fbSubirAcceso();
+  FBX.usr = l; USR.fecha = Date.now(); usrCombinar(); fbSubirAcceso(); dirPublicar();
   if (tab === 'admin') render();
+}
+/* 1.72 (pedido de Andres): nombres de los usuarios, para escogerlos al agregar un colaborador. Las fichas de "usuarios" solo las leen quienes
+   aprueban, así que la app del administrador principal publica solo nombre y correo en config/avisos (lo leen quienes tienen acceso a la app). */
+const directorio = () => ((PUSH.cfg && PUSH.cfg.directorio) || []).filter(x => x && x.e);
+function dirPublicar() {
+  if (!esAdminPrincipal() || !fbListo() || !PUSH.leida || !(FBX.usr || []).length) return;
+  const d = FBX.usr.filter(u => u.email && !usrBloqueado(u)).map(u => ({ e: u.email, n: String(u.nombre || '').slice(0, 80) })).sort((a, b) => a.e.localeCompare(b.e)).slice(0, 500);
+  if (JSON.stringify(d) === JSON.stringify(directorio().map(x => ({ e: x.e, n: x.n })))) return;
+  FBX.M.setDoc(FBX.M.doc(FBX.db, 'config', 'avisos'), { directorio: d }, { merge: true }).catch(e => console.warn('directorio de usuarios', e && e.code));
 }
 // Une lo de Firebase (manda) con los resúmenes de Drive de quienes aún no abren la versión nueva
 function usrCombinar() {
@@ -6494,17 +6513,39 @@ async function colabBorrar(g) {
   await DB.del('foto:' + g.id); CO.mias[k] = { ...(CO.mias[k] || {}), [g.id]: a }; CO.v = colabViaje(k);
   cerrarSheet(); toast('Gasto eliminado');
 }
-async function colabAgregar() {
+// 1.72: usuarios que se pueden agregar (sin uno mismo ni los ya agregados). Si el administrador no ha publicado los nombres, los correos que se conocen
+function colabUsuarios(v) {
+  const c = central(), dir = directorio(), m = new Map(dir.map(x => [x.e, x.n]));
+  if (!dir.length) for (const e of [...Object.keys(c.perfiles || {}), ...Object.keys(c.areaDe || {}), ...(USR.lista || []).filter(u => !usrBloqueado(u)).map(u => u.email)]) m.set(e, nombreCorto(e));
+  return [...m].filter(([e]) => e && e !== correoActual() && !(v.colab || []).includes(e)).map(([e, n]) => ({ e, n: sinSistronicTodo(n) || e.split('@')[0] })).sort((a, b) => a.n.localeCompare(b.n, 'es'));
+}
+const sinSistronicTodo = n => String(n || '').split(/\s+/).filter(w => w && !/^sistronic$/i.test(w)).join(' ');
+const colabBusca = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+function colabFiltrar(v, txt) { const ps = colabBusca(txt).split(/\s+/).filter(Boolean); return colabUsuarios(v).filter(u => { const t = colabBusca(u.n + ' ' + u.e); return ps.every(p => t.includes(p)); }); }
+function colabPintarLista(abrir) {
+  const caja = $('#co-lista-u'), inp = $('#co-correo'), v = viaje(); if (!caja || !inp || !v) return;
+  if (abrir !== undefined) caja.hidden = !abrir;
+  const b = $('#co-ver'); if (b) b.setAttribute('aria-expanded', String(!caja.hidden));
+  if (caja.hidden) return;
+  const l = colabFiltrar(v, inp.value);
+  caja.innerHTML = l.length ? l.map(u => `<button type="button" data-act="co-elegir" data-e="${esc(u.e)}"><b>${esc(u.n)}</b><small>${esc(u.e)}</small></button>`).join('')
+    : `<p class="hint">${inp.value.trim() ? 'Ningún usuario coincide. Si es de fuera, escriba el correo completo y toque <b>+ Agregar</b>.' : 'No hay más usuarios para agregar.'}</p>`;
+}
+document.addEventListener('focusin', e => { if (e.target.id === 'co-correo') colabPintarLista(true); });
+document.addEventListener('input', e => { if (e.target.id === 'co-correo') colabPintarLista(true); });
+async function colabAgregar(elegido) {
   const v = viaje(), inp = $('#co-correo'); if (!inp || !v) return;
-  const e = inp.value.trim().toLowerCase(), yo = correoActual();
+  if (viajeBloqueado(v)) { toast('La legalización ya se envió: no se pueden cambiar los colaboradores'); return; }
+  let e = (elegido || inp.value).trim().toLowerCase(); const yo = correoActual();
+  if (e && !e.includes('@')) { const l = colabFiltrar(v, e); if (l.length === 1) e = l[0].e; else { colabPintarLista(true); toast(l.length ? 'Escoja la persona en la lista' : 'Ningún usuario coincide: escriba el correo completo'); return; } }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) { toast('Escriba el correo de la persona'); inp.focus(); return; }
   if (e === yo) { toast('Usted ya es el responsable de este viaje'); return; }
   if ((v.colab || []).includes(e)) { toast('Esa persona ya está agregada'); return; }
   if ((v.colab || []).length >= 30) { toast('Máximo 30 colaboradores por viaje'); return; }
   v.colab = [...(v.colab || []), e]; v.colabF = { ...(v.colabF || {}), [e]: Date.now() };
   await guardar(); render(); colabRevisar(); if (colabGestionAbierta()) abrirColabGestion();
-  const ext = !DOMINIOS_PERMITIDOS.some(d => e.endsWith('@' + d));
-  toast(`Listo: ${e.split('@')[0]} ya puede registrar gastos en este viaje${ext ? '. Si ese correo no está autorizado por el administrador, no podrá entrar a la app' : ''}${fbListo() ? '' : '. Se activa cuando haya conexión'}`, 4500);
+  const ext = !DOMINIOS_PERMITIDOS.some(d => e.endsWith('@' + d)) && !directorio().some(x => x.e === e);
+  toast(`Listo: ${nombreCorto(e)} ya puede registrar gastos en este viaje${ext ? '. Si ese correo no está autorizado por el administrador, no podrá entrar a la app' : ''}${fbListo() ? '' : '. Se activa cuando haya conexión'}`, 4500);
 }
 async function colabQuitar(e) {
   const v = viaje(); if (!v || !e) return;
@@ -6538,12 +6579,11 @@ function colabSalidas(k, sn) {
 function vColabCard(v) {
   const l = v.colab || [], cuenta = e => v.gastos.filter(g => g.por === e).length;
   const nom = e => { const g = v.gastos.find(x => x.por === e && x.porNombre); return g ? porNombre(g) : nombreCorto(e); };
-  const c = central(), sug = [...new Set([...Object.keys(c.perfiles || {}), ...Object.keys(c.areaDe || {}), ...(USR.lista || []).map(u => u.email)])].filter(e => e && e !== correoActual() && !l.includes(e)).sort();
   return `<h2>👥 Colaboradores</h2><div class="card form co-card">
     <p class="hint" style="margin:0">Otras personas pueden registrar gastos en este viaje desde su propia cuenta. Todo sale en <b>su</b> legalización y en <b>su</b> Excel, y el reintegro es solo para usted. Ni usted ni sus colaboradores pueden aprobar esta legalización.</p>
     ${l.length ? `<div class="co-l">${l.map(e => `<div class="co-it"><span><b>${esc(nom(e))}</b><small>${esc(e)} · ${cuenta(e)} gasto${cuenta(e) === 1 ? '' : 's'}</small></span><button type="button" class="btn" data-act="co-quitar" data-e="${esc(e)}">Quitar</button></div>`).join('')}</div>` : ''}
-    <div class="co-add"><input id="co-correo" type="email" inputmode="email" list="dl-co" autocomplete="off" placeholder="correo@sistronic.com.co"><button type="button" class="btn primary" data-act="co-agregar">+ Agregar</button></div>
-    <datalist id="dl-co">${sug.map(e => `<option value="${esc(e)}">`).join('')}</datalist>
+    <div class="co-add"><div class="co-in"><input id="co-correo" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off" placeholder="Escriba un nombre o correo" aria-label="Nombre o correo del colaborador" aria-controls="co-lista-u"><button type="button" id="co-ver" data-act="co-ver" aria-label="Ver los usuarios" aria-expanded="false">▾</button></div><button type="button" class="btn primary" data-act="co-agregar">+ Agregar</button></div>
+    <div id="co-lista-u" class="co-us" hidden></div>
     ${l.length && !fbListo() ? '<p class="hint" style="margin:0">Sin conexión con la base central: los colaboradores verán el viaje cuando vuelva la conexión.</p>' : ''}
   </div>`;
 }
@@ -7909,7 +7949,7 @@ const solPaso = x => x.estado === 'pendiente' ? (Number(x.paso) === 2 ? 2 : 1) :
 const liderServidor = (cfg, e) => { const m = (cfg && cfg.liderDe) || {}; return e in m ? String(m[e] || '') : String((cfg && cfg.liderBase) || ''); };
 const solLider = x => typeof x.lider === 'string' ? x.lider : liderDe(x.email);
 const solNuevo = x => x.paso != null; // hecha con el flujo de dos pasos (v111)
-const nombreCorto = e => { const u = (USR.lista || []).find(u => u.email === e); return (u && u.nombre) || String(e || '').split('@')[0]; };
+const nombreCorto = e => { const u = (USR.lista || []).find(u => u.email === e); return (u && u.nombre) || (directorio().find(x => x.e === e) || {}).n || String(e || '').split('@')[0]; };
 function solMeToca(x, yo = correoActual()) {
   if (!yo || x.email === yo || x.estado !== 'pendiente' || !puede('apS')) return false;
   if (solPaso(x) === 1) return yo === ADMIN_CORREO || solLider(x) === yo;
@@ -8656,6 +8696,8 @@ document.addEventListener('click', async e => {
     case 'co-nuevo': if (colabPreparar(t.dataset.k || CO.k)) abrirGasto(); break;
     case 'co-edit': if (colabPreparar(CO.k)) { abrirGasto(t.dataset.id); colabFotoLocal(CO.k, t.dataset.id); } break;
     case 'co-agregar': await colabAgregar(); break;
+    case 'co-elegir': await colabAgregar(t.dataset.e); break;
+    case 'co-ver': colabPintarLista($('#co-lista-u').hidden); break;
     case 'co-quitar': await colabQuitar(t.dataset.e); break;
     case 'co-salir': if (t.dataset.ok !== '1') { t.dataset.ok = '1'; t.textContent = '¿Seguro? Toque otra vez para salir'; t.classList.add('danger'); break; } await colabSalir(t.dataset.k); break;
     case 'escanear': { const v = viaje(); if (!v) { hojaNuevoViaje(); toast('Primero cree un viaje'); break; } if (viajeBloqueado(v)) { abrirGasto(); break; } abrirGasto(); const f = $('#g-file'); if (f) f.click(); break; }
@@ -9606,7 +9648,7 @@ function ccAviso() {
   try { aplicarCentral(); } catch (e) { console.error(e); }
   try { const em = window.Android && Android.web && GW.ls('email'); if (em && !(await correoPermitido(em))) { Android.logoutSilencioso(); loginEstado = { cargando: false, msg: `La cuenta ${em} no tiene acceso. ${textoAcceso()}`, config: false }; } } catch {}
   try { pintarLogin(); } catch {}
-  try { const p = perfil(); if (p && !p.name && Android.refreshProfile) Android.refreshProfile(); } catch {}
+  try { const p = perfil(); if (p && (!p.name || Android.web) && Android.refreshProfile) Android.refreshProfile(); } catch {}
   setTimeout(() => { const sp = $('#splash'); if (sp) { sp.classList.add('out'); setTimeout(() => sp.remove(), 400); } }, Math.max(0, 700 - (Date.now() - t0)));
   $('#trip-btn').addEventListener('click', () => { if (document.body.classList.contains('modo-admin')) abrirMenu(); else abrirViajes(viaje() && legAprobada(viaje()) ? 'aprob' : 'curso'); }); // en el panel, el título abre el menú con las secciones
   { const ti = $('#trip-ic'); if (ti) ti.innerHTML = ICON.viaje; }

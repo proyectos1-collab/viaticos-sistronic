@@ -26,6 +26,8 @@ Revisan, antes de publicar, lo que no puede fallar:
 - `cuentas-persona.test.mjs`: 1.68, cuadro de cuentas por persona: lo que hay a su favor frente a lo que le sobró y es de la empresa (revisado y por revisar), sin lo ya pagado o cruzado.
 - `cuentas-cobro.test.mjs`: 1.70, cuentas de cobro desde el correo (Gmail y Gemini simulados): las encuentra en PDF, foto, Word o ZIP, pregunta quién la pagó antes de asignarla al viaje, y no deja asignar la misma dos veces ni en dos cuentas.
 - `fecha-fin.test.mjs`: 1.71, la fecha de fin del viaje no se escribe: la pone la app el día del corte o del envío a revisión; en curso llega hasta el último gasto.
+- `colab-lista.test.mjs`: 1.72, al agregar un colaborador salen los usuarios de la app con su nombre y se filtran al escribir; los nombres los publica la app del administrador principal.
+- `foto-perfil.test.mjs`: 1.72, la foto y el nombre de Google se vuelven a leer al abrir la app y al renovar el permiso, sin cambiar de cuenta (antes un equipo podía quedarse con la foto vieja).
 - `solicitudes.test.mjs`: solicitudes en dos pasos (líder → Administración). 1.60: la OS es obligatoria en el formulario completo y la fecha de la solicitud la pone la app el día en que se envía.
 
 Corren solas en GitHub en cada cambio que se propone para publicar (pestaña "Actions"). Para correrlas a mano: `cd pruebas && npm install && npm run todo` (necesita Java).
