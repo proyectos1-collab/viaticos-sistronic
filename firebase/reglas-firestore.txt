@@ -1,5 +1,5 @@
 rules_version = '2';
-// Reglas v1.31 de la base central de Viáticos Sistronic (fases 1, 2 y 3 + solicitudes de viáticos v78 + perfiles y nota contable v80 + perfiles personalizables v85
+// Reglas v1.77 de la base central de Viáticos Sistronic (fases 1, 2 y 3 + solicitudes de viáticos v78 + perfiles y nota contable v80 + perfiles personalizables v85
 // + v97: un viaje con legalización enviada o aprobada no se puede eliminar
 // + v100: registro de tiquetes aéreos asignados, para que un tiquete no se asigne en dos cuentas
 // + v105: el bloqueo de una legalización enviada usa la hora del servidor; "aprobado por" es siempre quien aprueba;
@@ -21,6 +21,7 @@ rules_version = '2';
 // + v1.57: el saldo a favor ya no se cruza solo: quien registra pagos lo cruza a mano con un anticipo sin legalizar (pagosSaldo con medio
 //   'Cruce con anticipo' y el viaje: campos nuevos viaje y viaje_txt).
 // + v1.59: avisos con la app cerrada: config/avisos (solo el administrador principal) y equipos/{correo} (cada persona registra los suyos).
+// + v1.77: lista de clientes que se llena sola (config/clientes).
 // + v1.38: un colaborador puede salir del viaje de otra persona (se quita él mismo; deja constancia en colab/{k}/salidas).
 // Se pegan en Firebase › Firestore Database › Reglas y se tocan "Publicar".
 service cloud.firestore {
@@ -48,6 +49,17 @@ service cloud.firestore {
     match /config/empresa {
       allow read: if conCuenta();
       allow write: if esAdmin() || (delegado() && request.resource.data.admin == 'proyectos1@sistronic.com.co');
+    }
+    // v1.77: lista de clientes, sin repetidos (la llave es el nombre normalizado). La leen todos los que tienen acceso; cada persona solo
+    // agrega clientes nuevos (no cambia ni quita los que ya están); el administrador y sus delegados corrigen, unen y quitan.
+    match /config/clientes {
+      allow read: if permitido();
+      allow create: if permitido() && request.resource.data.keys().hasOnly(['c']) && request.resource.data.c is map && request.resource.data.c.size() <= 100;
+      allow update: if permitido() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['c']) && request.resource.data.c is map
+        && request.resource.data.c.diff(resource.data.get('c', {})).changedKeys().size() == 0
+        && request.resource.data.c.diff(resource.data.get('c', {})).removedKeys().size() == 0
+        && request.resource.data.c.diff(resource.data.get('c', {})).addedKeys().size() <= 100 && request.resource.data.c.size() <= 5000;
+      allow create, update: if esAdmin() || delegado();
     }
     // Quién entra, quién aprueba y quién está bloqueado: el administrador; los delegados no pueden cambiar los correos externos
     match /config/acceso {
