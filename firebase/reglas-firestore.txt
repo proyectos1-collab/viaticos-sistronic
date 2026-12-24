@@ -1,5 +1,5 @@
 rules_version = '2';
-// Reglas v1.77 de la base central de Viáticos Sistronic (fases 1, 2 y 3 + solicitudes de viáticos v78 + perfiles y nota contable v80 + perfiles personalizables v85
+// Reglas v1.79 de la base central de Viáticos Sistronic (fases 1, 2 y 3 + solicitudes de viáticos v78 + perfiles y nota contable v80 + perfiles personalizables v85
 // + v97: un viaje con legalización enviada o aprobada no se puede eliminar
 // + v100: registro de tiquetes aéreos asignados, para que un tiquete no se asigne en dos cuentas
 // + v105: el bloqueo de una legalización enviada usa la hora del servidor; "aprobado por" es siempre quien aprueba;
@@ -22,6 +22,8 @@ rules_version = '2';
 //   'Cruce con anticipo' y el viaje: campos nuevos viaje y viaje_txt).
 // + v1.59: avisos con la app cerrada: config/avisos (solo el administrador principal) y equipos/{correo} (cada persona registra los suyos).
 // + v1.77: lista de clientes que se llena sola (config/clientes).
+// + v1.79: varias personas aprueban las solicitudes de un perfil (config/empresa aprobDe y aprobBase) y revisan las legalizaciones de cada
+//   ruta (revLegTodos); basta con que una lo haga.
 // + v1.38: un colaborador puede salir del viaje de otra persona (se quita él mismo; deja constancia en colab/{k}/salidas).
 // Se pegan en Firebase › Firestore Database › Reglas y se tocan "Publicar".
 service cloud.firestore {
@@ -108,16 +110,19 @@ service cloud.firestore {
         && request.resource.data.estado == 'pendiente' && request.resource.data.enviadoMs <= request.time.toMillis() + 120000
         && request.resource.data.enviadoSrv == request.time
         && request.resource.data.get('num', 0) == 0 && request.resource.data.get('cons', '') == '' && request.resource.data.get('nc', null) == null;
-      allow update: if (permitido() && resource.data.email == correo() && request.resource.data.email == correo()
+      // Cada caso empieza por lo que más rápido lo descarta: Firebase corta la regla a las 1000 comprobaciones (1.79)
+      allow update: if (resource.data.email == correo() && permitido() && request.resource.data.email == correo()
           && resource.data.estado in ['pendiente', 'devuelto'] && request.resource.data.estado == 'pendiente'
           && request.resource.data.enviadoMs <= request.time.toMillis() + 120000 && request.resource.data.enviadoSrv == request.time
           && request.resource.data.get('num', 0) == resource.data.get('num', 0) && request.resource.data.get('cons', '') == resource.data.get('cons', '')
           && request.resource.data.get('nc', null) == resource.data.get('nc', null))
         // v1.20: con ruta, solo quien le toca revisarla (o el administrador principal)
-        || (('ruta' in resource.data) && legRevisa(resource.data) && resource.data.email != correo() && !(correo() in resource.data.get('colab', []))
-          && resource.data.get('nc', null) == null
+        // 1.79: la que ya revisó otra persona no la cambia otro revisor (no se pisa su firma)
+        || (('ruta' in resource.data) && resource.data.email != correo() && request.resource.data.decididoPor == correo()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado', 'nota', 'decididoPor', 'decididoEn', 'firmado', 'aprob', 'num', 'cons'])
-          && request.resource.data.estado in ['aprobado', 'devuelto'] && request.resource.data.decididoPor == correo()
+          && legRevisa(resource.data) && (resource.data.estado != 'aprobado' || resource.data.decididoPor == correo() || esAdmin()) && !(correo() in resource.data.get('colab', []))
+          && resource.data.get('nc', null) == null
+          && request.resource.data.estado in ['aprobado', 'devuelto']
           && (resource.data.estado != 'aprobado' || request.resource.data.estado == 'aprobado' || esAdmin())
           && ((request.resource.data.get('num', 0) == resource.data.get('num', 0) && request.resource.data.get('cons', '') == resource.data.get('cons', '')
                && (request.resource.data.estado != 'aprobado' || resource.data.get('num', 0) > 0))
@@ -125,7 +130,7 @@ service cloud.firestore {
         || (!('ruta' in resource.data) && aprobador() && resource.data.email != correo() && !(correo() in resource.data.get('colab', [])) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado', 'nota', 'decididoPor', 'decididoEn', 'firmado', 'aprob'])
           && request.resource.data.estado in ['aprobado', 'devuelto'] && request.resource.data.decididoPor == correo()
           && (resource.data.estado != 'aprobado' || request.resource.data.estado == 'aprobado' || esAdmin()))
-        || (contador() && resource.data.estado == 'aprobado' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nc'])
+        || (resource.data.estado == 'aprobado' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nc']) && contador()
           && (!('ruta' in resource.data) || resource.data.get('nc', null) == null || esAdmin())
           && request.resource.data.nc.num is string && request.resource.data.nc.num.size() > 0 && request.resource.data.nc.num.size() <= 40
           && request.resource.data.nc.por == correo());
@@ -134,8 +139,11 @@ service cloud.firestore {
     }
     // v1.20: quién revisa cada ruta (lo arma la app del administrador en config/empresa); por defecto la líder administrativa
     function legRevisa(d) {
-      return esAdmin() || (permitido() && correo() == get(/databases/$(database)/documents/config/empresa).data
-        .get('revLegDe', { 'adm': 'administracion@sistronic.com.co', 'ing': 'administracion@sistronic.com.co' }).get(d.ruta, ''));
+      return esAdmin() || (permitido() && correo() in revLegLista(d.ruta));
+    }
+    // 1.79: varias personas por ruta (revLegTodos); si todavía no está guardada, la única de antes (revLegDe)
+    function revLegLista(r) {
+      return empresa().get('revLegTodos', {}).get(r, [empresa().get('revLegDe', { 'adm': 'administracion@sistronic.com.co', 'ing': 'administracion@sistronic.com.co' }).get(r, '')]);
     }
     // El consecutivo LG que toma la legalización es el que sube en config/consecutivosLeg en la misma escritura
     function lgTomado(id, d) {
@@ -165,23 +173,27 @@ service cloud.firestore {
         && ((d.paso == 1 && d.get('lider', '') == liderDe(correo())) || (d.paso == 2 && esLider(correo()))));
     }
     function liderSol(d) { return d.get('lider', liderDe(d.email)); }
+    // 1.79: aprueba el paso 1 cualquiera de la lista del perfil de quien pide (aprobDe; aprobBase si no tiene perfil). Sin listas guardadas, el líder del envío
+    function apruebaPaso1(d) {
+      return 'aprobDe' in empresa() ? correo() in empresa().aprobDe.get(d.email, empresa().get('aprobBase', [])) : (liderSol(d) != '' && liderSol(d) == correo());
+    }
     function noFirmoPaso1(d) { return d.get('aprob1', null) == null || d.aprob1.get('por', '') != correo(); }
     // Solicitudes de viáticos FO-AD-02 (v78): la crea quien la pide; la aprueban o devuelven el líder (paso 1) y Administración (paso 2).
     // El trabajador puede corregirla o anularla mientras esté pendiente o devuelta, y marcar el viaje y los archivos cuando ya está aprobada.
     match /solicitudes/{id} {
-      allow read: if lector() || (permitido() && (resource.data.email == correo() || liderSol(resource.data) == correo()));
+      allow read: if lector() || (permitido() && (resource.data.email == correo() || liderSol(resource.data) == correo() || apruebaPaso1(resource.data)));
       allow create: if permitido() && request.resource.data.email == correo() && id.split('__')[0] == correo()
         && request.resource.data.estado == 'pendiente' && pasoOk(request.resource.data)
         && getAfter(/databases/$(database)/documents/config/consecutivos).data.get('ult', '') == id
         && getAfter(/databases/$(database)/documents/config/consecutivos).data.sv == request.resource.data.num;
-      allow update: if (permitido() && resource.data.email == correo() && request.resource.data.email == correo()
+      allow update: if (resource.data.email == correo() && permitido() && request.resource.data.email == correo()
           && ((resource.data.estado in ['pendiente', 'devuelto'] && request.resource.data.consecutivo == resource.data.consecutivo
                && request.resource.data.get('num', 0) == resource.data.get('num', 0)
                && (request.resource.data.estado == 'anulado' || (request.resource.data.estado == 'pendiente' && pasoOk(request.resource.data))))
             || (resource.data.estado == 'aprobado' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['viajeCreado', 'arch']))))
         // Paso 1: el líder del área de quien pide, o el administrador principal. Aprueba (sigue pendiente, pasa al paso 2 con su firma en aprob1) o devuelve.
         || (resource.data.email != correo() && resource.data.estado == 'pendiente' && resource.data.get('paso', 1) == 1
-          && (esAdmin() || (permitido() && liderSol(resource.data) != '' && liderSol(resource.data) == correo()))
+          && (esAdmin() || (permitido() && apruebaPaso1(resource.data)))
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado', 'paso', 'nota', 'decididoPor', 'decididoEn', 'aprob1', 'aj', 'totalAprobado'])
           && request.resource.data.decididoPor == correo()
           && ((request.resource.data.estado == 'pendiente' && request.resource.data.paso == 2 && request.resource.data.aprob1.por == correo())

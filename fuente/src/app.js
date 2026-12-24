@@ -658,7 +658,7 @@ function notiLegs(o) {
   // v1.20: Administración (nota contable) se entera de las revisadas que no tienen nota
   if (esConta()) notiRevisar('legsNC', Object.values(o).filter(x => x.ruta && x.estado === 'aprobado' && !(x.nc && x.nc.num) && x.email !== yo).map(x => ({ id: 'N' + x._id, key: 'r' + (x.decididoEn || '') + (x.cons || ''), t: x.decididoEn, titulo: `🧾 Legalización${x.cons ? ' ' + x.cons : ''} de ${notiNombre(x)} lista para nota contable`, cuerpo: [notiLegTitulo(x), 'Toque para poner la nota contable'].filter(Boolean).join(' · '), ir: { panel: 'leg', id: x._id } })));
   if (!puede('apL')) return;
-  notiRevisar('legs', Object.values(o).filter(x => x.estado === 'pendiente' && x.email !== yo && !(x.colab || []).includes(yo) && (!x.ruta || revLegDe()[x.ruta] === yo)).map(x => ({ id: 'L' + x._id, key: 'p' + (x.enviadoMs || x.enviado), t: x.enviado, titulo: `✅ ${notiNombre(x)} envió una legalización`, cuerpo: [notiLegTitulo(x), 'Toque para revisarla y aprobarla'].filter(Boolean).join(' · '), ir: { panel: 'leg', id: x._id } })));
+  notiRevisar('legs', Object.values(o).filter(x => x.estado === 'pendiente' && x.email !== yo && !(x.colab || []).includes(yo) && (!x.ruta || (revLegTodos()[x.ruta] || []).includes(yo))).map(x => ({ id: 'L' + x._id, key: 'p' + (x.enviadoMs || x.enviado), t: x.enviado, titulo: `✅ ${notiNombre(x)} envió una legalización`, cuerpo: [notiLegTitulo(x), 'Toque para revisarla y aprobarla'].filter(Boolean).join(' · '), ir: { panel: 'leg', id: x._id } })));
 }
 function notiSols(o) {
   if (!puede('apS')) return; const yo = correoActual();
@@ -4873,6 +4873,9 @@ const duenoFicha = f => String((f.d && f.d.email) || (f.dueño && f.dueño.email
    queda bloqueada (estado 'aprobado'). 3) Cerrada: Administración (permiso de nota contable) pone la nota contable. El recuadro APROBADO queda vacío. */
 const REV_LEG_BASE = 'administracion@sistronic.com.co';
 const revLegDe = () => central().revLegDe || { adm: REV_LEG_BASE, ing: REV_LEG_BASE };
+// 1.79: todas las personas que revisan cada ruta (basta con que una dé Revisado). revLegDe queda con la primera de cada lista
+const revLegTodos = () => central().revLegTodos || Object.fromEntries(Object.entries(revLegDe()).map(([k, e]) => [k, [e]]));
+const nombresO = l => (l || []).map(nombreCorto).join(' o ');
 const legRutaDe = ants => { const l = (ants || []).filter(a => Number(a.valor) > 0); return l.length && l.every(a => a.destino === 'tarjeta') ? 'ing' : 'adm'; };
 const RUTA_LEG = { adm: 'Anticipo a la cuenta del empleado o sin anticipo', ing: 'Anticipo a la tarjeta de ingeniería', com: 'Perfil Comercial' };
 // 1.51: perfil Comercial (por su nombre; "Líder comercial" no entra). Su ruta 'com' solo se usa cuando la base central ya la tiene guardada
@@ -4880,19 +4883,21 @@ const RUTA_LEG = { adm: 'Anticipo a la cuenta del empleado o sin anticipo', ing:
 function esComercialId(id, defs) { return !!id && id !== 'admin' && /^\s*comercial(es)?\s*$/i.test(String(((defs || defsPerfiles())[id] || {}).nombre || '')); }
 function idComercial(defs) { for (const [id, x] of Object.entries(defs || {})) if (x && esComercialId(id, defs)) return id; return ''; }
 const revComSrv = () => { try { return localStorage.getItem('central:revCom') || ''; } catch { return ''; } };
-const legRevCom = email => { email = String(email || '').toLowerCase(); const c = revLegDe().com || ''; return c && c !== email && esComercialId(rolDeCorreo(email)) && revComSrv() === c ? c : ''; };
+const legRevCom = email => { email = String(email || '').toLowerCase(); const c = revLegDe().com || '', otros = (revLegTodos().com || []).filter(e => e !== email); return c && otros.length && esComercialId(rolDeCorreo(email)) && revComSrv() === c ? otros[0] : ''; };
 // Al enviar se confirma contra config/empresa del servidor (lo que leen las reglas): si allá el revisor de Comercial es otro o no está, sigue por el anticipo
 async function legRutaPara(email, ants) {
-  const c = legRevCom(email); if (!c) return legRutaDe(ants);
-  try { const sn = await conTope(FBX.M.getDocFromServer(FBX.M.doc(FBX.db, 'config', 'empresa')), 6000); const srv = sn && sn.exists() ? ((sn.data() || {}).revLegDe || {}).com || '' : '';
+  if (!legRevCom(email)) return legRutaDe(ants);
+  try { const sn = await conTope(FBX.M.getDocFromServer(FBX.M.doc(FBX.db, 'config', 'empresa')), 6000); const cs = (sn && sn.exists() && sn.data()) || {}, srv = (cs.revLegDe || {}).com || '', lst = (cs.revLegTodos || {}).com || [srv];
     try { localStorage.setItem('central:revCom', srv); } catch {}
-    if (srv === c) return 'com'; } catch (e) { console.warn('revisor de Comercial en el servidor', e); }
+    if (srv && srv === revLegDe().com && lst.some(e => e && e !== String(email || '').toLowerCase())) return 'com'; } catch (e) { console.warn('revisor de Comercial en el servidor', e); }
   return legRutaDe(ants);
 }
-const legRevisor = f => f && f.ruta ? revLegDe()[f.ruta] || '' : '';
+const legRevisores = f => (f && f.ruta && revLegTodos()[f.ruta]) || [];
+// Los que la pueden revisar de verdad: sin el dueño ni quien colaboró en el viaje
+const legRevisoresDe = f => legRevisores(f).filter(e => e !== duenoFicha(f) && !(f.colab || []).includes(e));
 const legCerrada = f => !!(f && f.ruta && f.p.estado === 'aprobado' && f.nc && f.nc.num);
 // ¿Le toca a esta persona revisarla? (las enviadas antes de v1.20, sin ruta, las aprueba cualquier aprobador, como antes)
-const legMeToca = (f, yo) => f.p.estado === 'pendiente' && duenoFicha(f) !== yo && !(f.colab || []).includes(yo) && (f.ruta ? legRevisor(f) === yo : puede('apL'));
+const legMeToca = (f, yo) => f.p.estado === 'pendiente' && duenoFicha(f) !== yo && !(f.colab || []).includes(yo) && (f.ruta ? legRevisores(f).includes(yo) : puede('apL'));
 const legEst = f => f.ruta && f.p.estado === 'aprobado' ? (legCerrada(f) ? ['Cerrada', 'st-LEGALIZADO'] : ['Revisada', 'st-LEGALIZADO']) : ADM_EST[f.p.estado];
 const admPend = () => puede('apL') ? ADM.fichas.filter(f => legMeToca(f, correoActual())).length : 0;
 // Contabilidad: legalizaciones aprobadas que todavía no tienen nota contable
@@ -4950,12 +4955,12 @@ function vAprobacionesLeg() {
   <div class="adm-bar"><span class="hint" style="margin:0">${ADM.cargando ? '<span class="spin"></span> Actualizando…' : ADM.fecha ? 'Actualizado ' + fmtFH(new Date(ADM.fecha).toISOString()).slice(-5) : ''}</span><button class="btn" data-act="adm-recargar" ${ADM.cargando ? 'disabled' : ''}>↻ Actualizar</button></div>`;
   if (ADM.error === 'auth') h += `<div class="note">Hay que volver a conectar su cuenta de Google. <button class="btn primary" data-act="adm-login" style="margin-top:6px">Volver a entrar</button></div>`;
   else if (ADM.error) h += `<div class="note">⚠ ${esc(ADM.error)}</div>`;
-  if (!lista.length && !ADM.cargando) h += `<div class="empty">${ADM.filtro === 'sinnc' ? 'Todas las legalizaciones aprobadas tienen nota contable. 🎉' : ADM.filtro === 'pendiente' ? 'No tiene legalizaciones por revisar. 🎉<br><small>Aquí aparecen las que le tocan: ' + (Object.entries(revLegDe()).filter(([, e]) => e === correoActual()).map(([k]) => k === 'ing' ? 'el anticipo en la tarjeta de ingeniería' : k === 'com' ? 'las del perfil Comercial' : 'el anticipo en la cuenta del empleado (o sin anticipo)').join(' y ') || 'la ruta que le asignen') + '.</small>' : 'No hay legalizaciones en esta lista.'}</div>`;
+  if (!lista.length && !ADM.cargando) h += `<div class="empty">${ADM.filtro === 'sinnc' ? 'Todas las legalizaciones aprobadas tienen nota contable. 🎉' : ADM.filtro === 'pendiente' ? 'No tiene legalizaciones por revisar. 🎉<br><small>Aquí aparecen las que le tocan: ' + (Object.entries(revLegTodos()).filter(([, l]) => l.includes(correoActual())).map(([k]) => k === 'ing' ? 'el anticipo en la tarjeta de ingeniería' : k === 'com' ? 'las del perfil Comercial' : 'el anticipo en la cuenta del empleado (o sin anticipo)').join(' y ') || 'la ruta que le asignen') + '.</small>' : 'No hay legalizaciones en esta lista.'}</div>`;
   h += `<div class="list adm-list">${lista.map(f => { const d = f.d, p = f.p; return `<button class="item adm-item" data-act="adm-abrir" data-id="${esc(f.id)}">
     <span class="t">${esc(d.trabajador || f.dueño.displayName || d.email)}</span><span class="a num">${fmtCOP(d.total)}</span>
     <span class="s">${esc(tituloFicha(d))}</span><span class="s" style="text-align:right">Saldo ${fmtCOP(d.saldo)}</span>
     <span class="s" style="grid-column:1/-1">${esc(d.tipoLeg)} · ${fechaCorta(d.inicio)} a ${fechaCorta(d.fin)}</span>
-    <span class="s" style="grid-column:1/-1;margin-top:3px"><span class="chip ${legEst(f)[1]}">${legEst(f)[0].toUpperCase()}</span>${f.cons ? ` <b>${esc(f.cons)}</b>` : ''} ${p.estado === 'pendiente' ? (f.ruta && legRevisor(f) !== yo ? `La revisa ${esc(nombreCorto(legRevisor(f)))} · ` : '') + 'Enviada ' + fmtFH(p.enviado) + (Number(p.envios) > 1 ? ` · <b>reenvío ${p.envios}</b>` : '') : fmtFH(p.decididoEn) + (p.decididoPor ? ' por ' + esc(p.decididoPor.split('@')[0]) : '')}${p.estado === 'aprobado' && esConta() ? (f.nc && f.nc.num ? ` · <b>🧾 NC ${esc(f.nc.num)}</b>` : ' · <b style="color:var(--amber)">Sin nota contable</b>') : ''}${p.estado === 'pendiente' && esAdmin() && duenoFicha(f) === correoActual() ? ' · <b>es suya</b>' : ''}</span>${fichaFuera(f).length ? `<span class="s fuera-txt" style="grid-column:1/-1">⛔ <b>${fichaFuera(f).length === 1 ? '1 factura' : fichaFuera(f).length + ' facturas'} fuera del mes</b></span>` : ''}</button>`; }).join('')}</div>`;
+    <span class="s" style="grid-column:1/-1;margin-top:3px"><span class="chip ${legEst(f)[1]}">${legEst(f)[0].toUpperCase()}</span>${f.cons ? ` <b>${esc(f.cons)}</b>` : ''} ${p.estado === 'pendiente' ? (f.ruta && !legRevisores(f).includes(yo) ? `La revisa ${esc(nombresO(legRevisoresDe(f)) || 'el administrador')} · ` : '') + 'Enviada ' + fmtFH(p.enviado) + (Number(p.envios) > 1 ? ` · <b>reenvío ${p.envios}</b>` : '') : fmtFH(p.decididoEn) + (p.decididoPor ? ' por ' + esc(p.decididoPor.split('@')[0]) : '')}${p.estado === 'aprobado' && esConta() ? (f.nc && f.nc.num ? ` · <b>🧾 NC ${esc(f.nc.num)}</b>` : ' · <b style="color:var(--amber)">Sin nota contable</b>') : ''}${p.estado === 'pendiente' && esAdmin() && duenoFicha(f) === correoActual() ? ' · <b>es suya</b>' : ''}</span>${fichaFuera(f).length ? `<span class="s fuera-txt" style="grid-column:1/-1">⛔ <b>${fichaFuera(f).length === 1 ? '1 factura' : fichaFuera(f).length + ' facturas'} fuera del mes</b></span>` : ''}</button>`; }).join('')}</div>`;
   return h;
 }
 // 1.27: los Excel revisados antes de la 1.26 tienen el LG en G7 (fuera del cuadro): al abrir la legalización se pasa a H7 en Drive
@@ -5040,7 +5045,7 @@ function vFichaDetalle(f) {
   if (!puede('apL')) return h;
   if (duenoFicha(f) === correoActual()) return h + (p.estado === 'pendiente' ? `<div class="note">${NADIE_PROPIO}</div>` : '');
   if ((f.colab || []).includes(correoActual())) return h + (p.estado === 'pendiente' ? `<div class="note">${NADIE_COLAB}</div>` : '');
-  if (f.ruta && p.estado === 'pendiente' && legRevisor(f) !== correoActual() && !esAdminPrincipal()) return h + `<div class="note">Esta legalización la revisa <b>${esc(nombreCorto(legRevisor(f)))}</b> (${esc(RUTA_LEG[f.ruta].toLowerCase())}).</div>`;
+  if (f.ruta && p.estado === 'pendiente' && !legRevisores(f).includes(correoActual()) && !esAdminPrincipal()) return h + `<div class="note">Esta legalización la revisa <b>${esc(nombresO(legRevisoresDe(f)) || 'el administrador')}</b> (${esc(RUTA_LEG[f.ruta].toLowerCase())}).</div>`;
   if (f.ruta && p.estado !== 'pendiente' && !esAdminPrincipal()) return h;
   if (legCerrada(f)) return h;
   if (ADM.pideFirma && !S.firma && p.estado !== 'aprobado') h += `<div class="card form" id="adm-firma"><b>Para ${f.ruta ? 'revisar' : 'aprobar'} necesita su firma</b><p class="hint" style="margin:0">Se pondrá en el recuadro <b>${f.ruta ? 'REVISADO' : 'APROBADO'}</b> del formato. Se guarda una sola vez.</p>${vFirmaCfg().replace(/<p class="hint"[^>]*>Se pone en[\s\S]*?<\/p>/, '')}</div>`;
@@ -5051,12 +5056,12 @@ function vFichaDetalle(f) {
 }
 // v1.20: recorrido de la legalización (enviada → revisada con consecutivo → cerrada con nota contable)
 function vLegRecorrido(f) {
-  const p = f.p, a = f.aprobFs || (f.d && f.d.aprobacion) || {}, rv = legRevisor(f), st = (c, t, sub) => `<div class="sr-st ${c ? 'sr-' + c : ''}"><b>${t}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
+  const p = f.p, a = f.aprobFs || (f.d && f.d.aprobacion) || {}, rv = nombresO(legRevisoresDe(f)) || 'el administrador', st = (c, t, sub) => `<div class="sr-st ${c ? 'sr-' + c : ''}"><b>${t}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
   let h = '';
   h += st('ok', 'Enviada', `${fmtFH(p.enviado)} · ${esc(RUTA_LEG[f.ruta])}`);
   if (p.estado === 'aprobado') h += st('ok', `Revisada${f.cons ? ' · ' + esc(f.cons) : ''}`, `${esc(a.nombre || nombreCorto(p.decididoPor))} · ${fmtFH(p.decididoEn)} · 🔒 bloqueada`);
   else if (p.estado === 'devuelto') h += st('no', 'Devuelta al trabajador', `${esc(nombreCorto(p.decididoPor))} · ${fmtFH(p.decididoEn)}${p.nota ? ' · Motivo: ' + esc(p.nota) : ''}`);
-  else h += st('now', 'Revisión', `Pendiente · ${esc(nombreCorto(rv))}`);
+  else h += st('now', 'Revisión', `Pendiente · ${esc(rv)}`);
   h += legCerrada(f) ? st('ok', 'Cerrada con nota contable', `NC ${esc(f.nc.num)} · ${esc(f.nc.nombre || nombreCorto(f.nc.por))} · ${fmtFH(f.nc.fecha)}`)
     : st(p.estado === 'aprobado' ? 'now' : '', 'Nota contable (Administración)', p.estado === 'aprobado' ? 'Pendiente: con la nota queda cerrada' : 'Después de revisada');
   return `<div class="card sol-rec"><div class="sr-h">RECORRIDO</div><div class="sr-tl">${h}</div></div>`;
@@ -5246,7 +5251,7 @@ async function admDecidir(estado, nota) {
   if (!puede('apL') || duenoFicha(f) === correoActual()) { toast(NADIE_PROPIO.slice(3)); return; }
   if ((f.colab || []).includes(correoActual())) { toast(NADIE_COLAB.slice(3)); return; }
   const nueva = !!(f.ruta && f.fs); // v1.20: revisión según el anticipo, con consecutivo LG
-  if (nueva && legRevisor(f) !== correoActual() && !esAdminPrincipal()) { toast(`Esta legalización la revisa ${nombreCorto(legRevisor(f))}`); return; }
+  if (nueva && !legRevisores(f).includes(correoActual()) && !esAdminPrincipal()) { toast(`Esta legalización la revisa ${nombresO(legRevisoresDe(f)) || 'el administrador'}`); return; }
   if (nueva && legCerrada(f)) { toast('Esta legalización ya está cerrada con la nota contable'); return; }
   if (nueva && !fbListo()) { toast('Sin conexión con la base central. Intente otra vez en un momento.'); return; }
   if (estado === 'aprobado' && !S.firma) { ADM.pideFirma = true; render(); setTimeout(() => $('#adm-firma')?.scrollIntoView({ block: 'center' }), 50); return; }
@@ -5254,6 +5259,10 @@ async function admDecidir(estado, nota) {
   try {
     const actual = await GW.api('GET', `${DRIVE}/${f.id}?fields=appProperties`);
     if (actual.appProperties && actual.appProperties.enviado !== f.p.enviado) { ADM.decidiendo = false; ADM.devolviendo = false; toast('El trabajador la reenvió con cambios. Revise la versión nueva.'); await admCargar(); return; }
+    if (nueva && f.p.estado === 'pendiente') { // 1.79: varias personas la pueden revisar; si otra ya decidió, no se pisa su firma
+      const sn = await FBX.M.getDocFromServer(FBX.M.doc(FBX.db, 'legalizaciones', f.fs)), y = (sn.exists() && sn.data()) || {};
+      if (y.estado && y.estado !== 'pendiente') { ADM.decidiendo = false; ADM.devolviendo = false; toast(`${nombreCorto(y.decididoPor) || 'Otra persona'} ya la ${y.estado === 'aprobado' ? 'revisó' + (y.cons ? ' (' + y.cons + ')' : '') : 'devolvió'}`, 4500); await admCargar(); render(); return; }
+    }
     const ahora = new Date().toISOString(), props = { estado, nota: (nota || '').slice(0, 100), decididoPor: correoActual(), decididoEn: ahora };
     const pf0 = perfil(), yoNombre = (pf0 && pf0.nombre) || nombreCorto(correoActual()) || correoActual();
     // v1.20: primero se toma el consecutivo en la base central (uno distinto aunque otra persona revise al mismo tiempo)
@@ -5918,6 +5927,7 @@ let CENTRAL = null;
 // v111: áreas por defecto (el administrador les pone líder y agrega otras) y quién revisa por defecto
 function areasBase() { return { ing: { nombre: 'Ingeniería', lider: '' }, com: { nombre: 'Comercial', lider: '' } }; }
 const REVISOR_BASE = 'administracion@sistronic.com.co';
+const listaCorreos = l => [...new Set((Array.isArray(l) ? l : []).map(x => String(x || '').trim().toLowerCase()).filter(correoValido))].slice(0, 20);
 function limpiarCentral(d) {
   d = d && typeof d === 'object' ? d : {};
   const o = {}, txt = (x, n) => String(x == null ? '' : x).trim().slice(0, n);
@@ -5956,7 +5966,15 @@ function limpiarCentral(d) {
   }
   // v1.21: quién aprueba las solicitudes de cada perfil (reemplaza las áreas). liderDe tiene a cada persona con perfil asignado
   // (vacío si su perfil no tiene quién la apruebe); liderBase es para quien no tiene perfil asignado (queda como Ingeniería)
-  if (d.liderPerfil && typeof d.liderPerfil === 'object') {
+  // 1.79: varias personas por perfil (aprobPerfil); basta con que una apruebe. aprobDe y aprobBase son las listas que leen las reglas;
+  // liderPerfil, liderDe y liderBase quedan con la primera, para la app y las reglas de antes
+  if (d.aprobPerfil && typeof d.aprobPerfil === 'object') {
+    o.aprobPerfil = {}; for (const [id, l] of Object.entries(d.aprobPerfil).slice(0, 40)) { const c = listaCorreos(l); if (/^[a-z0-9_]{2,24}$/.test(id) && c.length) o.aprobPerfil[id] = c; }
+    const P = o.perfiles || {}, A = o.aprobPerfil; o.aprobDe = {}; o.liderDe = {};
+    for (const [e, r] of Object.entries(P)) { o.aprobDe[e] = (A[r] || []).filter(x => x !== e); o.liderDe[e] = o.aprobDe[e][0] || ''; }
+    o.liderPerfil = Object.fromEntries(Object.entries(A).map(([id, l]) => [id, l[0]]));
+    o.aprobBase = A.ing || []; o.liderBase = o.aprobBase[0] || ''; o.lideres = [...new Set(Object.values(A).flat())];
+  } else if (d.liderPerfil && typeof d.liderPerfil === 'object') {
     o.liderPerfil = {}; for (const [id, e] of Object.entries(d.liderPerfil).slice(0, 40)) { const c = String(e || '').trim().toLowerCase(); if (/^[a-z0-9_]{2,24}$/.test(id) && correoValido(c)) o.liderPerfil[id] = c; }
     const P = o.perfiles || {}, LP = o.liderPerfil; o.liderDe = {};
     for (const [e, r] of Object.entries(P)) { const l = LP[r] || ''; o.liderDe[e] = l !== e ? l : ''; }
@@ -5964,9 +5982,13 @@ function limpiarCentral(d) {
   }
   // v1.20: quién revisa las legalizaciones según el anticipo (adm: cuenta del empleado o sin anticipo; ing: tarjeta de ingeniería)
   if (d.revLeg && typeof d.revLeg === 'object') { o.revLeg = {}; for (const k of ['adm', 'ing']) { const c = String(d.revLeg[k] || '').trim().toLowerCase(); if (correoValido(c)) o.revLeg[k] = c; } }
+  // 1.79: varias personas por ruta (revLegPers); revLeg y revLegDe quedan con la primera
+  if (d.revLegPers && typeof d.revLegPers === 'object') { o.revLegPers = {}; for (const k of ['adm', 'ing', 'com']) { const l = listaCorreos(d.revLegPers[k]); if (l.length) { o.revLegPers[k] = l; if (k !== 'com') o.revLeg = { ...(o.revLeg || {}), [k]: l[0] }; } } }
   { const r = o.revLeg || {}, a = r.adm || REV_LEG_BASE; o.revLegDe = { adm: a, ing: r.ing || a };
-    // 1.51 (pedido de Andres): las legalizaciones del perfil Comercial las revisa quien aprueba ese perfil ("Lo aprueba"), con cualquier anticipo
-    const cid = idComercial(o.perfilesDef), c = cid && o.liderPerfil ? o.liderPerfil[cid] || '' : ''; if (c) o.revLegDe.com = c; }
+    const p = o.revLegPers || {}, la = p.adm || [a]; o.revLegTodos = { adm: la, ing: p.ing || (r.ing ? [r.ing] : la) };
+    // 1.79 (pedido de Andres): las legalizaciones del perfil Comercial, con cualquier anticipo, las revisa Administración (quien revisa las del
+    // anticipo a la cuenta) o las personas que se elijan aquí (revLegPers.com). Al líder comercial solo le llegan las solicitudes (antes, 1.51, también estas)
+    if (idComercial(o.perfilesDef)) { o.revLegTodos.com = p.com || la; o.revLegDe.com = o.revLegTodos.com[0]; } }
   // 1.62: las áreas viejas solo cuentan si todavía no se eligió aprobador por perfil; antes borraban liderDe y todo caía en liderBase (el líder de Ingeniería)
   if (!o.liderPerfil && (o.areas || o.areaDe)) {
     const A = o.areas || areasBase(); o.liderDe = {};
@@ -6161,9 +6183,15 @@ async function fbConectar() {
 function fbReintentar() { if (FBX.estado === 'permisos' && FBX.M && FBX.auth && FBX.auth.currentUser) { FBX.estado = 'ok'; fbEscuchar(); fbPublicarUsuario(true); } else if (!fbListo()) fbConectar(); }
 function fbParar() { for (const f of FBX.subs) { try { f(); } catch {} } FBX.subs = []; colabParar(); FBX.usr = null; FBX.remotoAct = undefined; FBX.recs = {}; FBX.recsListo = false; FBX.usrH = ''; FBX.accesoH = ''; }
 function fbSalir() { try { pushSalir(); } catch {} fbParar(); FBX.estado = ''; FBX.email = ''; try { if (FBX.auth) FBX.M.signOut(FBX.auth); } catch {} }
+// 1.79: las legalizaciones de comerciales pasan solas a su revisor de ahora (también las pendientes): la app del administrador lo deja en la base central
+async function revComAlDia() {
+  const srv = FBX.remotoCfg, c = central().revLegTodos || {}; if (FBX.comHecho || !srv || !fbListo() || !c.com || String(srv.actualizado || '') !== centralAct()) return;
+  if (((srv.revLegTodos || {}).com || []).join() === c.com.join() && (srv.revLegDe || {}).com === c.com[0]) return;
+  FBX.comHecho = true; try { await guardarCentralFB({}); if (tab === 'admin') render(); } catch (e) { FBX.comHecho = false; console.warn('revisor de comerciales', e); }
+}
 function fbEscuchar() {
   fbParar(); const M = FBX.M, db = FBX.db;
-  FBX.subs.push(M.onSnapshot(M.doc(db, 'config', 'empresa'), d => { FBX.remotoAct = d.exists() ? String(d.data().actualizado || '') : ''; FBX.remotoCfg = d.exists() ? d.data() : null; if (d.exists()) fbAplicarCentral(d.data()); try { notiEncuesta(); } catch (e) { console.error(e); } if (esAdminPrincipal()) fbSubirConfig(); }, fbFallo));
+  FBX.subs.push(M.onSnapshot(M.doc(db, 'config', 'empresa'), d => { FBX.remotoAct = d.exists() ? String(d.data().actualizado || '') : ''; FBX.remotoCfg = d.exists() ? d.data() : null; if (d.exists()) fbAplicarCentral(d.data()); try { notiEncuesta(); } catch (e) { console.error(e); } if (esAdminPrincipal()) { fbSubirConfig(); revComAlDia(); } }, fbFallo));
   if (esAdminPrincipal() || puede('usr') || veAnticipos() || vePagos()) FBX.subs.push(M.onSnapshot(M.collection(db, 'usuarios'), sn => fbUsuarios(sn).catch(console.error), fbFallo));
   FBX.subs.push(M.onSnapshot(M.doc(db, 'config', 'avisos'), d => { PUSH.cfg = d.exists() ? d.data() : null; PUSH.leida = true; dirPublicar(); pushConectar(); }, e => console.warn('avisos', e && e.code))); // 1.59
   fbEscucharDatos(); fbEscucharMisLegs(); fbEscucharMisSols(); colabEscuchar(); cliEscuchar();
@@ -6380,9 +6408,14 @@ async function fsPublicarLeg(datos, fichaId, driveId) {
   } catch (e) { console.warn('legalización en la base central', e); }
 }
 // Aprobadores: todas las legalizaciones, en vivo
+// 1.79: al darle a alguien un perfil que aprueba con la app abierta, el permiso del servidor llega un momento después: se vuelve a intentar
+function panelReintentar(e) {
+  if (!e || e.code !== 'permission-denied' || !tienePanel() || FBX.panelT || (FBX.panelN = (FBX.panelN || 0) + 1) > 4) return;
+  FBX.panelT = setTimeout(() => { FBX.panelT = 0; if (fbListo() && tienePanel()) fbEscuchar(); }, 1500 * FBX.panelN);
+}
 function fbEscucharLegs() {
   const M = FBX.M; ADM.fsLegs = {};
-  FBX.subs.push(M.onSnapshot(M.collection(FBX.db, 'legalizaciones'), sn => { const o = {}; sn.forEach(d => { o[d.id] = { ...d.data(), _id: d.id }; }); ADM.fsLegs = o; admUnir(); try { notiLegs(o); } catch (e) { console.error(e); } ADM.fecha = Date.now(); if (modoAdmin || (tab === 'admin' && (admVista === 'anticipos' || admVista === 'pagos'))) render(); else pintarAdmSwitch(); }, e => console.warn('legalizaciones', e)));
+  FBX.subs.push(M.onSnapshot(M.collection(FBX.db, 'legalizaciones'), sn => { const o = {}; sn.forEach(d => { o[d.id] = { ...d.data(), _id: d.id }; }); ADM.fsLegs = o; admUnir(); try { notiLegs(o); } catch (e) { console.error(e); } ADM.fecha = Date.now(); if (modoAdmin || (tab === 'admin' && (admVista === 'anticipos' || admVista === 'pagos'))) render(); else pintarAdmSwitch(); }, e => { console.warn('legalizaciones', e); panelReintentar(e); }));
 }
 // Trabajador: decisiones de sus legalizaciones, en vivo
 // 1.55: el saldo disponible del Inicio depende de las legalizaciones y pagos propios (cruce del saldo a favor)
@@ -7247,26 +7280,40 @@ async function cfgResubir() {
   toast(FBX.cfgErr ? 'La base central no lo aceptó: ' + FBX.cfgErr : 'Guardado otra vez en la base central', 5000); render();
 }
 // 1.52: personas del perfil a las que la base central (lo que revisan las reglas) les asigna otro aprobador
-function difServidor(id, l) {
+function difServidor(id) {
   const S = FBX.remotoCfg; if (!S || !fbListo()) return '';
-  const P = perfilesMapa(), mal = Object.keys(P).filter(e => P[e] === id && e !== l && liderServidor(S, e) !== l);
+  const P = perfilesMapa(), ig = l => [...l].sort().join(), mal = Object.keys(P).filter(e => P[e] === id && !aprobPerfilLista(id).includes(e) && ig(lideresServidor(S, e)) !== ig(solLideres({ email: e })));
   if (!mal.length) return '';
-  const otros = [...new Set(mal.map(e => liderServidor(S, e)))];
-  return `<p class="hint" style="margin:0;color:#b42318">⚠ En la base central ${mal.length === 1 ? esc(nombreCorto(mal[0])) + ' todavía tiene' : mal.length + ' personas todavía tienen'} como aprobador a <b>${esc(otros.map(e => e ? nombreCorto(e) : 'nadie').join(', '))}</b>. Toque "Volver a guardar en la base central".</p><button class="btn" data-act="cfg-resubir" style="margin-top:4px">Volver a guardar en la base central</button>`;
+  const otros = [...new Set(mal.map(e => nombresO(lideresServidor(S, e)) || 'nadie'))];
+  return `<p class="hint" style="margin:0;color:#b42318">⚠ En la base central ${mal.length === 1 ? esc(nombreCorto(mal[0])) + ' todavía tiene' : mal.length + ' personas todavía tienen'} como aprobador a <b>${esc(otros.join(', '))}</b>. Toque "Volver a guardar en la base central".</p><button class="btn" data-act="cfg-resubir" style="margin-top:4px">Volver a guardar en la base central</button>`;
 }
+// 1.79: lista de personas que aprueban o revisan algo (con Quitar y Agregar); min = las que deben quedar
+function vListaAprob({ titulo, lista, todos, dis, perm, quitar, agregar, vacio, min }) {
+  const falta = e => e !== ADMIN_CORREO && !permisosDe(e)[perm];
+  return `<div class="field aprob-varios"><span>${titulo}</span><div class="aprob-list">${lista.map(e => `<div class="aprob-row"><span><b>${esc(nombreCorto(e))}</b><br><small>${esc(e)}</small>${falta(e) ? `<br><small style="color:#b42318">⚠ Su perfil (${esc(nombrePerfil(rolDeCorreo(e)))}) no ${perm === 'apS' ? 'aprueba solicitudes' : 'revisa legalizaciones'}: cámbiele el perfil en Personas o actívelo en Perfiles.</small>` : ''}</span>${lista.length > min ? `<button type="button" class="btn danger" ${quitar} data-e="${esc(e)}" aria-label="Quitar a ${esc(nombreCorto(e))}" ${dis}>Quitar</button>` : ''}</div>`).join('') || `<p class="hint" style="margin:0">${vacio}</p>`}</div></div>
+    <label class="field"><span>Agregar persona</span><select ${agregar} ${dis}><option value="">Elegir persona…</option>${optPersona('', todos.filter(e => !lista.includes(e)))}</select></label>`;
+}
+// Las listas de hoy de todos los perfiles, con una cambiada
+const aprobPerfilLista = id => { const C = central(); return C.aprobPerfil ? C.aprobPerfil[id] || [] : [(C.liderPerfil || {})[id]].filter(Boolean); };
+function guardarAprobPerfil(id, l, msg) {
+  const A = {}; for (const k of Object.keys(central().aprobPerfil || central().liderPerfil || {})) A[k] = aprobPerfilLista(k);
+  A[id] = l; return guardarAreas({ aprobPerfil: A }, msg);
+}
+const guardarRevLeg = (k, l, msg) => guardarAreas({ revLegPers: { ...(central().revLegPers || {}), adm: revLegTodos().adm, ing: revLegTodos().ing, [k]: l } }, msg);
+const RUTA_TXT = k => k === 'com' ? 'cualquier anticipo del perfil Comercial' : k === 'ing' ? 'anticipo a la tarjeta de ingeniería' : 'anticipo a la cuenta del empleado o sin anticipo';
 function vAdmAreas() {
-  const todos = correosConocidos(), ocup = areaEstado && areaEstado.estado === 'guardando', dis = ocup ? 'disabled' : '', LP = central().liderPerfil || {}, D = defsPerfiles();
-  let h = `<h2>Quién aprueba las solicitudes</h2><p class="hint" style="margin:0 0 10px">Cada solicitud de viáticos llega primero a quien aprueba el <b>perfil</b> de quien la pide (y a usted). Después pasa a la <b>revisión final</b>, y con esa firma queda aprobada. Si quien pide es líder, va directo a la revisión final. Nadie aprueba lo suyo y la misma persona no firma los dos pasos.</p>`;
+  const todos = correosConocidos(), ocup = areaEstado && areaEstado.estado === 'guardando', dis = ocup ? 'disabled' : '', D = defsPerfiles();
+  let h = `<h2>Quién aprueba las solicitudes</h2><p class="hint" style="margin:0 0 10px">Cada solicitud de viáticos llega primero a quienes aprueban el <b>perfil</b> de quien la pide (y a usted). Si hay varias personas, les llega a todas y <b>basta con que una apruebe</b>. Después pasa a la <b>revisión final</b>, y con esa firma queda aprobada. Si quien pide es líder, va directo a la revisión final. Nadie aprueba lo suyo y la misma persona no firma los dos pasos.</p>`;
   if (areaEstado) h += `<div class="note ${areaEstado.estado === 'ok' ? 'ok' : ''}">${areaEstado.estado === 'guardando' ? '<span class="spin"></span> Guardando…' : esc(areaEstado.msg)}</div>`;
   if (FBX.cfgErr) h += `<div class="note" style="border-color:#b42318">⚠ <b>La base central no recibió sus últimos cambios.</b> Mientras tanto las solicitudes siguen llegando a quien estaba antes.<br><small>${esc(FBX.cfgErr)} · tamaño de la configuración: ${Math.round(JSON.stringify(central()).length / 1024)} KB</small><div class="row" style="margin-top:6px"><button class="btn" data-act="cfg-resubir" ${dis}>Volver a guardar en la base central</button></div></div>`;
   if (!porPerfil()) h += `<div class="note">Todavía se usan las áreas de antes. Al elegir quién aprueba un perfil, las áreas dejan de usarse.</div>`;
   h += `<p class="hint" style="margin:0 0 8px">Quien aprueba algún perfil es líder: sus propias solicitudes van directo a la revisión final.</p>`;
   for (const [id, x] of Object.entries(D)) {
     if (id === 'admin') continue;
-    const n = cuantosPerfil(id), l = LP[id] || '', pide = !!(x.p || {}).sol;
+    const n = cuantosPerfil(id), l = aprobPerfilLista(id), pide = !!(x.p || {}).sol;
     h += `<div class="card form area-card"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:nowrap"><b>${esc(x.nombre)}</b><span class="chip st-SIS">${n} persona${n === 1 ? '' : 's'}</span></div>
-      <label class="field"><span>Lo aprueba</span><select data-lider-perfil="${esc(id)}" ${dis}><option value="">— Nadie: solo usted —</option>${optPersona(l, [...new Set([l, ...todos])].filter(Boolean))}</select></label>
-      ${difServidor(id, l)}${l && l !== ADMIN_CORREO && !permisosDe(l).apS ? `<p class="hint" style="margin:0;color:#b42318">⚠ ${esc(nombreCorto(l))} no tiene un perfil que apruebe solicitudes. Al guardar se le pone el perfil Líder.</p>` : ''}${pide ? '' : '<p class="hint" style="margin:0">Hoy este perfil no tiene activado pedir viáticos (se activa en Perfiles).</p>'}</div>`;
+      ${vListaAprob({ titulo: l.length > 1 ? 'Lo aprueban' : 'Lo aprueba', lista: l, todos, dis, perm: 'apS', quitar: `data-act="perf-aprob-quitar" data-id="${esc(id)}"`, agregar: `data-aprob-agregar="${esc(id)}"`, vacio: 'Nadie más: solo usted.', min: 0 })}
+      ${difServidor(id)}${pide ? '' : '<p class="hint" style="margin:0">Hoy este perfil no tiene activado pedir viáticos (se activa en Perfiles).</p>'}</div>`;
   }
   const R = revFijosLista(), RP = revPerfilesLista(), P = perfilesMapa();
   h += `<div class="card form"><b>Revisión final (Administración)</b><p class="hint" style="margin:0">Revisa todas las solicitudes después del líder y firma en REVISÓ. Usted también puede hacer cualquiera de los dos pasos.</p>
@@ -7276,19 +7323,10 @@ function vAdmAreas() {
     <div class="list">${R.length ? '' : '<div class="item"><span class="s">Ninguna fuera de los perfiles marcados.</span></div>'}${R.map(e => `<div class="item"><span class="t">${esc(nombreCorto(e))}</span><span class="a">${R.length > 1 || RP.length ? `<button class="btn" data-act="rev-quitar" data-e="${esc(e)}" ${dis}>Quitar</button>` : ''}</span><span class="s" style="grid-column:1/-1">${esc(e)}${permisosDe(e).apS ? '' : ' · <b style="color:#b42318">⚠ su perfil no aprueba solicitudes</b>'}</span></div>`).join('')}</div>
     <label class="field"><span>Agregar a la revisión final</span><select data-rev-agregar="1" ${dis}><option value="">Elegir persona…</option>${optPersona('', todos.filter(e => !R.includes(e)))}</select></label></div>`;
   // v1.20: quién revisa las legalizaciones según el anticipo
-  { const RL = revLegDe(), sel = (k, t, sub) => `<label class="field"><span>${t}</span><select data-rev-leg="${k}" ${dis}>${optPersona(RL[k], [...new Set([RL[k], ...todos])].filter(Boolean))}</select></label><p class="hint" style="margin:-4px 0 6px">${sub}${RL[k] && RL[k] !== ADMIN_CORREO && !permisosDe(RL[k]).apL ? ' <b style="color:#b42318">⚠ Esta persona no tiene un perfil que revise legalizaciones.</b>' : ''}</p>`;
-    h += `<h2>Revisión de legalizaciones</h2><div class="card form"><p class="hint" style="margin:0">Al dar <b>Revisado</b>, la firma queda en el recuadro REVISADO, la app pone el consecutivo <b>LG</b> que sigue y la legalización queda bloqueada. Después Administración pone la nota contable y queda cerrada.</p>
-    ${vRevCom()}${sel('adm', '💳 Anticipo a la cuenta del empleado, mezclado o sin anticipo', 'Por ejemplo, la líder administrativa.' + (idComercial(D) ? ' Menos las del perfil Comercial.' : ''))}${sel('ing', '🛠️ Anticipo solo a la tarjeta de ingeniería', 'Por ejemplo, el líder de ingeniería.' + (idComercial(D) ? ' Menos las del perfil Comercial.' : ''))}</div>`; }
+  { const RL = revLegTodos(), sel = (k, t, sub) => `<div class="leg-ruta" data-ruta="${k}"><b>${t}</b><p class="hint" style="margin:2px 0 6px">${sub}</p>${vListaAprob({ titulo: RL[k].length > 1 ? 'Las revisan' : 'Las revisa', lista: RL[k], todos, dis, perm: 'apL', quitar: `data-act="rev-leg-quitar" data-id="${k}"`, agregar: `data-rev-leg-agregar="${k}"`, vacio: '', min: 1 })}</div>`;
+    h += `<h2>Revisión de legalizaciones</h2><div class="card form"><p class="hint" style="margin:0">Si hay varias personas, les llega a todas y <b>basta con que una la revise</b>. Al dar <b>Revisado</b>, la firma queda en el recuadro REVISADO, la app pone el consecutivo <b>LG</b> que sigue y la legalización queda bloqueada. Después Administración pone la nota contable y queda cerrada.</p>
+    ${idComercial(D) ? sel('com', `🤝 Legalizaciones del perfil ${esc(D[idComercial(D)].nombre)} (con cualquier anticipo)`, 'Por ejemplo, la líder administrativa. A quien aprueba las solicitudes de ese perfil no le llegan, a menos que lo agregue aquí.') : ''}${sel('adm', '💳 Anticipo a la cuenta del empleado, mezclado o sin anticipo', 'Por ejemplo, la líder administrativa.' + (idComercial(D) ? ' Menos las del perfil Comercial.' : ''))}${sel('ing', '🛠️ Anticipo solo a la tarjeta de ingeniería', 'Por ejemplo, el líder de ingeniería.' + (idComercial(D) ? ' Menos las del perfil Comercial.' : ''))}</div>`; }
   return h;
-}
-// 1.51: las legalizaciones del perfil Comercial van a quien aprueba ese perfil, sin importar de dónde salió el anticipo
-function vRevCom() {
-  const D = defsPerfiles(), cid = idComercial(D); if (!cid) return '';
-  const c = revLegDe().com || '', listo = c && revComSrv() === c, dis = areaEstado && areaEstado.estado === 'guardando' ? 'disabled' : '';
-  return `<div class="leg-com"><b>🤝 Legalizaciones del perfil ${esc(D[cid].nombre)} (con cualquier anticipo)</b>
-    <p class="hint" style="margin:2px 0 0">${c ? `Las revisa <b>${esc(nombreCorto(c))}</b>, que es quien aprueba las solicitudes de ese perfil (arriba, en "Lo aprueba"). Nunca van al líder de ingeniería.` : `Elija arriba quién aprueba el perfil ${esc(D[cid].nombre)}: esa persona revisará también sus legalizaciones. Mientras no haya nadie, siguen según el anticipo.`}
-    ${c && c !== ADMIN_CORREO && !permisosDe(c).apL ? ' <b style="color:#b42318">⚠ Esta persona no tiene un perfil que revise legalizaciones.</b>' : ''}</p>
-    ${c && !listo ? `<div class="note" style="margin:6px 0 0">Falta guardarlo en la base central para que empiece a funcionar. <button class="btn primary" data-act="rev-com-activar" ${dis}>Activar</button></div>` : ''}</div>`;
 }
 function vAreaSel(email) {
   if (email === ADMIN_CORREO) return '';
@@ -7302,8 +7340,8 @@ async function guardarAreas(parcial, msg) {
     const base = { areas: areasCfg(), areaDe: central().areaDe || {}, revisores: revFijosLista() };
     await guardarCentral({ ...base, ...parcial });
     // Quien queda de líder o en la revisión final necesita un perfil que apruebe solicitudes
-    const nuevos = [...(porPerfil() ? Object.values(central().liderPerfil || {}) : Object.values(areasCfg()).map(a => a.lider)), ...revFijosLista()].filter(e => e && e !== ADMIN_CORREO && !permisosDe(e).apS);
-    for (const e of Object.values(revLegDe())) if (e && e !== ADMIN_CORREO && !permisosDe(e).apL && !nuevos.includes(e)) nuevos.push(e);
+    const nuevos = [...(porPerfil() ? lideresLista() : Object.values(areasCfg()).map(a => a.lider)), ...revFijosLista()].filter(e => e && e !== ADMIN_CORREO && !permisosDe(e).apS);
+    for (const e of new Set(Object.values(revLegTodos()).flat())) if (e && e !== ADMIN_CORREO && !permisosDe(e).apL && !nuevos.includes(e)) nuevos.push(e);
     if (nuevos.length) { const mapa = { ...perfilesMapa() }; for (const e of nuevos) if (rolDeCorreo(e) === 'ing') mapa[e] = 'lider'; await guardarCentral({ perfiles: mapa }); if (esAdminPrincipal()) await guardarAprobadores(aprobadoresDePerfiles()); fbSubirAcceso(); }
     areaEstado = { estado: 'ok', msg: msg + (nuevos.some(e => rolDeCorreo(e) === 'lider') ? ' Se le puso el perfil Líder a quien no podía aprobar.' : '') }; toast('Guardado');
   } catch (e) { areaEstado = { estado: 'error', msg: e.message || 'No se pudo guardar' }; }
@@ -8346,16 +8384,20 @@ const solPaso = x => x.estado === 'pendiente' ? (Number(x.paso) === 2 ? 2 : 1) :
 // 1.52: el líder que leen las reglas de Firebase (config/empresa tal como está en el servidor)
 const liderServidor = (cfg, e) => { const m = (cfg && cfg.liderDe) || {}; return e in m ? String(m[e] || '') : String((cfg && cfg.liderBase) || ''); };
 const solLider = x => typeof x.lider === 'string' ? x.lider : liderDe(x.email);
+// 1.79: todas las personas que aprueban el paso 1 (la lista de hoy del perfil de quien pide); basta con una. Sin listas guardadas, la del envío
+const aprobDeCfg = (C, e) => { e = String(e || '').toLowerCase(); return (e in C.aprobDe ? C.aprobDe[e] : C.aprobBase || []).filter(q => q && q !== e); };
+const solLideres = x => central().aprobDe ? aprobDeCfg(central(), x.email) : [solLider(x)].filter(Boolean);
+const lideresServidor = (cfg, e) => cfg && cfg.aprobDe ? aprobDeCfg(cfg, e) : [liderServidor(cfg, e)].filter(Boolean);
 const solNuevo = x => x.paso != null; // hecha con el flujo de dos pasos (v111)
 const nombreCorto = e => { const u = (USR.lista || []).find(u => u.email === e); return (u && u.nombre) || (directorio().find(x => x.e === e) || {}).n || String(e || '').split('@')[0]; };
 function solMeToca(x, yo = correoActual()) {
   if (!yo || x.email === yo || x.estado !== 'pendiente' || !puede('apS')) return false;
-  if (solPaso(x) === 1) return yo === ADMIN_CORREO || solLider(x) === yo;
+  if (solPaso(x) === 1) return yo === ADMIN_CORREO || solLideres(x).includes(yo);
   return esRevisor(yo) && !(x.aprob1 && x.aprob1.por === yo);
 }
 // Quién debe decidir ahora (para avisos y para mostrar en qué paso va)
 function solQuienSigue(x) {
-  if (solPaso(x) === 1) return [...new Set([solLider(x), ADMIN_CORREO].filter(e => e && e !== x.email))];
+  if (solPaso(x) === 1) return [...new Set([...solLideres(x), ADMIN_CORREO].filter(e => e && e !== x.email))];
   if (solPaso(x) === 2) return revisoresLista().filter(e => e !== x.email && !(x.aprob1 && x.aprob1.por === e));
   return [];
 }
@@ -8393,7 +8435,7 @@ function fbEscucharSols() {
     const o = {}; sn.forEach(d => { o[d.id] = { ...d.data(), _id: d.id }; }); SOL.todas = o; cliProgramar(); try { notiSols(o); } catch (e) { console.error(e); }
     if (SOL.correo) { try { solDesdeCorreo(); } catch (e) { console.error(e); } }
     if (modoAdmin && !SOL.ajuste && !SOL.devolviendo && !SOL.decidiendo) render(); else pintarAdmSwitch();
-  }, e => console.warn('solicitudes', e)));
+  }, e => { console.warn('solicitudes', e); panelReintentar(e); }));
 }
 
 /* Al aprobarse: viaje (nuevo o el elegido) con el anticipo aprobado y lo solicitado para comparar */
@@ -8628,7 +8670,7 @@ async function solEnviar() {
     }
     S.perfil = Object.assign(S.perfil || {}, { trabajador: d.responsable, cedula: d.cedula || (S.perfil && S.perfil.cedula) || '' }); guardar();
     SOL.mias[docId] = { ...doc, _id: docId }; SOL.form = null; SOL.abierta = docId; SOL.enviando = false;
-    toast(`Solicitud ${doc.consecutivo} enviada ${doc.paso === 2 ? 'a revisión de Administración' : doc.lider ? 'a ' + nombreCorto(doc.lider) + (porPerfil() ? '' : ' (líder de su área)') : 'al administrador'}`, 3500); render(); window.scrollTo(0, 0);
+    toast(`Solicitud ${doc.consecutivo} enviada ${doc.paso === 2 ? 'a revisión de Administración' : doc.lider ? 'a ' + (nombresO(solLideres(doc)) || nombreCorto(doc.lider)) + (porPerfil() ? '' : ' (líder de su área)') : 'al administrador'}`, 3500); render(); window.scrollTo(0, 0);
     pushAvisar('solicitudes', docId);
     const para = solQuienSigue(doc);
     if (para.length && GW.valido()) GW.mail(para, `Solicitud de viáticos ${doc.consecutivo}: ${d.responsable} · ${solTitulo(d)}`, solCorreoHTML({ ...doc, _id: docId }, d, `<b>${esc(d.responsable)}</b> envió la solicitud de viáticos <b>${esc(doc.consecutivo)}</b>.`, doc.paso === 2 ? 'Le toca la <b>revisión de Administración</b>: con su firma en REVISÓ queda aprobada.' : 'Le toca el <b>paso 1</b> (aprobación del líder). Después pasa a revisión de Administración.')).catch(e => console.warn('aviso solicitud', e));
@@ -8702,11 +8744,11 @@ function vSolRecorrido(x) {
   const quien = e => esc(nombreCorto(e)), st = (cls, t, sub) => `<div class="sr-st ${cls ? 'sr-' + cls : ''}"><b>${t}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
   const devTxt = `${x.decididoPor ? quien(x.decididoPor) + ' · ' : ''}${fmtFH(x.decididoEn)}${x.nota ? '<br>Motivo: ' + esc(x.nota) : ''}`;
   let h = st('ok', 'Enviada', fmtFH(x.enviado) + (Number(x.envios) > 1 ? ` · reenvío ${x.envios}` : ''));
-  const lid = solLider(x), area = x.perfilNom || (x.area ? (areasCfg()[x.area] || {}).nombre : porPerfil() ? nombrePerfil(rolDeCorreo(x.email)) : (areasCfg()[areaDe(x.email)] || {}).nombre);
+  const lid = nombresO(solLideres(x)), area = x.perfilNom || (x.area ? (areasCfg()[x.area] || {}).nombre : porPerfil() ? nombrePerfil(rolDeCorreo(x.email)) : (areasCfg()[areaDe(x.email)] || {}).nombre);
   if (directo) h += st('ok', 'Quien pide es líder: va directo a Administración', '');
   else if (x.aprob1) h += st('ok', `1. Aprobada por ${area ? 'el líder de ' + esc(area) : 'el líder'}`, `${esc(x.aprob1.nombre || x.aprob1.por)} · ${fmtFH(x.aprob1.fecha)}`);
   else if (dev) h += st('no', '1. Devuelta en el paso del líder', devTxt);
-  else h += st('now', `1. Aprobación del líder${area ? ' de ' + esc(area) : ''}`, `Pendiente · ${lid ? quien(lid) + ' o el administrador principal' : (porPerfil() ? 'administrador principal (su perfil no tiene quién lo apruebe)' : 'administrador principal (la persona no tiene área con líder)')}`);
+  else h += st('now', `1. Aprobación del líder${area ? ' de ' + esc(area) : ''}`, `Pendiente · ${lid ? esc(lid) + ' o el administrador principal' : (porPerfil() ? 'administrador principal (su perfil no tiene quién lo apruebe)' : 'administrador principal (la persona no tiene área con líder)')}`);
   if (x.estado === 'aprobado') h += st('ok', '2. Revisada por Administración', `${esc((x.aprob && x.aprob.nombre) || x.decididoPor || '')} · ${fmtFH(x.decididoEn)}`);
   else if (dev && (x.aprob1 || directo)) h += st('no', '2. Devuelta en la revisión de Administración', devTxt);
   else h += st(p === 2 ? 'now' : '', '2. Revisión de Administración', p === 2 ? 'Pendiente · ' + esc(revisoresLista().map(nombreCorto).join(' o ') || 'Administración') : '');
@@ -9009,7 +9051,8 @@ document.addEventListener('click', async e => {
     case 'aprob-quitar': guardarAprobadores(listaAprob().filter(c => c !== t.dataset.c)); break;
     case 'area-agregar': { const n = ($('#area-nueva')?.value || '').trim().slice(0, 40); if (!n) { toast('Escriba el nombre del área'); break; } const A = JSON.parse(JSON.stringify(areasCfg())); if (Object.values(A).some(a => a.nombre.toLowerCase() === n.toLowerCase())) { toast('Esa área ya existe'); break; } let id = n.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 20) || 'area'; if (id.length < 2) id += '_a'; while (A[id]) id = id.slice(0, 18) + '_' + Math.floor(Math.random() * 9); A[id] = { nombre: n, lider: '' }; guardarAreas({ areas: A }, `Área ${n} agregada. Elija su líder.`); break; }
     case 'area-quitar': { const A = JSON.parse(JSON.stringify(areasCfg())); delete A[t.dataset.id]; guardarAreas({ areas: A }, 'Área quitada.'); break; }
-    case 'rev-com-activar': guardarAreas({}, `Listo: las legalizaciones del perfil Comercial ahora las revisa ${nombreCorto(revLegDe().com || '')}.`); break;
+    case 'perf-aprob-quitar': { const id = t.dataset.id, l = aprobPerfilLista(id).filter(e => e !== t.dataset.e); guardarAprobPerfil(id, l, l.length ? `${nombreCorto(t.dataset.e)} ya no aprueba las solicitudes del perfil ${nombrePerfil(id)}.` : `Las solicitudes del perfil ${nombrePerfil(id)} le llegan solo a usted.`); break; }
+    case 'rev-leg-quitar': { const k = t.dataset.id, l = revLegTodos()[k].filter(e => e !== t.dataset.e); if (l.length) guardarRevLeg(k, l, `${nombreCorto(t.dataset.e)} ya no revisa las legalizaciones con ${RUTA_TXT(k)}.`); break; }
     case 'rev-quitar': { const l = revFijosLista().filter(e => e !== t.dataset.e); if (!l.length && !revPerfilesLista().length) break; guardarAreas({ revisores: l, revFijos: l }, `${nombreCorto(t.dataset.e)} ya no hace la revisión final.`); break; }
     case 'perfil-agregar': { const c = ($('#perfil-nuevo')?.value || '').trim().toLowerCase(); if (!correoValido(c)) { toast('Escriba un correo válido'); break; } if (c === ADMIN_CORREO) { toast('Esa cuenta es el administrador principal'); break; } guardarPerfil(c, $('#perfil-nuevo-r').value); break; }
     case 'panel-ir': cerrarMenu(); ponerModoAdmin(true); tab = 'inicio'; ADM.vista = t.dataset.v || 'leg'; if (t.dataset.t) ADM.tipo = t.dataset.t; if (t.dataset.f) { ADM.filtro = t.dataset.f; SOL.filtro = t.dataset.f; } ADM.abierta = ''; SOL.admAbierta = ''; CURSO.abierto = ''; OSV.abierta = ''; ADM.devolviendo = false; if (ADM.vista !== 'leg') cursoIniciar(); render(); window.scrollTo(0, 0); break;
@@ -9335,11 +9378,11 @@ document.addEventListener('change', async e => {
   if (el.id === 'copia-per') { copiaComparar(el.value); return; }
   if (el.dataset.perfil) { guardarPerfil(el.dataset.perfil, el.value); return; }
   if (el.dataset.areaLider) { const A = JSON.parse(JSON.stringify(areasCfg())); if (!A[el.dataset.areaLider]) return; A[el.dataset.areaLider].lider = el.value; guardarAreas({ areas: A }, el.value ? `${nombreCorto(el.value)} es líder de ${A[el.dataset.areaLider].nombre}.` : `${A[el.dataset.areaLider].nombre} quedó sin líder.`); return; }
-  if (el.dataset.liderPerfil) { const LP = { ...(central().liderPerfil || {}) }; if (el.value) LP[el.dataset.liderPerfil] = el.value; else delete LP[el.dataset.liderPerfil]; guardarAreas({ liderPerfil: LP }, el.value ? `${nombreCorto(el.value)} aprueba las solicitudes del perfil ${nombrePerfil(el.dataset.liderPerfil)}.` : `Las solicitudes del perfil ${nombrePerfil(el.dataset.liderPerfil)} le llegan solo a usted.`); return; }
+  if (el.dataset.aprobAgregar) { if (!el.value) return; const id = el.dataset.aprobAgregar; guardarAprobPerfil(id, [...aprobPerfilLista(id), el.value], `${nombreCorto(el.value)} aprueba las solicitudes del perfil ${nombrePerfil(id)}.`); return; }
   if (el.id === 'ant-per') { ANTV.per = el.value; admAbierto = ''; render(); return; }
   if (el.id === 'pag-per') { PAGV.per = el.value; PAGV.abierta = ''; render(); return; }
   if (el.id === 'cru-viaje') { PAGV.cruV = el.value; const d = el.closest('.cru-form'); PAGV.cruAbierto = d ? d.dataset.fs : ''; render(); return; }
-  if (el.dataset.revLeg) { const R = { ...(central().revLeg || {}), [el.dataset.revLeg]: el.value }; guardarAreas({ revLeg: R }, `${nombreCorto(el.value)} revisará las legalizaciones con ${el.dataset.revLeg === 'ing' ? 'anticipo a la tarjeta de ingeniería' : 'anticipo a la cuenta del empleado o sin anticipo'}.`); return; }
+  if (el.dataset.revLegAgregar) { if (!el.value) return; const k = el.dataset.revLegAgregar; guardarRevLeg(k, [...revLegTodos()[k], el.value], `${nombreCorto(el.value)} revisa las legalizaciones con ${RUTA_TXT(k)}.`); return; }
   if (el.dataset.areaDe) { const D = { ...(central().areaDe || {}) }; if (el.value) D[el.dataset.areaDe] = el.value; else delete D[el.dataset.areaDe]; guardarAreas({ areaDe: D }, `${nombreCorto(el.dataset.areaDe)}: ${el.value ? (areasCfg()[el.value] || {}).nombre : 'sin área'}.`); return; }
   if (el.dataset.revPerfil) { const id = el.dataset.revPerfil, l = revPerfilesLista().filter(x => x !== id).concat(el.checked ? [id] : []), f = revFijosLista();
     if (!l.length && !f.length) { el.checked = true; toast('Deje al menos una persona o un perfil en la revisión final'); return; }
