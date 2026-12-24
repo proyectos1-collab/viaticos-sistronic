@@ -55,6 +55,15 @@ await p.fill('#g-fecha', hoy); await p.dispatchEvent('#g-fecha', 'change'); t('u
 await p.fill('#g-fecha', vieja); await p.dispatchEvent('#g-fecha', 'change'); await p.evaluate(() => guardarGasto()); await p.waitForTimeout(500);
 t('es un aviso: deja guardar', await p.evaluate(() => viaje().gastos.length === 4)); await p.evaluate(async () => { try { cerrarSheet(); } catch {} viaje().gastos.pop(); await guardar(); });
 
+console.log('Facturas por vencer');
+const vence = (dia, fecha) => p.evaluate(([dia, fecha]) => { const D0 = Date, f = new D0(dia + 'T10:00:00').getTime(); window.Date = class extends D0 { constructor(...a) { a.length ? super(...a) : super(f); } static now() { return f; } };
+  const v = viaje(), g0 = v.gastos; v.gastos = [{ ...g0[0], fecha }, { ...g0[1], fecha: dia }]; try { const d = document.createElement('div'); d.innerHTML = vPorVencer(); return d.innerText.trim(); } finally { v.gastos = g0; window.Date = D0; } }, [dia, fecha]);
+t('del 1 al 8 avisa lo del mes que cerró', /1 factura de diciembre de 2026 sin enviar: vence el 08\/01\/2027 \(en 3 días\)/.test(await vence('2027-01-05', '2026-12-20')), await vence('2027-01-05', '2026-12-20'));
+t('el 7 dice mañana y el 8 dice hoy', /mañana/.test(await vence('2027-01-07', '2026-12-20')) && /vence hoy/.test(await vence('2027-01-08', '2026-12-20')));
+t('antes de cerrar el mes y después del plazo no sale', !await vence('2026-12-30', '2026-12-20') && !await vence('2027-01-09', '2026-12-20'));
+t('tocar el aviso abre Legalizar', await p.evaluate(() => { tab = 'inicio'; render(); notiAbrirPush('Rven'); return tab === 'legal'; }));
+if (OUT) { await p.evaluate(() => { const D0 = Date, f = new D0('2027-01-05T10:00:00').getTime(); window.Date = class extends D0 { constructor(...a) { a.length ? super(...a) : super(f); } static now() { return f; } }; window._g = viaje().gastos; viaje().gastos = _g.map((g, i) => ({ ...g, fecha: '2026-12-' + (18 + i) })); tab = 'legal'; render(); window.Date = D0; }); await A.foto('6-por-vencer'); await p.evaluate(() => { viaje().gastos = _g; render(); }); }
+
 console.log('Lo que viaja con la legalización');
 const f1 = await p.evaluate(() => datosFicha({ ctx: { viajeId: 'v1', tipo: 'xlsx' } }));
 t('lleva las que están fuera', f1.fmes.length === 2 && f1.fmes[0].factura === '182' && f1.env1.c === hoy, JSON.stringify(f1.fmes));

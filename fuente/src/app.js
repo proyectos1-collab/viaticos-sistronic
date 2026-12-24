@@ -512,7 +512,7 @@ function render0() {
   $('#tabs').innerHTML = TABS.slice(0, 2).map(bt).join('') + `<button class="tab-nuevo" data-act="nuevo-gasto" aria-label="Registrar gasto" ${viajeBloqueado(v) ? 'aria-disabled="true"' : ''}><i>${ICON.plus}</i><span>Registrar</span></button>` + TABS.slice(2).map(bt).join('');
   $('#fab').hidden = true; // el botón de registrar ahora va en el centro de la barra inferior
   const main = $('#main');
-  main.innerHTML = vVolverOS() + (tb === 'gastos' ? vVistasG() : '') + (tab === 'legal' && !viajeBloqueado(v) ? vFaltanDatos(v) + vFechasMalas(v) + vFacturasFuera(v) : '') + ({ inicio: vInicio, gastos: vGastos, resumen: vResumen, facturas: vFacturas, legal: vLegal, viaje: vViaje, config: vConfig, conceptos: vConceptos, admin: vAdmin, tiquetes: vTiquetes, cuentas: vCuentas, solicitudes: vSolicitudes })[tab](v);
+  main.innerHTML = vVolverOS() + (tb === 'gastos' ? vVistasG() : '') + (tab === 'legal' && !viajeBloqueado(v) ? vFaltanDatos(v) + vFechasMalas(v) + vFacturasFuera(v) + vPorVencer() : '') + ({ inicio: vInicio, gastos: vGastos, resumen: vResumen, facturas: vFacturas, legal: vLegal, viaje: vViaje, config: vConfig, conceptos: vConceptos, admin: vAdmin, tiquetes: vTiquetes, cuentas: vCuentas, solicitudes: vSolicitudes })[tab](v);
   if (tab === 'legal' && viajeBloqueado(v)) main.querySelectorAll('[data-vf]').forEach(x => { x.disabled = true; });
   pintarAvatar(); pintarAvisosBtn(); if (tab === 'inicio') activarCarrusel();
   main.focus({ preventScroll: true });
@@ -640,6 +640,7 @@ function notiAbrir(id) {
 function notiNavegar(ir) {
   cerrarSheet(); cerrarMenu();
   if (ir.encuesta) { encAbrir(); render(); return; }
+  if (ir.vence) { if (modoAdmin) ponerModoAdmin(false); const x = facturasPorVencer()[0]; if (x) S.activo = x.v.id; tab = 'legal'; render(); window.scrollTo(0, 0); return; }
   if (ir.colab) { if (modoAdmin) ponerModoAdmin(false); render(); abrirColab(ir.colab); return; }
   if (ir.panel) {
     ponerModoAdmin(true); tab = 'inicio'; ADM.vista = 'leg'; ADM.tipo = ir.panel;
@@ -771,13 +772,14 @@ async function pushGuardar() {
 // Al tocar un aviso que llegó con la app cerrada, ese aviso puede no estar en la campana de este equipo: el destino sale de su id
 function notiIrDe(id) {
   if (id === 'Rsol' || id === 'Rleg') return { panel: id.slice(1), id: '' }; // 1.65: recordatorio de lo que tiene por aprobar
+  if (id === 'Rven') return { vence: 1 }; // 1.78: facturas por vencer
   const m = /^(MS|ML|CO|S|L|N)(.+)$/.exec(String(id || '')); if (!m || !m[2].includes('__')) return null;
   const x = m[2]; return m[1] === 'S' ? { panel: 'sol', id: x } : m[1] === 'L' || m[1] === 'N' ? { panel: 'leg', id: x } : m[1] === 'MS' ? { sol: x } : m[1] === 'CO' ? { colab: x } : { viaje: x.split('__').slice(1).join('__').split(':')[0] };
 }
 function notiAbrirPush(id, n = 0) {
   notiCargar(); if (NOTI.lista.some(x => x.id === id)) { notiAbrir(id); return; }
   const ir = notiIrDe(id); if (!ir) return;
-  const hay = ir.panel && !ir.id ? tienePanel() : ir.panel === 'sol' ? !!SOL.todas[ir.id] : ir.panel === 'leg' ? ADM.fichas.some(f => f.fs === ir.id) : ir.sol ? !!SOL.mias[ir.sol] : ir.colab ? !!CO.lista[ir.colab] : !!(S && S.viajes.some(v => v.id === ir.viaje));
+  const hay = ir.vence ? !!(S && S.viajes.length) : ir.panel && !ir.id ? tienePanel() : ir.panel === 'sol' ? !!SOL.todas[ir.id] : ir.panel === 'leg' ? ADM.fichas.some(f => f.fs === ir.id) : ir.sol ? !!SOL.mias[ir.sol] : ir.colab ? !!CO.lista[ir.colab] : !!(S && S.viajes.some(v => v.id === ir.viaje));
   if (hay && (!ir.panel || tienePanel())) notiNavegar(ir); else if (n < 25) setTimeout(() => notiAbrirPush(id, n + 1), 1000); // la app se está abriendo
 }
 /* ----- v94: encuesta (Google Forms) -----
@@ -877,6 +879,7 @@ function listaAvisos() {
   const nDup = gruposDuplicados().filter(gr => gr.some(x => x.v.id === v.id)).length;
   if (nDup) out.push({ c: 'red', h: `<div class="note dup">⛔ <b>${nDup === 1 ? 'Hay una factura registrada más de una vez' : `Hay ${nDup} facturas registradas más de una vez`}</b> en este viaje.<div class="row" style="margin-top:8px"><button class="btn dup-btn" data-act="dup-abrir">Revisar y eliminar repetidas</button></div></div>` });
   if (!viajeBloqueado(v)) { const f = vFaltanDatos(v); if (f) out.push({ h: f }); const m = vFechasMalas(v); if (m) out.push({ c: 'red', h: m }); const fm = vFacturasFuera(v); if (fm) out.push({ c: 'red', h: fm }); }
+  const pv = vPorVencer(); if (pv) out.push({ h: pv });
   const r = vRecordatorio(); if (r) out.push({ h: r });
   try { const a = tqAviso(); if (a) out.push(a); } catch (e) { console.error(e); }
   try { const a = ccAviso(); if (a) out.push(a); } catch (e) { console.error(e); }
@@ -1791,6 +1794,20 @@ const filaFuera = g => ({ fecha: g.fecha, factura: g.factura || '', prov: g.prov
 function vFacturasFuera(v) {
   const l = facturasFuera(v).filter(g => !bloqueado(g)); if (!l.length) return '';
   return `<div class="note dup no-print fuera-mes">⛔ <b>${l.length === 1 ? '1 factura ya no se puede recibir' : l.length + ' facturas ya no se pueden recibir'}: ${l.length === 1 ? 'está' : 'están'} fuera del mes.</b> El plazo es hasta ${DIAS_GABELA} días calendario después de terminar el mes de la factura.<div class="row" style="margin-top:8px">${l.slice(0, 5).map(g => `<button class="btn" data-edit="${esc(g.id)}">${esc(filaFuera(g).prov)} · ${esc(fmtFecha(g.fecha))}</button>`).join('')}</div>${l.length > 5 ? `<small>Y ${l.length - 5} más, marcadas en rojo en Gastos.</small>` : ''}</div>`;
+}
+// Facturas del mes que ya cerró y que nadie ha enviado: salen del día 1 al 8, mientras corre la gabela. El recordatorio con la app cerrada lo manda el servicio (recordarVencer)
+function facturasPorVencer() {
+  const hoy = todayISO(), out = [];
+  if (Number(hoy.slice(8)) > DIAS_GABELA || !S) return out;
+  const plazo = hoy.slice(0, 8) + pad(DIAS_GABELA);
+  for (const v of S.viajes) { if (viajeDeRelleno(v)) continue; const l = conValor(v).filter(g => plazoFactura(g.fecha) === plazo && !fechaMala(g.fecha, v) && !primerEnvio(v, g)); if (l.length) out.push({ v, l, plazo }); }
+  return out.sort((a, b) => b.l.length - a.l.length);
+}
+function vPorVencer() {
+  const x = facturasPorVencer(); if (!x.length) return '';
+  const n = sum(x, y => y.l.length), dias = DIAS_GABELA - Number(todayISO().slice(8));
+  return `<div class="note no-print por-vencer">⏳ <b>${n === 1 ? '1 factura' : n + ' facturas'} de ${esc(mesFactura(x[0].l[0].fecha))} sin enviar: ${dias ? `${n === 1 ? 'vence' : 'vencen'} el ${esc(fmtFecha(x[0].plazo))} (${dias === 1 ? 'mañana' : `en ${dias} días`})` : `${n === 1 ? 'vence' : 'vencen'} hoy`}.</b> Después de ese día ya no se pueden recibir.
+    <div class="row" style="margin-top:8px">${x.slice(0, 3).map(y => `<button class="btn" data-act="rec-ir" data-id="${esc(y.v.id)}">${esc(tituloViaje(y.v))} · ${y.l.length}</button>`).join('')}</div></div>`;
 }
 /* En el panel: la lista viaja con la legalización (fmes). Las que se enviaron antes de la 1.78 no la traen: se leen los gastos de ese viaje una sola vez. */
 const FMES = {};
