@@ -5208,7 +5208,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.75 (24/12/2026)';
+const APP_VERSION = '1.76 (24/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -7461,7 +7461,7 @@ async function antExcel() {
    enviadas (saldo a favor del trabajador = total legalizado − anticipo), registra el pago con fecha, valor y observaciones, y queda el historial.
    Los pagos van en pagosSaldo/{id} (no se editan: un pago mal registrado se anula con motivo y sigue en el historial).
    Con legalización final de un proyecto con cortes, las parciales de ese proyecto no se repiten: lo pagado en ellas se descuenta de la final. */
-let PAGV = { f: 'pend', per: '', abierta: '', guardando: false, anulando: '', msg: '' }, PAGOS = {}, MIS_LEGS = {};
+let PAGV = { f: 'pend', per: '', abierta: '', guardando: false, anulando: '', espera: null }, PAGOS = {}, MIS_LEGS = {};
 const vePagos = () => puede('pag') || puede('verP'); // 1.32: verP entra solo a consultar. 1.40: solo pag/verP ven el saldo de todos
 const veMiSaldo = () => !!correoActual(); // 1.40: cualquier persona ve lo que la empresa le debe a ella
 // 1.40: las legalizaciones propias (de la base central) con la misma forma que las fichas del panel
@@ -7477,7 +7477,30 @@ const pagadoresLista = () => correosCon(p => p.pag);
 function fbEscucharPagos() {
   const M = FBX.M; PAGOS = {};
   const q = veTodosSaldos() ? M.collection(FBX.db, 'pagosSaldo') : M.query(M.collection(FBX.db, 'pagosSaldo'), M.where('email', '==', FBX.email));
-  FBX.subs.push(M.onSnapshot(q, sn => { const o = {}; sn.forEach(d => { o[d.id] = { ...d.data(), _id: d.id }; }); PAGOS = o; if (tab === 'admin' && admVista === 'pagos') render(); else { try { pintarMenu(); } catch {} iniRepintar(); } }, e => console.warn('pagos de saldos', e)));
+  FBX.subs.push(M.onSnapshot(q, sn => { const o = {}; sn.forEach(d => { o[d.id] = { ...d.data(), _id: d.id }; }); if (PAGV.guardando) { PAGV.espera = o; return; } PAGOS = o; if (tab === 'admin' && admVista === 'pagos') render(); else { try { pintarMenu(); } catch {} iniRepintar(); } }, e => console.warn('pagos de saldos', e)));
+}
+/* 1.76: registrar, cruzar o anular un pago pinta la pantalla una sola vez, cuando ya quedó guardado. Antes se pintaba 3 o 4 veces
+   (guardando, aviso de la base, guardado y al quitar el mensaje): la tarjeta se cerraba, volvía a salir y la pantalla saltaba.
+   Mientras se guarda, lo que llega de la base espera en PAGV.espera. Sin internet no se queda esperando: se sube cuando vuelva. */
+async function pagEscribir(btn, ref, datos, op) {
+  PAGV.guardando = true; PAGV.espera = null;
+  document.querySelectorAll('[data-act="pag-guardar"],[data-act="cru-guardar"],[data-act="pag-anular-ok"]').forEach(b => { b.disabled = true; });
+  if (btn) btn.innerHTML = '<span class="spin"></span> Guardando…';
+  let lento = false, error = null;
+  const w = FBX.M.setDoc(ref, datos, op || {}).catch(e => { if (lento) { toast('No se pudo guardar: ' + (e.message || e)); return; } error = e; });
+  await Promise.race([w, new Promise(ok => setTimeout(() => { lento = true; ok(); }, 8000))]);
+  const o = PAGV.espera; PAGV.guardando = false; PAGV.espera = null;
+  if (error) { if (o && !op) delete o[ref.id]; if (o && op && PAGOS[ref.id]) o[ref.id] = PAGOS[ref.id]; } // lo que no se guardó no se muestra
+  if (o) PAGOS = o;
+  if (error) throw error;
+  return !lento;
+}
+const PAG_LENTO = ' Hay poca señal: se termina de subir cuando vuelva el internet.';
+// 1.76: lo que la persona ya escribió en el formulario no se borra si la pantalla se vuelve a pintar (llegan datos o falla el guardado)
+function pagEscrito(fs) {
+  const b = document.querySelector('[data-act="pag-guardar"]'); if (!b || b.dataset.id !== fs) return {};
+  const v = id => { const el = $('#' + id); return el && el.value !== (el.dataset.def || '') ? el.value : undefined; }, d = document.querySelector('.cru-form');
+  return { valor: v('pag-valor'), fecha: v('pag-fecha'), medio: v('pag-medio'), obs: v('pag-obs'), motivo: v('pag-motivo'), cruValor: v('cru-valor'), cruObs: v('cru-obs'), cruV: (d && d.dataset.v) || '', cruAb: !!(d && d.open) };
 }
 const pagosVivos = () => Object.values(PAGOS).filter(p => !p.anulado);
 // 1.57: un cruce con anticipo se guarda como un pago más (no se paga en plata: se descuenta del anticipo de ese viaje)
@@ -7547,7 +7570,6 @@ function vAdmPagos() {
   <div class="adm-kpis adm-kpis-ant pag-kpis"><div class="${debeTot ? 'warn' : ''}"><small>Por pagar a ${PAGV.per ? esc(String((personas.find(([e]) => e === PAGV.per) || [])[1] || '').split(' ')[0]) : 'los empleados'}</small><b class="num">${fmtCOP(debeTot)}</b></div><div><small>Legalizaciones por pagar</small><b class="num">${pend.length}</b></div><div><small>Pagado este mes</small><b class="num">${fmtCOP(pagMes)}</b></div></div>
   <div class="seg ant-seg" role="group">${[['pend', 'Por pagar', pend.length], ['esp', 'En espera', esp.length], ['pag', 'Pagadas', pag.length], ['hist', 'Historial', hist.length]].map(([k, l, n]) => `<button type="button" data-act="pag-filtro" data-f="${k}" aria-pressed="${PAGV.f === k}">${l} (${n})</button>`).join('')}</div>`;
   if (PAGV.per) h += vCuentasPersona(PAGV.per, (personas.find(([e]) => e === PAGV.per) || [])[1], todas);
-  if (PAGV.msg) h += `<div class="note ok">✔ ${esc(PAGV.msg)}</div>`;
   if (PAGV.f === 'hist') {
     if (!hist.length) return h + '<div class="empty">Todavía no hay pagos registrados.</div>';
     h += `<div class="hint" style="margin:0 0 6px">Pagado este mes: <b>${fmtCOP(pagMes)}</b></div><div class="list">${hist.map(p => `<div class="item pag-h ${p.anulado ? 'anulado' : ''}">
@@ -7601,16 +7623,16 @@ function vMiSaldo() {
   return h + `<p class="hint">Saldo a favor = lo que usted gastó de su bolsillo por encima del anticipo. Aparecen las legalizaciones ya revisadas. Si tiene anticipos sin legalizar, Administración puede cruzar el saldo con uno de ellos (🔁). Cuando Administración registra el pago, pasa a "Pagadas".</p>`;
 }
 function vPagForm(x) {
-  const f = x.f, yo = correoActual();
+  const f = x.f, yo = correoActual(), ya = pagEscrito(f.fs), val = x.debe.toLocaleString('es-CO');
   let h = '<div class="ant-det pag-det">';
-  if (x.pagos.length) h += `<div class="pag-prev"><b>Pagos registrados</b>${x.pagos.map(p => `<div class="pag-prev-r"><span>${esCruceP(p) ? '🔁 ' : ''}${fechaCorta(p.fecha)} · ${fmtCOP(p.valor)}${esCruceP(p) ? ' cruzado con ' + esc(p.viaje_txt || 'otro viaje') : ''}${p.obs ? ' · ' + esc(p.obs) : ''}<small>por ${esc(p.porNombre || nombreCorto(p.por))}${esCruceP(p) && !cruAnulable(p) ? ' · ya va en la legalización de ese viaje' : ''}</small></span>${PAGV.anulando === p._id || !registraPagos() || !cruAnulable(p) ? '' : `<button class="btn" data-act="pag-anular" data-id="${esc(p._id)}">Anular</button>`}</div>${PAGV.anulando === p._id ? `<div class="row" style="flex-wrap:nowrap;margin:4px 0 0"><input id="pag-motivo" placeholder="Motivo (ej. valor errado)" style="flex:1;min-width:0"><button class="btn primary" data-act="pag-anular-ok" data-id="${esc(p._id)}" ${PAGV.guardando ? 'disabled' : ''}>Anular</button></div>` : ''}`).join('')}</div>`;
+  if (x.pagos.length) h += `<div class="pag-prev"><b>Pagos registrados</b>${x.pagos.map(p => `<div class="pag-prev-r"><span>${esCruceP(p) ? '🔁 ' : ''}${fechaCorta(p.fecha)} · ${fmtCOP(p.valor)}${esCruceP(p) ? ' cruzado con ' + esc(p.viaje_txt || 'otro viaje') : ''}${p.obs ? ' · ' + esc(p.obs) : ''}<small>por ${esc(p.porNombre || nombreCorto(p.por))}${esCruceP(p) && !cruAnulable(p) ? ' · ya va en la legalización de ese viaje' : ''}</small></span>${PAGV.anulando === p._id || !registraPagos() || !cruAnulable(p) ? '' : `<button class="btn" data-act="pag-anular" data-id="${esc(p._id)}">Anular</button>`}</div>${PAGV.anulando === p._id ? `<div class="row" style="flex-wrap:nowrap;margin:4px 0 0"><input id="pag-motivo" value="${esc(ya.motivo || '')}" placeholder="Motivo (ej. valor errado)" style="flex:1;min-width:0"><button class="btn primary" data-act="pag-anular-ok" data-id="${esc(p._id)}" ${PAGV.guardando ? 'disabled' : ''}>Anular</button></div>` : ''}`).join('')}</div>`;
   if (!registraPagos()) return h + (x.debe ? '<div class="hint" style="margin:0">👁️ Solo consulta: el pago lo registra quien tiene el permiso de registrar pagos.</div>' : '') + '</div>';
   if (x.e === yo) return h + `<div class="note" style="margin:0">🙋 Esta legalización es suya: el pago lo registra otra persona.</div></div>`;
   if (!x.debe) return h + '</div>';
   h += vCruForm(x);
-  h += `<div class="form pag-form"><div class="row" style="flex-wrap:nowrap;gap:8px"><label class="field" style="flex:1;min-width:0"><span>Valor pagado</span><input id="pag-valor" inputmode="numeric" value="${x.debe.toLocaleString('es-CO')}"></label><label class="field" style="flex:1;min-width:0"><span>Fecha del pago</span><input id="pag-fecha" type="date" value="${todayISO()}"></label></div>
-    <label class="field"><span>Cómo se pagó</span><select id="pag-medio">${['Transferencia', 'Efectivo', 'Otro'].map(m => `<option>${m}</option>`).join('')}</select></label>
-    <label class="field"><span>Observaciones</span><textarea id="pag-obs" rows="2" maxlength="500" placeholder="Ej. Transferencia Bancolombia, comprobante 4512"></textarea></label>
+  h += `<div class="form pag-form"><div class="row" style="flex-wrap:nowrap;gap:8px"><label class="field" style="flex:1;min-width:0"><span>Valor pagado</span><input id="pag-valor" inputmode="numeric" data-def="${val}" value="${esc(ya.valor ?? val)}"></label><label class="field" style="flex:1;min-width:0"><span>Fecha del pago</span><input id="pag-fecha" type="date" data-def="${todayISO()}" value="${esc(ya.fecha ?? todayISO())}"></label></div>
+    <label class="field"><span>Cómo se pagó</span><select id="pag-medio">${['Transferencia', 'Efectivo', 'Otro'].map(m => `<option ${ya.medio === m ? 'selected' : ''}>${m}</option>`).join('')}</select></label>
+    <label class="field"><span>Observaciones</span><textarea id="pag-obs" rows="2" maxlength="500" placeholder="Ej. Transferencia Bancolombia, comprobante 4512">${esc(ya.obs || '')}</textarea></label>
     <button class="btn primary block" data-act="pag-guardar" data-id="${esc(f.fs)}" ${PAGV.guardando ? 'disabled' : ''}>${PAGV.guardando ? '<span class="spin"></span> Guardando…' : '✔ Marcar como pagado'}</button></div></div>`;
   return h;
 }
@@ -7624,16 +7646,16 @@ function cruViajes(email) {
 const cruAnulable = p => !esCruceP(p) || !(pagFichas() || []).some(f => f.p.estado !== 'devuelto' && f.d.cruce && (f.d.cruce.legs || []).some(l => l.pago === p._id));
 function vCruForm(x) {
   const vs = cruViajes(x.e); if (!vs.length) return '';
-  const sel = vs.find(v => v.id === PAGV.cruV) || vs[0], libre = sel.libre != null && sel.libre < sel.pendiente ? sel.libre : null, val = Math.min(x.debe, sel.pendiente, libre || Infinity);
-  return `<details class="form pag-form cru-form" ${PAGV.cruAbierto === x.f.fs ? 'open' : ''} data-fs="${esc(x.f.fs)}"><summary>🔁 Cruzar con un anticipo</summary>
+  const sel = vs.find(v => v.id === PAGV.cruV) || vs[0], libre = sel.libre != null && sel.libre < sel.pendiente ? sel.libre : null, val = Math.min(x.debe, sel.pendiente, libre || Infinity).toLocaleString('es-CO'), ya = pagEscrito(x.f.fs);
+  return `<details class="form pag-form cru-form" ${PAGV.cruAbierto === x.f.fs || ya.cruAb ? 'open' : ''} data-fs="${esc(x.f.fs)}" data-v="${esc(sel.id)}"><summary>🔁 Cruzar con un anticipo</summary>
     <p class="hint" style="margin:6px 0">Se descuenta de ese anticipo y ya no se le paga. Salen los anticipos que le sobraron en legalizaciones revisadas y los que aún no ha enviado. La legalización de ese viaje no cambia.</p>
     <label class="field"><span>Anticipo de</span><select id="cru-viaje">${vs.map(v => `<option value="${esc(v.id)}" ${v.id === sel.id ? 'selected' : ''}>${v.sobro ? `Sobraron ${fmtCOP(v.pendiente)}` : `Sin legalizar ${fmtCOP(v.pendiente)}`} · ${esc(v.titulo || 'Viaje')}</option>`).join('')}</select></label>
     ${libre != null ? `<div class="note" id="cru-libre" style="margin:0 0 8px">${libre ? `De ese anticipo quedan <b>${fmtCOP(libre)}</b> sin gastar. Si cruza más, ese viaje quedará con saldo a favor de la persona.` : 'Ese anticipo ya se gastó todo: si lo cruza, ese viaje quedará con saldo a favor de la persona.'}</div>` : ''}
-    <label class="field"><span>Valor a cruzar</span><input id="cru-valor" inputmode="numeric" value="${val.toLocaleString('es-CO')}"></label>
-    <label class="field"><span>Observaciones</span><textarea id="cru-obs" rows="2" maxlength="500" placeholder="Ej. Acordado con la persona"></textarea></label>
+    <label class="field"><span>Valor a cruzar</span><input id="cru-valor" inputmode="numeric" data-def="${val}" value="${esc((ya.cruV === sel.id && ya.cruValor) || val)}"></label>
+    <label class="field"><span>Observaciones</span><textarea id="cru-obs" rows="2" maxlength="500" placeholder="Ej. Acordado con la persona">${esc(ya.cruObs || '')}</textarea></label>
     <button class="btn primary block" data-act="cru-guardar" data-id="${esc(x.f.fs)}" ${PAGV.guardando ? 'disabled' : ''}>${PAGV.guardando ? '<span class="spin"></span> Guardando…' : '🔁 Cruzar con este anticipo'}</button></details>`;
 }
-async function cruGuardar(id) {
+async function cruGuardar(id, btn) {
   const x = pagLista().find(y => y.f.fs === id); if (!x || !fbListo()) return toast('Sin conexión con la base central');
   const vid = ($('#cru-viaje') || {}).value || '', v = cruViajes(x.e).find(y => y.id === vid); if (!v) return toast('Elija el anticipo con el que se cruza');
   const valor = Math.round(Number(String(($('#cru-valor') || {}).value || '').replace(/[^\d]/g, '')) || 0), obs = String(($('#cru-obs') || {}).value || '').trim().slice(0, 500);
@@ -7641,38 +7663,35 @@ async function cruGuardar(id) {
   if (valor > x.debe) return toast(`No puede cruzar más del saldo a favor (${fmtCOP(x.debe)}).`);
   if (valor > v.pendiente) return toast(`Ese anticipo solo tiene ${fmtCOP(v.pendiente)} para cruzar.`);
   const M = FBX.M, p = perfil() || {};
-  PAGV.guardando = true; render();
   try {
-    await M.setDoc(M.doc(M.collection(FBX.db, 'pagosSaldo')), { leg: id, email: x.e, nombre: x.nombre, leg_txt: [tituloFicha(x.f.d), x.f.cons].filter(Boolean).join(' · '), saldo: x.favor, valor, fecha: todayISO(), medio: CRUCE_M, obs,
+    const ya = await pagEscribir(btn, M.doc(M.collection(FBX.db, 'pagosSaldo')), { leg: id, email: x.e, nombre: x.nombre, leg_txt: [tituloFicha(x.f.d), x.f.cons].filter(Boolean).join(' · '), saldo: x.favor, valor, fecha: todayISO(), medio: CRUCE_M, obs,
       viaje: v.id, viaje_txt: String(v.titulo || '').slice(0, 150), por: correoActual(), porNombre: p.nombre || '', creado: M.serverTimestamp(), anulado: null });
-    PAGV.msg = `${fmtCOP(valor)} cruzados con el anticipo de ${v.titulo || 'ese viaje'}.`; PAGV.abierta = ''; PAGV.cruAbierto = ''; PAGV.cruV = ''; setTimeout(() => { PAGV.msg = ''; if (admVista === 'pagos') render(); }, 5000);
+    PAGV.abierta = ''; PAGV.cruAbierto = ''; PAGV.cruV = ''; toast(`✔ ${fmtCOP(valor)} cruzados con el anticipo de ${v.titulo || 'ese viaje'}.${ya ? '' : PAG_LENTO}`, 5000);
   } catch (e) { toast('No se pudo guardar: ' + (/permission/i.test(e.message || '') ? 'falta pegar las reglas nuevas de Firebase (1.57) o no tiene el permiso.' : e.message || e)); }
-  PAGV.guardando = false; render();
+  render();
 }
-async function pagGuardar(id) {
+async function pagGuardar(id, btn) {
   const x = pagLista().find(y => y.f.fs === id); if (!x || !fbListo()) return toast('Sin conexión con la base central');
   const valor = Math.round(Number(String(($('#pag-valor') || {}).value || '').replace(/[^\d]/g, '')) || 0), fecha = ($('#pag-fecha') || {}).value || todayISO();
   const obs = String(($('#pag-obs') || {}).value || '').trim().slice(0, 500), medio = ($('#pag-medio') || {}).value || 'Transferencia';
   if (!(valor > 0)) return toast('Escriba el valor pagado');
   if (valor > x.debe && !confirmarMayor(id, valor)) return toast(`El valor es mayor que lo que se debe (${fmtCOP(x.debe)}). Toque otra vez para confirmar.`);
   const M = FBX.M, p = perfil() || {};
-  PAGV.guardando = true; render();
   try {
-    await M.setDoc(M.doc(M.collection(FBX.db, 'pagosSaldo')), { leg: id, email: x.e, nombre: x.nombre, leg_txt: [tituloFicha(x.f.d), x.f.cons].filter(Boolean).join(' · '), saldo: x.favor, valor, fecha, medio, obs,
+    const ya = await pagEscribir(btn, M.doc(M.collection(FBX.db, 'pagosSaldo')), { leg: id, email: x.e, nombre: x.nombre, leg_txt: [tituloFicha(x.f.d), x.f.cons].filter(Boolean).join(' · '), saldo: x.favor, valor, fecha, medio, obs,
       por: correoActual(), porNombre: p.nombre || '', creado: M.serverTimestamp(), anulado: null });
-    PAGV.msg = `Pago de ${fmtCOP(valor)} a ${x.nombre} registrado.`; PAGV.abierta = ''; setTimeout(() => { PAGV.msg = ''; if (admVista === 'pagos') render(); }, 5000);
+    PAGV.abierta = ''; toast(`✔ Pago de ${fmtCOP(valor)} a ${x.nombre} registrado.${ya ? '' : PAG_LENTO}`, 5000);
   } catch (e) { toast('No se pudo guardar: ' + (/permission/i.test(e.message || '') ? 'falta pegar las reglas nuevas de Firebase o no tiene el permiso.' : e.message || e)); }
-  PAGV.guardando = false; render();
+  render();
 }
 let pagMayor = '';
 const confirmarMayor = (id, v) => { const k = id + '|' + v; if (pagMayor === k) { pagMayor = ''; return true; } pagMayor = k; return false; };
-async function pagAnular(id) {
+async function pagAnular(id, btn) {
   const motivo = String(($('#pag-motivo') || {}).value || '').trim().slice(0, 300);
   if (!motivo) return toast('Escriba el motivo para anular el pago');
-  PAGV.guardando = true; render();
-  try { await FBX.M.setDoc(FBX.M.doc(FBX.db, 'pagosSaldo', id), { anulado: { por: correoActual(), en: new Date().toISOString(), motivo } }, { merge: true }); PAGV.anulando = ''; toast('Pago anulado. Sigue en el historial.'); }
+  try { await pagEscribir(btn, FBX.M.doc(FBX.db, 'pagosSaldo', id), { anulado: { por: correoActual(), en: new Date().toISOString(), motivo } }, { merge: true }); PAGV.anulando = ''; toast('Pago anulado. Sigue en el historial.'); }
   catch (e) { toast('No se pudo anular: ' + (e.message || e)); }
-  PAGV.guardando = false; render();
+  render();
 }
 async function pagExcel() {
   const XLSX = await cargarXLSX(), P = Object.values(PAGOS).filter(p => !PAGV.per || p.email === PAGV.per).sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)));
@@ -8952,10 +8971,10 @@ document.addEventListener('click', async e => {
     case 'pag-ir': cerrarMenu(); cfgAbierta = true; if (modoAdmin) ponerModoAdmin(false); PAGV.abierta = ''; abrirAdmin('pagos'); break;
     case 'pag-filtro': PAGV.f = t.dataset.f; PAGV.abierta = ''; render(); break;
     case 'pag-abrir': PAGV.abierta = PAGV.abierta === t.dataset.id ? '' : t.dataset.id; PAGV.anulando = ''; render(); break;
-    case 'pag-guardar': if (registraPagos()) pagGuardar(t.dataset.id); break;
-    case 'cru-guardar': if (registraPagos()) cruGuardar(t.dataset.id); break;
+    case 'pag-guardar': if (registraPagos()) pagGuardar(t.dataset.id, t); break;
+    case 'cru-guardar': if (registraPagos()) cruGuardar(t.dataset.id, t); break;
     case 'pag-anular': if (!registraPagos()) break; PAGV.anulando = t.dataset.id; render(); break;
-    case 'pag-anular-ok': if (registraPagos()) pagAnular(t.dataset.id); break;
+    case 'pag-anular-ok': if (registraPagos()) pagAnular(t.dataset.id, t); break;
     case 'pag-excel': pagExcel().catch(e => toast('No se pudo hacer el Excel: ' + (e.message || e))); break;
     case 'ant-excel': antExcel().catch(e => toast('No se pudo hacer el Excel: ' + (e.message || e))); break;
     case 'ant-usr': admAbierto = admAbierto === t.dataset.e ? '' : t.dataset.e; render(); break;
