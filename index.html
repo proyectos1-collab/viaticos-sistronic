@@ -962,8 +962,9 @@ button.rs-row { cursor: pointer; }
 .fuera-mes .tbl-wrap{margin-top:8px;background:var(--surface);color:var(--fg)}
 
 /* 1.81: rodamiento de comerciales */
-.rod-mapa { height: 280px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--surface-2); display: grid; place-items: center; }
+.rod-mapa { height: 280px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--surface-2); display: grid; place-items: center; isolation: isolate; }
 .rod-mapa > div:not(.hint) { width: 100%; height: 100%; }
+.rod-pin { display: grid; place-items: center; border-radius: 13px; border: 2px solid #fff; background: var(--navy); color: #fff; font-weight: 700; box-shadow: 0 1px 4px rgba(0,0,0,.4); }
 .rod-ley { display: flex; gap: 16px; font-size: 13px; color: var(--muted); }
 .rod-ley i { display: inline-block; width: 16px; height: 5px; border-radius: 3px; margin-right: 6px; vertical-align: middle; background: #257de0; }
 .rod-ley i.fu { background: #e8590c; }
@@ -3169,12 +3170,12 @@ async function probarIA() {
 }
 
 /* ---------- 1.81 (pedido de Andres): rodamiento de los comerciales desde el mapa ----------
-   El comercial marca salida, paradas y destino en Google Maps; la app separa los km dentro y fuera de Cali y calcula el reembolso como la
+   El comercial marca salida, paradas y destino en el mapa (TomTom); la app separa los km dentro y fuera de Cali y calcula el reembolso como la
    hoja "Control de reembolso de rodamiento": km en Cali ÷ rendimiento × gasolina + km fuera ÷ rendimiento × gasolina + km × desgaste + peajes.
    Los parámetros van en la configuración central (central().rod). Cada recorrido queda como un gasto de Transporte en la legalización, con lo
    que se usó para calcularlo (g.rod), así que un cambio de tarifas no mueve lo ya registrado. */
 const ROD_SUB = 'Rodamiento (vehículo propio)';
-const ROD_MAX = 10; // puntos por recorrido: hasta 10 paradas intermedias Google cobra la tarifa básica, que es la que tiene 10.000 usos gratis al mes
+const ROD_MAX = 10; // puntos por recorrido
 /* Límite de Cali: perímetro urbano oficial (POT 2014, IDESC, Alcaldía de Cali, CC BY-SA) con lo que dijo Andres el 2026-12-24: desde la
    Universidad Autónoma de Occidente hacia el sur ya es fuera (Pance), y también el parque industrial La Esperanza, donde está Sistronic.
    Lleva 35 m de tolerancia para que las vías que van por el borde no salten de un lado al otro. Pares lng,lat en diezmilésimas desde -76. */
@@ -3192,10 +3193,10 @@ function limpiarRod(d) {
   const b = rodPunto(d.base); if (b) o.base = b;
   return o;
 }
-// De un lugar de Google solo se guarda el nombre que eligió la persona y su identificador (Google no deja guardar las coordenadas); de un punto tocado en el mapa, las coordenadas
+// De un lugar buscado solo se guarda el nombre que eligió la persona y su identificador en TomTom, no las coordenadas de su base; de un punto tocado en el mapa, las coordenadas
 function rodPunto(p) {
   if (!p || typeof p !== 'object') return null; const n = String(p.n || '').trim().slice(0, 120);
-  if (p.pid && /^[A-Za-z0-9_-]{5,400}$/.test(p.pid)) return { n: n || 'Lugar', pid: p.pid };
+  if (p.pid && /^[\w\-/.=+:]{5,400}$/.test(p.pid)) return { n: n || 'Lugar', pid: p.pid };
   return Number.isFinite(p.lat) && Number.isFinite(p.lng) && Math.abs(p.lat) <= 90 && Math.abs(p.lng) <= 180 ? { n: n || 'Punto en el mapa', lat: Math.round(p.lat * 1e5) / 1e5, lng: Math.round(p.lng * 1e5) / 1e5 } : null;
 }
 /* Cuentas */
@@ -3222,7 +3223,7 @@ function rodPartir(ruta) {
   }
   return { den, fue, tramos };
 }
-// La distancia total es la de Google; la proporción dentro y fuera sale de la ruta dibujada
+// La distancia total es la de TomTom; la proporción dentro y fuera sale de la ruta dibujada
 function rodKm(ruta, metros) {
   const p = rodPartir(ruta), t = p.den + p.fue || 1, tot = metros > 0 ? metros : p.den + p.fue, r1 = m => Math.round(m / 100) / 10, dentro = r1(tot * p.den / t);
   return { dentro, fuera: Math.max(0, Math.round((r1(tot) - dentro) * 10) / 10), tramos: p.tramos };
@@ -3236,48 +3237,64 @@ function txtRod(g) {
   const r = g.rod, c = rodCuentas(r);
   return `Rodamiento: ${fmtDec(r.dentro)} km en Cali y ${fmtDec(r.fuera)} km fuera (${rodRuta(r)}). Gasolina ${fmtCOP(c.gc + c.gf)} + desgaste ${fmtCOP(c.des)}${c.pj ? ` + peajes ${fmtCOP(c.pj)}` : ''}${r.v ? ' · ' + r.v : ''}`;
 }
-// Abre el mismo recorrido en Google Maps (enlace público, sin clave ni costo)
+// Abre el mismo recorrido en Google Maps (enlace público, sin clave ni costo), para compararlo
 function rodEnlace(r) {
   const P = [...(r.pts || [])]; if (P.length < 1) return ''; if (r.iv) P.push(P[0]); if (P.length < 2) return '';
-  const q = p => encodeURIComponent(p.pid ? p.n : `${p.lat},${p.lng}`), m = P.slice(1, -1), a = P[0], b = P[P.length - 1];
-  return `https://www.google.com/maps/dir/?api=1&travelmode=driving&origin=${q(a)}${a.pid ? '&origin_place_id=' + a.pid : ''}&destination=${q(b)}${b.pid ? '&destination_place_id=' + b.pid : ''}`
-    + (m.length ? `&waypoints=${m.map(q).join('%7C')}${m.every(p => p.pid) ? '&waypoint_place_ids=' + m.map(p => p.pid).join('%7C') : ''}` : '');
+  const q = p => encodeURIComponent(p.pid ? p.n : `${p.lat},${p.lng}`), m = P.slice(1, -1);
+  return `https://www.google.com/maps/dir/?api=1&travelmode=driving&origin=${q(P[0])}&destination=${q(P[P.length - 1])}` + (m.length ? `&waypoints=${m.map(q).join('%7C')}` : '');
 }
-/* Google Maps: se carga solo al abrir el mapa */
-let rodGMP = null;
-function rodCargar() {
-  const key = rodCfg().key; if (!key) return Promise.reject(new Error('El administrador todavía no ha puesto la clave de Google Maps'));
-  if (rodGMP) return rodGMP;
-  rodGMP = new Promise((ok, no) => {
-    const mal = m => { clearTimeout(t); rodGMP = null; no(new Error(m)); }, t = setTimeout(() => mal('Google Maps no respondió. Revise el internet e intente otra vez.'), 20000);
-    window.gm_authFailure = () => { ROD.err = 'Google no aceptó la clave de Google Maps. El administrador debe revisarla en Configuración.'; mal(ROD.err); rodPintar(); };
-    window.rodMapaListo = async () => { try { const G = google.maps, [m, p, r, k] = await Promise.all(['maps', 'places', 'routes', 'marker'].map(x => G.importLibrary(x))); clearTimeout(t); ok({ ...k, ...p, ...m, ...r }); } catch (e) { mal('No se pudo abrir Google Maps: ' + (e.message || 'error')); } };
-    const s = document.createElement('script'); s.async = true; s.onerror = () => { s.remove(); mal('No se pudo abrir Google Maps. Revise el internet e intente otra vez.'); };
-    s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&loading=async&v=quarterly&language=es&region=CO&callback=rodMapaListo`; document.head.appendChild(s);
+/* TomTom: mapa, buscador y rutas. El plan gratis no pide tarjeta y permite uso comercial; al pasar el tope responde 429 y no cobra
+   (docs.tomtom.com/platform/documentation/faqs, 2026-12-24). Gratis al mes: 200.000 cuadros de mapa, 20.000 rutas y 2.500 búsquedas. */
+const TT = 'https://api.tomtom.com';
+let rodLef = null; const rodPos = new Map(); // identificador del lugar → [lat, lng], solo mientras la app está abierta
+function rodCargar() { // Leaflet dibuja el mapa; se carga solo al abrirlo
+  if (!rodCfg().key) return Promise.reject(rodFalla('El administrador todavía no ha puesto la clave de TomTom'));
+  if (window.L && window.L.map) return Promise.resolve(window.L);
+  return rodLef = rodLef || new Promise((ok, no) => {
+    const c = document.createElement('link'); c.rel = 'stylesheet'; c.href = 'vendor/leaflet.css'; document.head.appendChild(c);
+    const s = document.createElement('script'); s.src = 'vendor/leaflet.js'; s.onload = () => ok(window.L); s.onerror = () => { s.remove(); c.remove(); rodLef = null; no(rodFalla('No se pudo abrir el mapa. Revise el internet e intente otra vez.')); }; document.head.appendChild(s);
   });
-  return rodGMP;
 }
-const rodErr = e => /REQUEST_DENIED|PERMISSION_DENIED|not authorized|API key|has not been used|disabled/i.test(String((e && e.message) || e)) ? 'Google rechazó la consulta. El administrador debe revisar que la clave tenga activas Maps JavaScript API, Routes API y Places API (New).'
-  : /QUOTA|RESOURCE_EXHAUSTED|OVER_/i.test(String((e && e.message) || e)) ? 'Se llegó al tope de consultas de Google Maps por hoy. Intente mañana.' : 'No se pudo calcular la ruta. Revise los puntos y el internet, e intente otra vez.';
-/* Buscador de lugares: el mismo para el recorrido y para la salida habitual de Configuración */
-let rodSes = null, rodBusT = null, rodBusN = 0;
+const rodFalla = m => Object.assign(new Error(m), { claro: true }); // su mensaje se muestra tal cual
+const rodErr = e => e && e.claro ? e.message : 'No se pudo calcular la ruta. Revise los puntos y el internet, e intente otra vez.';
+async function rodPedir(ruta, q) {
+  const key = rodCfg().key; if (!key) throw rodFalla('El administrador todavía no ha puesto la clave de TomTom');
+  const c = new AbortController(), t = setTimeout(() => c.abort(), 20000);
+  try {
+    const r = await fetch(`${TT}${ruta}?${new URLSearchParams({ key, ...q })}`, { signal: c.signal }).catch(() => { throw rodFalla('TomTom no respondió. Revise el internet e intente otra vez.'); });
+    if (r.status === 401 || r.status === 403) throw rodFalla('TomTom no aceptó la clave. El administrador debe revisarla en Configuración.');
+    if (r.status === 429) throw rodFalla('Se llegó al tope de consultas gratis de TomTom. Intente otra vez en un momento; si sigue igual, el tope del mes se acabó.');
+    if (!r.ok) throw new Error('TomTom ' + r.status);
+    return await r.json();
+  } finally { clearTimeout(t); }
+}
+/* Buscador de lugares: el mismo para el recorrido y para la salida habitual de Configuración.
+   Espera a que la persona deje de escribir, para no gastar las búsquedas gratis letra por letra */
+let rodBusT = null, rodBusN = 0; const rodYa = new Map();
+async function rodLugares(q) {
+  const k = q.toLowerCase(); if (rodYa.has(k)) return rodYa.get(k);
+  const d = await rodPedir(`/search/2/search/${encodeURIComponent(q)}.json`, { typeahead: 'true', countrySet: 'CO', lat: ROD_CENTRO.lat, lon: ROD_CENTRO.lng, language: 'es-ES', limit: 5 });
+  const l = (d.results || []).filter(r => r.id && r.position).map(r => { const a = r.address || {}, dir = a.freeformAddress || '', n = r.poi && r.poi.name || dir || 'Lugar', m = a.municipality || '';
+    return { n: (m && !n.toLowerCase().includes(m.toLowerCase()) ? `${n}, ${m}` : n).slice(0, 120), t: n, dir: r.poi ? dir : a.countrySubdivision || '', pid: String(r.id), pos: [r.position.lat, r.position.lon] }; });
+  rodYa.set(k, l); return l;
+}
 function rodBuscar(inp) {
   const caja = inp.closest('.rod-p').querySelector('.rod-sug'), q = inp.value.trim(), n = ++rodBusN; clearTimeout(rodBusT);
-  if (q.length < 3) { caja.hidden = true; caja.innerHTML = ''; return; }
+  if (q.length < 4) { caja.hidden = true; caja.innerHTML = ''; return; }
   rodBusT = setTimeout(async () => {
     try {
-      const L = await rodCargar(); if (n !== rodBusN) return; if (!rodSes) rodSes = new L.AutocompleteSessionToken();
-      const { suggestions } = await L.AutocompleteSuggestion.fetchAutocompleteSuggestions({ input: q, sessionToken: rodSes, language: 'es', region: 'co', includedRegionCodes: ['co'], locationBias: { center: ROD_CENTRO, radius: 50000 } });
-      if (n !== rodBusN) return; const l = (suggestions || []).map(s => s.placePrediction).filter(Boolean).slice(0, 5);
-      caja.innerHTML = l.length ? l.map((p, i) => `<button type="button" data-rod-lugar="${i}"><b>${esc((p.mainText || p.text).toString())}</b><small>${esc(p.secondaryText ? p.secondaryText.toString() : '')}</small></button>`).join('') : '<p class="hint">Google no encontró ese lugar. Pruebe con la dirección o toque el punto en el mapa.</p>';
+      const l = await rodLugares(q); if (n !== rodBusN) return;
+      caja.innerHTML = l.length ? l.map((p, i) => `<button type="button" data-rod-lugar="${i}"><b>${esc(p.t)}</b><small>${esc(p.dir)}</small></button>`).join('') : '<p class="hint">No se encontró ese lugar. Pruebe con la dirección o toque el punto en el mapa.</p>';
       caja._l = l; caja.hidden = false;
-    } catch (e) { if (n === rodBusN) { caja.innerHTML = `<p class="hint">⚠ ${esc(e.message && !/[A-Z]{4,}_/.test(e.message) && /Google|clave/.test(e.message) ? e.message : rodErr(e))}</p>`; caja._l = []; caja.hidden = false; } }
-  }, 350);
+    } catch (e) { if (n === rodBusN) { caja.innerHTML = `<p class="hint">⚠ ${esc(e.claro ? e.message : 'No se pudo buscar. Intente otra vez.')}</p>`; caja._l = []; caja.hidden = false; } }
+  }, 700);
 }
-function rodElegido(p) { // cierra la búsqueda en Google (se cobra como una sola consulta) y trae dónde poner la letra en el mapa
-  const pt = { n: (p.mainText || p.text).toString().slice(0, 120), pid: p.placeId }; rodSes = null; rodBusN++;
-  const lugar = p.toPlace(); lugar.fetchFields({ fields: ['location'] }).catch(() => {});
-  return pt;
+function rodElegido(p) { rodBusN++; rodPos.set(p.pid, p.pos); return { n: p.n, pid: p.pid }; }
+async function rodDonde(p) { // [lat, lng] de un punto; el de un lugar guardado se le vuelve a preguntar a TomTom
+  if (!p.pid) return [p.lat, p.lng]; if (rodPos.has(p.pid)) return rodPos.get(p.pid);
+  const d = await rodPedir('/search/2/place.json', { entityId: p.pid, language: 'es-ES' }).catch(e => { if (e.claro) throw e; return {}; }), r = (d.results || [])[0];
+  if (!r || !r.position) throw rodFalla(`TomTom ya no encuentra “${p.n}”. Búsquelo otra vez o toque el punto en el mapa.`);
+  const x = [r.position.lat, r.position.lon]; rodPos.set(p.pid, x); return x;
 }
 /* Registrar un recorrido */
 const ROD = { f: null, mapa: null, capas: [], n: 0, calc: false, err: '', rep: '', mes: '' };
@@ -3334,34 +3351,37 @@ function rodPintar() {
 }
 async function rodMapa() {
   const el = $('#rod-mapa'), f = ROD.f; if (!el || !f) return;
-  let L; try { L = await rodCargar(); } catch (e) { if (ROD.f === f) { ROD.err = e.message; el.innerHTML = '<div class="hint">Sin mapa</div>'; rodPintar(); } return; }
+  let L; try { L = await rodCargar(); } catch (e) { if (ROD.f === f) { ROD.err = rodErr(e); el.innerHTML = '<div class="hint">Sin mapa</div>'; rodPintar(); } return; }
   if (ROD.f !== f || !document.body.contains(el)) return;
-  el.innerHTML = ''; ROD.L = L; ROD.err = '';
-  ROD.mapa = new L.Map(el, { center: ROD_CENTRO, zoom: 11, disableDefaultUI: true, zoomControl: true, fullscreenControl: true, gestureHandling: 'greedy', clickableIcons: false });
-  new L.Polygon({ map: ROD.mapa, paths: CALI_LIMITE.map(([lng, lat]) => ({ lat, lng })), clickable: false, strokeColor: '#1b5fae', strokeOpacity: .7, strokeWeight: 1.5, fillColor: '#257de0', fillOpacity: .07 });
-  ROD.mapa.addListener('click', e => { const i = f.pts.findIndex(p => !p); if (i < 0) { toast('Para poner otro punto, toque primero “Agregar parada”'); return; }
-    f.pts[i] = rodPunto({ n: 'Punto en el mapa', lat: e.latLng.lat(), lng: e.latLng.lng() }); rodCambio(); });
+  el.innerHTML = '<div></div>'; ROD.err = '';
+  const m = ROD.mapa = L.map(el.firstChild, { center: [ROD_CENTRO.lat, ROD_CENTRO.lng], zoom: 11, maxZoom: 19 }); m.attributionControl.setPrefix(false);
+  L.tileLayer(`https://{s}.api.tomtom.com/map/1/tile/basic/main/{z}/{x}/{y}.png?key=${encodeURIComponent(rodCfg().key)}&tileSize=${devicePixelRatio > 1 ? 512 : 256}&language=es-ES`, { subdomains: 'abcd', maxZoom: 19, attribution: '© TomTom' }).addTo(m);
+  L.polygon(CALI_LIMITE.map(([lng, lat]) => [lat, lng]), { interactive: false, color: '#1b5fae', opacity: .7, weight: 1.5, fillColor: '#257de0', fillOpacity: .07 }).addTo(m);
+  m.on('click', e => { const i = f.pts.findIndex(p => !p); if (i < 0) { toast('Para poner otro punto, toque primero “Agregar parada”'); return; }
+    f.pts[i] = rodPunto({ n: 'Punto en el mapa', lat: e.latlng.lat, lng: e.latlng.lng }); rodCambio(); });
   rodCalcular();
 }
+const rodCapa = x => { x.addTo(ROD.mapa); ROD.capas.push(x); };
+const rodMarca = (pos, i) => rodCapa(L.marker(pos, { interactive: false, keyboard: false, icon: L.divIcon({ className: 'rod-pin', html: rodLetra(i), iconSize: [26, 26] }) }));
 function rodCambio() { rodPintarPts(); rodCalcular(); }
 async function rodCalcular() {
-  const f = ROD.f, L = ROD.L, n = ++ROD.n; if (!f) return;
+  const f = ROD.f, n = ++ROD.n; if (!f) return;
   if (!ROD.mapa) { if (ROD.err) rodMapa(); return; }
-  ROD.capas.forEach(x => x.setMap(null)); ROD.capas = [];
-  if (f.pts.some(p => !p)) { f.dentro = f.fuera = null; ROD.calc = false; ROD.err = ''; f.pts.forEach((p, i) => { if (p && p.lat != null) ROD.capas.push(new L.Marker({ map: ROD.mapa, position: { lat: p.lat, lng: p.lng }, label: { text: rodLetra(i), color: '#fff' } })); }); rodPintar(); return; }
-  ROD.calc = true; ROD.err = ''; rodPintar();
-  const w = p => p.pid ? new L.Place({ id: p.pid }) : { lat: p.lat, lng: p.lng }, P = f.iv ? [...f.pts, f.pts[0]] : f.pts;
+  const vale = () => n === ROD.n && ROD.f === f;
+  ROD.capas.forEach(x => x.remove()); ROD.capas = [];
+  const falta = f.pts.some(p => !p); ROD.calc = !falta; ROD.err = ''; if (falta) f.dentro = f.fuera = null; rodPintar();
   try {
-    const { routes } = await L.Route.computeRoutes({ origin: w(P[0]), destination: w(P[P.length - 1]), intermediates: P.slice(1, -1).map(p => ({ location: w(p) })), travelMode: 'DRIVING', routingPreference: 'TRAFFIC_UNAWARE', polylineQuality: 'HIGH_QUALITY', language: 'es', region: 'co', fields: ['path', 'distanceMeters', 'viewport', 'legs'] });
-    if (n !== ROD.n || ROD.f !== f) return;
-    const r = routes && routes[0]; if (!r || !r.path || r.path.length < 2) throw new Error('sin ruta');
-    const num = x => typeof x === 'function' ? x() : x, k = rodKm(r.path.map(q => [num(q.lng), num(q.lat)]), r.distanceMeters);
-    f.dentro = k.dentro; f.fuera = k.fuera;
-    for (const t of k.tramos) ROD.capas.push(new L.Polyline({ map: ROD.mapa, path: t.pts.map(([lng, lat]) => ({ lat, lng })), strokeColor: t.en ? '#257de0' : '#e8590c', strokeWeight: 5, strokeOpacity: .9, clickable: false }));
-    (r.legs || []).slice(0, f.pts.length).forEach((g, i) => { if (g.startLocation) ROD.capas.push(new L.Marker({ map: ROD.mapa, position: g.startLocation, label: { text: rodLetra(i), color: '#fff' } })); });
-    if (!f.iv && r.legs && r.legs.length) { const g = r.legs[r.legs.length - 1]; if (g.endLocation) ROD.capas.push(new L.Marker({ map: ROD.mapa, position: g.endLocation, label: { text: rodLetra(f.pts.length - 1), color: '#fff' } })); }
-    if (r.viewport) ROD.mapa.fitBounds(r.viewport, 28);
-  } catch (e) { if (n !== ROD.n || ROD.f !== f) return; console.warn('ruta', e); f.dentro = f.fuera = null; ROD.err = rodErr(e); }
+    const pos = await Promise.all(f.pts.map(p => p && rodDonde(p))); if (!vale()) return;
+    pos.forEach((x, i) => { if (x) rodMarca(x, i); });
+    if (falta) return;
+    const P = f.iv ? [...pos, pos[0]] : pos;
+    // Sin el tráfico del momento, para que el mismo recorrido dé siempre los mismos km
+    const d = await rodPedir(`/routing/1/calculateRoute/${P.map(x => x.join(',')).join(':')}/json`, { travelMode: 'car', routeType: 'fastest', traffic: 'false' }); if (!vale()) return;
+    const r = (d.routes || [])[0], ruta = r ? r.legs.flatMap(g => g.points.map(q => [q.longitude, q.latitude])) : []; if (ruta.length < 2) throw new Error('sin ruta');
+    const k = rodKm(ruta, r.summary.lengthInMeters); f.dentro = k.dentro; f.fuera = k.fuera;
+    for (const t of k.tramos) rodCapa(L.polyline(t.pts.map(([lng, lat]) => [lat, lng]), { color: t.en ? '#257de0' : '#e8590c', weight: 5, opacity: .9, interactive: false }));
+    ROD.mapa.fitBounds(L.latLngBounds(ruta.map(([lng, lat]) => [lat, lng])), { padding: [24, 24] });
+  } catch (e) { if (!vale()) return; console.warn('ruta', e); f.dentro = f.fuera = null; ROD.err = rodErr(e); }
   ROD.calc = false; rodPintar();
 }
 function rodLeer() {
@@ -3389,7 +3409,7 @@ async function rodGuardar() {
   recalcAnticipos(); await guardar(); rodCerrar(); toast(f.nuevo ? 'Recorrido guardado en la legalización' : 'Recorrido actualizado'); render();
 }
 const rodConcepto = () => Object.keys(S.listas || {}).find(c => /transporte/i.test(c)) || 'Transporte';
-function rodCerrar() { ROD.f = null; ROD.mapa = null; ROD.capas = []; ROD.n++; $('#sheet').innerHTML = ''; }
+function rodCerrar() { if (ROD.mapa) ROD.mapa.remove(); ROD.f = null; ROD.mapa = null; ROD.capas = []; ROD.n++; $('#sheet').innerHTML = ''; }
 async function rodBorrar() {
   const f = ROD.f, v = f && S.viajes.find(x => x.id === f.viaje), g = v && v.gastos.find(x => x.id === f.id); if (!g || bloqueado(g)) return;
   if (ROD.rep !== 'borrar') { ROD.rep = 'borrar'; const b = document.querySelector('[data-act="rod-borrar"]'); if (b) b.textContent = 'Toque otra vez para eliminarlo'; return; }
@@ -3437,7 +3457,7 @@ function vRodCfg() {
   const n = (k, l, v, d) => `<label class="field"><span>${l}</span><input data-rv="${k}" inputmode="decimal" value="${v ? esc(fmtDec(v)) : ''}" placeholder="${d}"></label>`;
   return `<h2>Rodamiento de comerciales</h2><div class="card form">
     <label class="field"><span>Precio de la gasolina por galón (Cali)</span><input id="rod-gas" inputmode="numeric" data-money value="${c.gas ? c.gas.toLocaleString('es-CO') : ''}" placeholder="$ 16.300"></label>
-    <label class="field"><span>Clave de Google Maps</span><input id="rod-key" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(c.key || '')}" placeholder="AIza…"></label>
+    <label class="field"><span>Clave del mapa (TomTom)</span><input id="rod-key" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(c.key || '')}" placeholder="Se copia de my.tomtom.com"></label>
     <div class="field"><span>Salida habitual (sale puesta en cada recorrido)</span><div class="rod-p"><input id="rod-base" autocomplete="off" value="${esc(base ? base.n : '')}" placeholder="Ej. Sistronic"><div class="rod-sug" hidden></div></div></div>
     <p class="hint" style="margin:0">Los recorridos ya guardados conservan el precio y el rendimiento que tenían. Para buscar la salida, guarde primero la clave.</p>
     <div class="row"><button class="btn primary" data-act="rod-cfg-guardar" ${dis}>Guardar</button></div></div>
@@ -3464,10 +3484,9 @@ async function rodClick(t) {
   else if (a === 'rod-guardar') { t.disabled = true; try { await rodGuardar(); } finally { if (ROD.f) rodPintar(); } }
   else if (a === 'rod-borrar') await rodBorrar();
   else if (a === 'rod-cfg-guardar') {
-    const key = $('#rod-key').value.trim(), gas = parseValor($('#rod-gas').value) || 0; if (key && !/^[A-Za-z0-9_-]{20,80}$/.test(key)) { toast('La clave de Google Maps no está completa'); return; }
+    const key = $('#rod-key').value.trim(), gas = parseValor($('#rod-gas').value) || 0; if (key && !/^[A-Za-z0-9_-]{20,80}$/.test(key)) { toast('La clave de TomTom no está completa'); return; }
     if (!gas || gas < 1000 || gas > 200000) { toast('Revise el precio de la gasolina'); return; }
-    const cambioK = key !== (rodCfg().key || ''), base = $('#rod-base').value.trim() ? rodBaseEl || rodCfg().base : null; await rodCfgGuardar({ gas, key, base }, 'Guardado para todos.'); rodBaseEl = null;
-    if (cambioK && window.google && window.google.maps) toast('Cierre y vuelva a abrir la app para usar la clave nueva', 5000);
+    const base = $('#rod-base').value.trim() ? rodBaseEl || rodCfg().base : null; await rodCfgGuardar({ gas, key, base }, 'Guardado para todos.'); rodBaseEl = null;
   }
   else if (a === 'rod-veh-ed') { rodEd = t.dataset.e; render(); }
   else if (a === 'rod-veh-ok') {
@@ -4874,8 +4893,20 @@ const GW = {
      Por eso, en cualquier toque, si al permiso le quedan menos de 10 minutos (o ya venció) se pide uno nuevo sin preguntar nada
      (prompt vacío + la cuenta conocida): la ventana de Google se abre y se cierra sola. Si falla, se espera antes de volver a intentar. */
   _renov: 0,
-  renovarAlTocar() {
+  /* 1.80: ya no se renueva en cualquier toque (Andres veía la ventana de Google cada vez que entraba). Solo en los botones que usan
+     Drive, Gmail o los tiquetes, o cuando hay algo esperando para subir a Drive (fotos o el Excel en vivo). Los datos van por la base central. */
+  ACTS: /^(drive-|mail-|tq-|cc-(buscar|asignar|a-viaje)$|vivo-|sync-ahora$|copia-|cfg-resubir$|ficha-reintentar$|adm-(aprobar|devolver-ok|abrir|link)$|nc-guardar$|corte-enviar$|ir-enviar$|rec-enviar$|sol-(enviar|aprobar|devolver-ok|pdf)$|limp-|comun-|firma-(ok|subir)$|ia-)/,
+  hayPendDrive() {
+    try {
+      if (typeof fotosSinCopia === 'function' && fotosSinCopia() > 0) return true;
+      if (syncEstado && syncEstado.estado === 'auth') return true;
+      const v = S && S.activo && viaje(); if (v && typeof vivoActivo === 'function' && vivoActivo() && v.driveVivo && vivoPendiente(v)) return true;
+    } catch {}
+    return false;
+  },
+  renovarAlTocar(act) {
     if (!this.ls('email') || !GOOGLE_CLIENT_ID || !navigator.onLine || this.pendiente) return;
+    if (!(act && this.ACTS.test(act)) && !this.hayPendDrive()) return;
     if (this.tok && Date.now() < this.exp - 600000) return;
     if (!(window.google && google.accounts && google.accounts.oauth2)) { this.cargarGIS().catch(() => {}); return; } // sin la librería la ventana no abriría dentro del toque
     if (Date.now() < this._renov) return;
@@ -5056,7 +5087,7 @@ async function zipCrcFix(bytes) {
 function instalarGoogleWeb() {
   if (window.Android || inIframe) return;
   // 1.29: renovar el permiso de Google en cualquier toque, antes de que venza (ver GW.renovarAlTocar)
-  document.addEventListener('click', ev => { try { const b = ev.target && ev.target.closest && ev.target.closest('[data-act]'); if (b && /^(login|adm-login)$/.test(b.dataset.act)) return; GW.renovarAlTocar(); } catch {} }, true);
+  document.addEventListener('click', ev => { try { const b = ev.target && ev.target.closest && ev.target.closest('[data-act]'); if (b && /^(login|adm-login)$/.test(b.dataset.act)) return; GW.renovarAlTocar(b && b.dataset.act); } catch {} }, true);
   if (GW.ls('email')) GW.cargarGIS().catch(() => {});
   const err = e => (e && e.message) || 'Error desconocido.';
   window.Android = {

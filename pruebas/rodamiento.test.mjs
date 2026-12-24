@@ -1,4 +1,4 @@
-// 1.81: rodamiento de comerciales desde el mapa. Google Maps es simulado: aquí se prueba lo de la app (km dentro y fuera de Cali, cuentas, legalización y Excel).
+// 1.81: rodamiento de comerciales desde el mapa. TomTom es simulado: aquí se prueba lo de la app (km dentro y fuera de Cali, cuentas, legalización y Excel).
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import { chromium } from 'playwright';
 import { doc, setDoc, getDoc } from 'firebase/firestore';
@@ -8,7 +8,7 @@ const env = await initializeTestEnvironment({ projectId: 'viaticos-sistronic-450
 await env.clearFirestore();
 let ok = 0, mal = 0; const t = (n, c, d = '') => { if (c) { ok++; console.log('  ✔', n); } else { mal++; console.log('  ✖', n, d); } };
 const ADM = 'proyectos1@sistronic.com.co', HAM = 'hamilton@sistronic.com.co', ANA = 'ana@sistronic.com.co';
-const KEY = 'AIzaPruebaPruebaPruebaPrueba123';
+const KEY = 'PruebaPruebaPruebaPrueba12345678';
 await env.withSecurityRulesDisabled(async c => { const d = c.firestore();
   await setDoc(doc(d, 'config/empresa'), { admin: ADM, actualizado: '2030-01-01T00:00:00.000Z', aprobadores: [], perfiles: { [HAM]: 'com', [ANA]: 'ing' }, perfilesDef: { com: { nombre: 'Comercial', desc: '', p: { via: true, sol: true } } }, bloqueados: [],
     rod: { gas: 16300, key: KEY, base: { n: 'Sistronic', pid: 'pid_sistronic' }, veh: { [HAM]: { v: 'Motor 2000 cc', rc: 30, rf: 120, d: 850 } } } });
@@ -18,25 +18,30 @@ await env.withSecurityRulesDisabled(async c => { const d = c.firestore();
 });
 const tipos = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.webmanifest': 'application/json', '.png': 'image/png' };
 const srv = http.createServer((q, r) => { let p = decodeURIComponent(q.url.split('?')[0]); if (p.endsWith('/')) p += 'index.html'; const f = path.join(RAIZ, p); if (!f.startsWith(RAIZ) || !fs.existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'Content-Type': tipos[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(r); }).listen(8811);
-// Google Maps simulado: pocos lugares y rutas en línea recta con un 20 % más de distancia; dibuja lo que la app le manda
-const GOOGLE = `(() => { const P = { pid_sistronic: [3.5075, -76.5125], pid_genfar: [3.4480, -76.5130], pid_palmira: [3.5300, -76.3000], pid_jamundi: [3.2600, -76.5400] }, N = { pid_genfar: ['Genfar', 'Cali'], pid_palmira: ['Cliente Palmira', 'Palmira, Valle del Cauca'], pid_jamundi: ['Cliente Jamundí', 'Jamundí, Valle del Cauca'] };
-  const X = window.GX = { rutas: [], busq: 0, dibujos: [] }; class Map { constructor(el) { X.mapa = this; this.el = el; el.innerHTML = '<div style="background:#e8ece4;width:100%;height:100%"></div>'; this.ev = {}; } addListener(k, f) { this.ev[k] = f; } fitBounds() { pinta(); } }
-  const pinta = () => { const m = X.mapa, T = X.dibujos.filter(d => d.o.map === m), L = T.flatMap(d => d.o.path || (d.o.position ? [d.o.position] : [])); if (!m || !L.length) return; const xs = L.map(p => p.lng), ys = L.map(p => p.lat), w = m.el.clientWidth, h = m.el.clientHeight, k = Math.min(w / (Math.max(...xs) - Math.min(...xs) + .03), h / (Math.max(...ys) - Math.min(...ys) + .03)), cx = (Math.max(...xs) + Math.min(...xs)) / 2, cy = (Math.max(...ys) + Math.min(...ys)) / 2, q = p => ((p.lng - cx) * k + w / 2).toFixed(1) + ',' + ((cy - p.lat) * k + h / 2).toFixed(1);
-    m.el.innerHTML = '<svg width="' + w + '" height="' + h + '" style="background:#eef0ea">' + T.map(d => d.o.paths ? '<polygon points="' + d.o.paths.map(q).join(' ') + '" fill="#257de0" fill-opacity=".12" stroke="#1b5fae"/>' : d.o.path ? '<polyline points="' + d.o.path.map(q).join(' ') + '" fill="none" stroke="' + d.o.strokeColor + '" stroke-width="5"/>' : '<g transform="translate(' + q(d.o.position) + ')"><circle r="11" fill="#d93025"/><text y="4" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">' + d.o.label.text + '</text></g>').join('') + '</svg>'; };
-  class Capa { constructor(o) { this.o = o; X.dibujos.push(this); } setMap(m) { if (!m) X.dibujos = X.dibujos.filter(x => x !== this); } }
-  class Polyline extends Capa {} class Marker extends Capa {} class Polygon extends Capa {}
-  class Place { constructor(o) { this.id = o.id; } fetchFields() { return Promise.resolve({}); } } class AutocompleteSessionToken {}
-  const tx = s => ({ toString: () => s });
-  const AutocompleteSuggestion = { fetchAutocompleteSuggestions: async q => { X.busq++; return { suggestions: Object.entries(N).filter(([, n]) => n.join(' ').toLowerCase().includes(q.input.toLowerCase())).map(([id, n]) => ({ placePrediction: { placeId: id, text: tx(n.join(', ')), mainText: tx(n[0]), secondaryText: tx(n[1]), toPlace: () => new Place({ id }) } })) }; } };
-  const ll = w => { const x = w.location || w; return x.id ? P[x.id] : [x.lat, x.lng]; };
-  const Route = { computeRoutes: async q => { X.rutas.push(q); if (X.falla) throw new Error('REQUEST_DENIED: Routes API has not been used'); const p = [q.origin, ...q.intermediates, q.destination].map(ll), path = []; let m = 0;
-    p.slice(1).forEach((b, i) => { const a = p[i]; for (let k = 0; k <= 50; k++) path.push({ lat: a[0] + (b[0] - a[0]) * k / 50, lng: a[1] + (b[1] - a[1]) * k / 50 }); m += Math.hypot((b[0] - a[0]) * 111195, (b[1] - a[1]) * 111195 * Math.cos(3.45 * Math.PI / 180)); });
-    return { routes: [{ path, distanceMeters: Math.round(m * 1.2), viewport: {}, legs: p.slice(1).map((b, i) => ({ startLocation: { lat: p[i][0], lng: p[i][1] }, endLocation: { lat: b[0], lng: b[1] } })) }] }; } };
-  window.google = { maps: { importLibrary: async () => ({ Map, Polyline, Marker, Polygon, Place, AutocompleteSessionToken, AutocompleteSuggestion, Route }) } }; window.rodMapaListo(); })();`;
+// TomTom simulado: pocos lugares y rutas en línea recta con un 20 % más de distancia. El mapa lo dibuja Leaflet de verdad, sobre cuadros grises
+const LUG = { pid_sistronic: ['Sistronic', 'Yumbo', 3.5075, -76.5125], pid_genfar: ['Genfar', 'Cali', 3.4480, -76.5130], pid_palmira: ['Cliente Palmira', 'Palmira', 3.5300, -76.3000] };
+const TT = { rutas: [], busq: [], lugar: 0, estado: 200 }, CUADRO = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mN49eb1fwAJAgPk1m3lSwAAAABJRU5ErkJggg==', 'base64');
+const lugar = id => { const [n, m, lat, lon] = LUG[id]; return { type: 'POI', id, poi: { name: n }, address: { freeformAddress: `Calle 1, ${m}`, municipality: m }, position: { lat, lon } }; };
+function tomtom(r) {
+  const u = new URL(r.request().url()), H = { 'access-control-allow-origin': '*' }, dar = (o, status = 200) => r.fulfill({ status, headers: H, contentType: 'application/json', body: JSON.stringify(o) });
+  if (u.searchParams.get('key') !== KEY) return dar({}, 403);
+  if (u.pathname.startsWith('/map/1/tile/basic/main/')) return r.fulfill({ headers: H, contentType: 'image/png', body: CUADRO });
+  if (TT.estado !== 200) return dar({}, TT.estado);
+  let m = u.pathname.match(/^\/search\/2\/search\/(.+)\.json$/);
+  if (m) { const q = decodeURIComponent(m[1]).toLowerCase(); TT.busq.push(q); return dar({ results: Object.keys(LUG).filter(id => LUG[id].join(' ').toLowerCase().includes(q)).map(lugar) }); }
+  if (u.pathname === '/search/2/place.json') { TT.lugar++; const id = u.searchParams.get('entityId'); return dar({ results: LUG[id] ? [lugar(id)] : [] }); }
+  m = u.pathname.match(/^\/routing\/1\/calculateRoute\/(.+)\/json$/);
+  if (m) {
+    const p = decodeURIComponent(m[1]).split(':').map(x => x.split(',').map(Number)); let tot = 0; TT.rutas.push({ p, q: Object.fromEntries(u.searchParams) });
+    const legs = p.slice(1).map((b, i) => { const a = p[i]; tot += Math.hypot((b[0] - a[0]) * 111195, (b[1] - a[1]) * 111195 * Math.cos(3.45 * Math.PI / 180)); return { points: Array.from({ length: 51 }, (_, k) => ({ latitude: a[0] + (b[0] - a[0]) * k / 50, longitude: a[1] + (b[1] - a[1]) * k / 50 })) }; });
+    return dar({ routes: [{ summary: { lengthInMeters: Math.round(tot * 1.2) }, legs }] });
+  }
+  return dar({}, 404);
+}
 const b = await chromium.launch(); const errs = [];
 async function abrir(email, ancho = 420) {
   const ctx = await b.newContext({ viewport: { width: ancho, height: 900 }, deviceScaleFactor: 2, serviceWorkers: 'block' });
-  await ctx.route(/^https:\/\/[^/]*(googleapis|google\.com|gstatic)/, r => r.request().url().startsWith('https://maps.googleapis.com/maps/api/js') ? r.fulfill({ contentType: 'text/javascript', body: GOOGLE }) : r.abort());
+  await ctx.route(/^https:\/\/[^/]*(googleapis|google\.com|gstatic)/, r => r.abort()); await ctx.route(/^https:\/\/([a-d]\.)?api\.tomtom\.com\//, tomtom);
   await ctx.addInitScript(e => { window.FB_EMU = true; localStorage.setItem('g:email', e); localStorage.setItem('g:tok', JSON.stringify(['falso', Date.now() + 3600e3])); localStorage.setItem('g:scope', 'drive'); localStorage.setItem('ia:posponer:' + e, String(Date.now() + 864e5)); }, email);
   const p = await ctx.newPage(); p.on('pageerror', e => errs.push(email + ': ' + e.message)); await p.goto('http://localhost:8811/');
   await p.waitForFunction(() => typeof fbListo === 'function' && fbListo(), null, { timeout: 30000 }).catch(() => {});
@@ -60,36 +65,38 @@ console.log('Registrar');
 t('el comercial ve Rodamiento en el menú', await p.evaluate(() => { abrirMenu(); const r = !!document.querySelector('#drawer [data-act="rod-ir"]'); return r; }));
 await p.click('#drawer [data-act="rod-ir"]'); await p.waitForTimeout(300);
 await viajeDe(p); await p.click('[data-act="rod-nuevo"]');
-await p.waitForFunction(() => window.GX && GX.mapa, null, { timeout: 10000 });
+await p.waitForFunction(() => ROD.mapa && !ROD.calc, null, { timeout: 10000 });
 t('la salida habitual sale puesta', await p.inputValue('[data-rod-pt="0"]') === 'Sistronic');
 t('sin destino no se puede guardar', await p.isDisabled('#rod-ok'));
-await p.fill('[data-rod-pt="1"]', 'palmira'); await p.waitForSelector('[data-rod-lugar]'); await shot(p, '1-buscar.png');
+await p.locator('[data-rod-pt="1"]').pressSequentially('palmira', { delay: 40 }); await p.waitForSelector('[data-rod-lugar]'); await shot(p, '1-buscar.png');
 await p.click('[data-rod-lugar]'); await p.waitForFunction(() => ROD.f.dentro != null && !ROD.calc);
-let f = await p.evaluate(() => ({ d: ROD.f.dentro, f: ROD.f.fuera, r: GX.rutas.at(-1), colores: [...new Set(GX.dibujos.map(x => x.o.strokeColor).filter(Boolean))].length }));
-t('ida y vuelta: la ruta vuelve a la salida y usa la tarifa básica de Google', f.r.origin.id === 'pid_sistronic' && f.r.destination.id === 'pid_sistronic' && f.r.intermediates.length === 1 && f.r.routingPreference === 'TRAFFIC_UNAWARE');
+let f = await p.evaluate(() => ({ d: ROD.f.dentro, f: ROD.f.fuera }));
+t('busca una sola vez al dejar de escribir, no letra por letra', TT.busq.length === 1 && TT.busq[0] === 'palmira', TT.busq.join());
+const r1 = TT.rutas.at(-1); t('ida y vuelta: la ruta vuelve a la salida y no depende del tráfico del momento', r1.p.length === 3 && r1.p[0].join() === '3.5075,-76.5125' && r1.p[2].join() === r1.p[0].join() && r1.q.traffic === 'false', JSON.stringify(r1));
+t('dibuja la ruta y las letras en el mapa', await p.evaluate(() => document.querySelectorAll('#rod-mapa .rod-pin').length === 2 && document.querySelectorAll('#rod-mapa path').length >= 2 && /© TomTom/.test(document.querySelector('#rod-mapa').textContent)));
 const soloFuera = f;
 await p.click('[data-act="rod-parada"]'); await p.fill('[data-rod-pt="1"]', 'genfar'); await p.waitForSelector('[data-rod-lugar]'); await p.click('[data-rod-lugar]'); await p.waitForFunction(() => ROD.f.pts.every(Boolean) && ROD.f.dentro != null && !ROD.calc);
-f = await p.evaluate(() => ({ d: ROD.f.dentro, f: ROD.f.fuera, n: ROD.f.pts.map(x => x.n), m: GX.rutas.length }));
-t('la parada queda antes del destino y pasar por Cali suma km de ciudad', f.n.join() === 'Sistronic,Genfar,Cliente Palmira' && f.d > soloFuera.d && f.f > 0, JSON.stringify(f));
+f = await p.evaluate(() => ({ d: ROD.f.dentro, f: ROD.f.fuera, n: ROD.f.pts.map(x => x.n) }));
+t('la parada queda antes del destino y pasar por Cali suma km de ciudad', f.n.join('|') === 'Sistronic|Genfar, Cali|Cliente Palmira' && f.d > soloFuera.d && f.f > 0, JSON.stringify(f));
 await p.fill('#rod-peajes', '14000'); await p.waitForTimeout(100); await shot(p, '2-ruta.png');
 await p.evaluate(() => { document.querySelector('.rod-hoja').scrollTop = 1e5; }); await shot(p, '3-valores.png');
 await p.fill('#rod-cliente', 'Cliente Palmira'); await p.click('#rod-ok'); await p.waitForFunction(() => !ROD.f);
 let g = await p.evaluate(() => viaje().gastos[0]);
 const esp = Math.round(g.rod.dentro / 30 * 16300) + Math.round(g.rod.fuera / 120 * 16300) + Math.round(Math.round((g.rod.dentro + g.rod.fuera) * 10) / 10 * 850) + 14000;
 t('queda como gasto de Transporte pagado por el empleado, con el valor de las fórmulas', g.valor === esp && g.concepto === 'Transporte' && g.pagadoPor === 'Empleado' && g.soporte === 'Excepción', JSON.stringify(g));
-t('no se guardan coordenadas de Google, solo el nombre y su identificador', g.rod.pts.every(x => x.pid && x.lat === undefined));
-t('el detalle va en el Excel y a quien aprueba', await p.evaluate(() => /km en Cali y .* km fuera \(Sistronic → Genfar → Cliente Palmira → Sistronic\)/.test(txtExtraGasto(viaje().gastos[0]))));
-t('enlace para ver la ruta en Google Maps', await p.evaluate(() => rodEnlace(viaje().gastos[0].rod).startsWith('https://www.google.com/maps/dir/?api=1&travelmode=driving&origin=Sistronic&origin_place_id=pid_sistronic')));
+t('no se guardan coordenadas de TomTom, solo el nombre y su identificador', g.rod.pts.every(x => x.pid && x.lat === undefined));
+t('el detalle va en el Excel y a quien aprueba', await p.evaluate(() => /km en Cali y .* km fuera \(Sistronic → Genfar, Cali → Cliente Palmira → Sistronic\)/.test(txtExtraGasto(viaje().gastos[0]))));
+t('enlace para ver la ruta en Google Maps', await p.evaluate(() => rodEnlace(viaje().gastos[0].rod).startsWith('https://www.google.com/maps/dir/?api=1&travelmode=driving&origin=Sistronic&destination=Sistronic&waypoints=Genfar%2C%20Cali%7C')));
 // el mismo recorrido el mismo día pide confirmar; el punto tocado en el mapa sirve
-await p.click('[data-act="rod-nuevo"]'); await p.waitForFunction(() => ROD.mapa);
-await p.evaluate(() => GX.mapa.ev.click({ latLng: { lat: () => 3.4516, lng: () => -76.532 } })); await p.waitForFunction(() => ROD.f.dentro != null && !ROD.calc);
+await p.click('[data-act="rod-nuevo"]'); await p.waitForFunction(() => ROD.mapa && !ROD.calc);
+await p.evaluate(() => ROD.mapa.fire('click', { latlng: { lat: 3.4516, lng: -76.532 } })); await p.waitForFunction(() => ROD.f.dentro != null && !ROD.calc);
 t('tocar el mapa pone el destino', await p.inputValue('[data-rod-pt="1"]') === 'Punto en el mapa');
 await p.fill('#rod-cliente', ''); await p.click('#rod-ok'); t('pide el cliente', /cliente/.test(await p.textContent('#rod-msg')));
 await p.fill('#rod-cliente', 'Genfar'); await p.fill('#rod-fecha', '2031-01-01'); await p.click('#rod-ok'); t('no deja una fecha futura', /todavía no ha llegado/.test(await p.textContent('#rod-msg')));
 await p.evaluate(() => { document.querySelector('#rod-fecha').value = todayISO(); }); await p.click('#rod-ok'); await p.waitForFunction(() => !ROD.f);
-await p.click('[data-act="rod-nuevo"]'); await p.waitForFunction(() => ROD.mapa); await p.evaluate(() => GX.mapa.ev.click({ latLng: { lat: () => 3.4516, lng: () => -76.532 } })); await p.waitForFunction(() => ROD.f.dentro != null && !ROD.calc);
+await p.click('[data-act="rod-nuevo"]'); await p.waitForFunction(() => ROD.mapa && !ROD.calc); await p.evaluate(() => ROD.mapa.fire('click', { latlng: { lat: 3.4516, lng: -76.532 } })); await p.waitForFunction(() => ROD.f.dentro != null && !ROD.calc);
 await p.click('#rod-ok'); t('avisa si repite el mismo recorrido el mismo día', /Ya registró/.test(await p.textContent('#rod-msg')) && await p.evaluate(() => viaje().gastos.length === 2));
-await p.evaluate(() => { GX.falla = true; }); await p.click('[data-act="rod-iv"]'); await p.waitForFunction(() => ROD.err); t('si Google falla lo explica y no deja guardar', /Routes API/.test(await p.textContent('#rod-km')) && await p.isDisabled('#rod-ok')); await p.evaluate(() => { GX.falla = false; });
+TT.estado = 429; await p.click('[data-act="rod-iv"]'); await p.waitForFunction(() => ROD.err); t('si se acaba lo gratis lo explica y no deja guardar', /tope de consultas gratis/.test(await p.textContent('#rod-km')) && await p.isDisabled('#rod-ok')); TT.estado = 200;
 await p.click('.rod-hoja [data-close]'); await p.waitForTimeout(200); await shot(p, '4-mes.png');
 t('la pantalla suma el mes', await p.evaluate(() => document.querySelector('.mini-kpis').textContent.includes(fmtCOP(viaje().gastos.reduce((a, x) => a + x.valor, 0)))));
 const X = await p.evaluate(async () => { const XLSX = await cargarXLSX(), w = XLSX.read(rodLibro(XLSX, rodTodos(), '2026-12'), { type: 'array' }); return XLSX.utils.sheet_to_json(w.Sheets.Rodamiento, { header: 1 }); });
