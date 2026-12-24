@@ -11,7 +11,7 @@ const ADM = 'proyectos1@sistronic.com.co', HAM = 'hamilton@sistronic.com.co', AN
 const KEY = 'PruebaPruebaPruebaPrueba12345678';
 await env.withSecurityRulesDisabled(async c => { const d = c.firestore();
   await setDoc(doc(d, 'config/empresa'), { admin: ADM, actualizado: '2030-01-01T00:00:00.000Z', aprobadores: [], perfiles: { [HAM]: 'com', [ANA]: 'ing' }, perfilesDef: { com: { nombre: 'Comercial', desc: '', p: { via: true, sol: true } } }, bloqueados: [],
-    rod: { gas: 16300, key: KEY, base: { n: 'Sistronic', pid: 'pid_sistronic' }, veh: { [HAM]: { v: 'Motor 2000 cc', rc: 30, rf: 120, d: 850 } } } });
+    rod: { gas: 16300, key: KEY, base: { n: 'Sistronic', pid: 'pois/pid_sistronic' }, veh: { [HAM]: { v: 'Motor 2000 cc', rc: 30, rf: 120, d: 850 } } } });
   await setDoc(doc(d, 'config/acceso'), { aprobadores: [], bloqueados: [], externos: [], contadores: [], lectores: [], admins: [] });
   await setDoc(doc(d, 'config/avisos'), { directorio: [{ e: HAM, n: 'Hamilton Prueba' }, { e: ANA, n: 'Ana Prueba' }] });
   for (const [e, n] of [[ADM, 'Edison Prueba'], [HAM, 'Hamilton Prueba'], [ANA, 'Ana Prueba']]) await setDoc(doc(d, 'usuarios', e), { email: e, nombre: n, viajes: [], ultima: new Date().toISOString() });
@@ -19,18 +19,18 @@ await env.withSecurityRulesDisabled(async c => { const d = c.firestore();
 const tipos = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.webmanifest': 'application/json', '.png': 'image/png', '.css': 'text/css' };
 const srv = http.createServer((q, r) => { let p = decodeURIComponent(q.url.split('?')[0]); if (p.endsWith('/')) p += 'index.html'; const f = path.join(RAIZ, p); if (!f.startsWith(RAIZ) || !fs.existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'Content-Type': tipos[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(r); }).listen(8811);
 // TomTom simulado: pocos lugares y rutas en línea recta con un 20 % más de distancia. El mapa lo dibuja Leaflet de verdad, sobre cuadros grises
-const LUG = { pid_sistronic: ['Sistronic', 'Yumbo', 3.5075, -76.5125], pid_genfar: ['Genfar', 'Cali', 3.4480, -76.5130], pid_palmira: ['Cliente Palmira', 'Palmira', 3.5300, -76.3000] };
+const LUG = { 'pois/pid_sistronic': ['Sistronic', 'Yumbo', 3.5075, -76.5125], 'pois/pid_genfar': ['Genfar', 'Cali', 3.4480, -76.5130], 'pois/pid_palmira': ['Cliente Palmira', 'Palmira', 3.5300, -76.3000] };
 const TT = { rutas: [], busq: [], lugar: 0, estado: 200 }, CUADRO = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mN49eb1fwAJAgPk1m3lSwAAAABJRU5ErkJggg==', 'base64');
-const lugar = id => { const [n, m, lat, lon] = LUG[id]; return { type: 'POI', id, poi: { name: n }, address: { freeformAddress: `Calle 1, ${m}`, municipality: m }, position: { lat, lon } }; };
+const lugar = id => { const [n, m] = LUG[id], [a, b] = id.split('/'); return { type: 'poi', title: n, subtitles: ['Calle 1', m, 'Colombia'], more: { operation: 'details', pathParameters: [{ parameter: 'type', argument: a }, { parameter: 'id', argument: b }] } }; };
 function tomtom(r) {
   const u = new URL(r.request().url()), H = { 'access-control-allow-origin': '*' }, dar = (o, status = 200) => r.fulfill({ status, headers: H, contentType: 'application/json', body: JSON.stringify(o) });
-  if (u.searchParams.get('key') !== KEY) return dar({}, 403);
+  if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: { ...H, 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET,POST' } });
+  if ((u.searchParams.get('key') || r.request().headers()['tomtom-api-key']) !== KEY) return dar({}, 401);
   if (u.pathname.startsWith('/map/1/tile/basic/main/')) return r.fulfill({ headers: H, contentType: 'image/png', body: CUADRO });
   if (TT.estado !== 200) return dar({}, TT.estado);
-  let m = u.pathname.match(/^\/search\/2\/search\/(.+)\.json$/);
-  if (m) { const q = decodeURIComponent(m[1]).toLowerCase(); TT.busq.push(q); return dar({ results: Object.keys(LUG).filter(id => LUG[id].join(' ').toLowerCase().includes(q)).map(lugar) }); }
-  if (u.pathname === '/search/2/place.json') { TT.lugar++; const id = u.searchParams.get('entityId'); return dar({ results: LUG[id] ? [lugar(id)] : [] }); }
-  m = u.pathname.match(/^\/routing\/1\/calculateRoute\/(.+)\/json$/);
+  if (u.pathname === '/maps/orbis/places/suggest') { const q = r.request().postDataJSON().query.toLowerCase(); TT.busq.push(q); return dar({ results: Object.keys(LUG).filter(id => LUG[id].slice(0, 2).join(' ').toLowerCase().includes(q)).map(lugar) }); }
+  if (u.pathname.startsWith('/maps/orbis/places/details/')) { TT.lugar++; const x = LUG[u.pathname.slice(27)]; return x ? dar({ position: { type: 'Point', coordinates: [x[3], x[2]] } }) : dar({}, 404); }
+  const m = u.pathname.match(/^\/routing\/1\/calculateRoute\/(.+)\/json$/);
   if (m) {
     const p = decodeURIComponent(m[1]).split(':').map(x => x.split(',').map(Number)); let tot = 0; TT.rutas.push({ p, q: Object.fromEntries(u.searchParams) });
     const legs = p.slice(1).map((b, i) => { const a = p[i]; tot += Math.hypot((b[0] - a[0]) * 111195, (b[1] - a[1]) * 111195 * Math.cos(3.45 * Math.PI / 180)); return { points: Array.from({ length: 51 }, (_, k) => ({ latitude: a[0] + (b[0] - a[0]) * k / 50, longitude: a[1] + (b[1] - a[1]) * k / 50 })) }; });
@@ -41,7 +41,7 @@ function tomtom(r) {
 const b = await chromium.launch(); const errs = [];
 async function abrir(email, ancho = 420) {
   const ctx = await b.newContext({ viewport: { width: ancho, height: 900 }, deviceScaleFactor: 2, serviceWorkers: 'block' });
-  await ctx.route(/^https:\/\/[^/]*(googleapis|google\.com|gstatic)/, r => r.abort()); await ctx.route(/^https:\/\/([a-d]\.)?api\.tomtom\.com\//, tomtom);
+  await ctx.route(/^https:\/\/[^/]*(googleapis|google\.com|gstatic)/, r => r.abort()); await ctx.route(/^https:\/\/api\.tomtom\.com\//, tomtom);
   await ctx.addInitScript(e => { window.FB_EMU = true; localStorage.setItem('g:email', e); localStorage.setItem('g:tok', JSON.stringify(['falso', Date.now() + 3600e3])); localStorage.setItem('g:scope', 'drive'); localStorage.setItem('ia:posponer:' + e, String(Date.now() + 864e5)); }, email);
   const p = await ctx.newPage(); p.on('pageerror', e => errs.push(email + ': ' + e.message)); await p.goto('http://localhost:8811/');
   await p.waitForFunction(() => typeof fbListo === 'function' && fbListo(), null, { timeout: 30000 }).catch(() => {});
@@ -117,6 +117,6 @@ await ad.click('[data-act="rod-veh-ed"]'); await ad.fill('[data-rv="v"]', 'Motor
 await ad.click('[data-act="rod-veh-ok"]'); await ad.waitForFunction(() => admEstado && admEstado.estado !== 'guardando');
 await ad.fill('#rod-gas', '16500'); await ad.click('[data-act="rod-cfg-guardar"]'); await ad.waitForTimeout(1500);
 let E; await env.withSecurityRulesDisabled(async c => { E = (await getDoc(doc(c.firestore(), 'config/empresa'))).data(); });
-t('se guarda en la base central sin perder lo demás', E.rod.gas === 16500 && E.rod.key === KEY && E.rod.base.pid === 'pid_sistronic' && E.rod.veh[HAM].rc === 38.5 && E.rod.veh[HAM].v === 'Motor 1600 cc' && E.perfiles[ANA] === 'ing', JSON.stringify(E.rod));
+t('se guarda en la base central sin perder lo demás', E.rod.gas === 16500 && E.rod.key === KEY && E.rod.base.pid === 'pois/pid_sistronic' && E.rod.veh[HAM].rc === 38.5 && E.rod.veh[HAM].v === 'Motor 1600 cc' && E.perfiles[ANA] === 'ing', JSON.stringify(E.rod));
 t('sin errores en la página', !errs.length, errs.join(' | '));
 console.log(`\n${ok} bien, ${mal} mal`); await b.close(); srv.close(); await env.cleanup(); process.exit(mal ? 1 : 0);
