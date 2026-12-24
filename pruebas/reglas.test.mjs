@@ -237,6 +237,19 @@ console.log('v1.31: pagos de saldos a favor');
   await t('solo el administrador principal lo borra', assertFails(deleteDoc(doc(db(PAG), 'pagosSaldo', 'p1'))));
   await t('…el administrador principal sí', assertSucceeds(deleteDoc(doc(db(ADM), 'pagosSaldo', 'p1'))));
 }
+console.log('1.77: lista de clientes');
+{
+  const C = q => doc(db(q), 'config/clientes'), pon = (q, d) => setDoc(C(q), d, { merge: true });
+  await t('cualquiera con acceso agrega el primero', assertSucceeds(pon(ANA, { c: { abbott: { n: 'Abbott', por: ANA } } })));
+  await t('otra persona agrega uno nuevo', assertSucceeds(pon(LUIS, { c: { amcor: { n: 'Amcor', por: LUIS } } })));
+  await t('no cambia uno que ya está', assertFails(pon(LUIS, { c: { abbott: { n: 'Otro', por: LUIS } } })));
+  await t('no quita los que ya están', assertFails(setDoc(C(LUIS), { c: { amcor: { n: 'Amcor', por: LUIS } } })));
+  await t('no marca parecidos como distintos', assertFails(pon(LUIS, { d: { 'abbott|amcor': 1 } })));
+  await t('todos la leen', assertSucceeds(getDoc(C(ANA))));
+  await t('alguien de afuera no la lee ni agrega', assertFails(getDoc(C('x@gmail.com'))));
+  await t('…ni agrega', assertFails(pon('x@gmail.com', { c: { z: { n: 'Z' } } })));
+  await t('el administrador corrige y une', assertSucceeds(pon(ADM, { c: { abbott: { n: 'Abbott Colombia' }, amcor: { a: 'abbott' } }, d: { 'a|b': 1 } })));
+}
 await env.cleanup();
 console.log(`\n${ok} pruebas bien, ${mal} mal`);
 process.exit(mal ? 1 : 0);

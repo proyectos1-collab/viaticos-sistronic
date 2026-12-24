@@ -29,6 +29,7 @@ Revisan, antes de publicar, lo que no puede fallar:
 - `colab-lista.test.mjs`: 1.72, al agregar un colaborador salen los usuarios de la app con su nombre y se filtran al escribir; los nombres los publica la app del administrador principal.
 - `fecha-factura.test.mjs`: 1.74, una factura con el año equivocado o con fecha futura no se deja guardar ni enviar; la app propone el mismo día en el año correcto (caso Jaime: 2024 por 2026).
 - `menu-desplaza.test.mjs`: 1.75, mientras la app termina de abrir, la lista del menú no se devuelve arriba (celular y computador).
+- `clientes.test.mjs`: 1.77, la lista de clientes se llena sola con los de todos (viajes, solicitudes y OS) sin repetidos; sale como sugerencia al escribir, y el administrador une los parecidos, corrige y quita sin cambiar los viajes ya registrados.
 - `gastos-os.test.mjs`: 1.73, Gastos por OS junta lo de todas las personas en cada orden de servicio (proyectos y servicios diarios), con búsqueda, filtros, detalle y Excel.
 - `foto-perfil.test.mjs`: 1.72, la foto y el nombre de Google se vuelven a leer al abrir la app y al renovar el permiso, sin cambiar de cuenta (antes un equipo podía quedarse con la foto vieja).
 - `solicitudes.test.mjs`: solicitudes en dos pasos (líder → Administración). 1.60: la OS es obligatoria en el formulario completo y la fecha de la solicitud la pone la app el día en que se envía.

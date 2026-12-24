@@ -2111,7 +2111,7 @@ function vCampoOS(g, v) {
   const rec = osDelViaje(v).filter(([o]) => o !== g.os).slice(0, 8);
   return `<div class="grid2 os-campos">
       <label class="field"><span>Orden de servicio (OS) *</span><input id="g-os" inputmode="text" autocomplete="off" value="${esc(g.os || '')}" placeholder="Ej. 3201"></label>
-      <label class="field"><span>Cliente de la OS</span><input id="g-oscli" autocomplete="off" list="dl-clientes" value="${esc(g.osCliente || '')}" placeholder="Ej. Abbott"></label>
+      ${cliCampo('Cliente de la OS', `<input id="g-oscli" data-cli autocomplete="off" value="${esc(g.osCliente || '')}" placeholder="Ej. Abbott">`)}
     </div>${vListasSug()}
     ${rec.length ? `<div class="os-chips">${rec.map(([o, c]) => `<button type="button" class="cp-chip" data-act="os-chip" data-os="${esc(o)}" data-cli="${esc(c)}">OS ${esc(o)}${c ? ' · ' + esc(c) : ''}</button>`).join('')}</div>` : ''}`;
 }
@@ -2379,6 +2379,7 @@ async function guardarGasto(otro, forzar) {
   if (fechaMala(g.fecha, vEd())) { avisoFechaVivo(); $('#g-fecha-av')?.scrollIntoView({ block: 'center', behavior: 'smooth' }); toast('Revise la fecha: no se guardó'); return; }
   if (esKm(g)) { if (!g.proveedor) g.proveedor = 'Vehículo propio'; if (!g.desc) g.desc = 'Kilometraje' + (g.recorrido ? ' ' + g.recorrido : ''); if (!g.foto && !fotoTmp && g.soporte === 'Sí') g.soporte = 'Excepción'; }
   if (esServ(vEd()) && !g.os) { toast('Escriba la orden de servicio (OS)'); $('#g-os')?.focus(); return; }
+  if (g.osCliente && g.osCliente !== (vEd().gastos.find(x => x.id === g.id) || {}).osCliente) g.osCliente = cliNombre(g.osCliente); // 1.77
   if (g.os && g.osCliente) osClientes()[g.os] = g.osCliente;
   else if (g.os && !g.osCliente && osClientes()[g.os]) g.osCliente = osClientes()[g.os];
   if (!forzar) {
@@ -2959,7 +2960,7 @@ function pintarFormViaje(anim) {
     <div class="form">
       <p class="hint" style="margin:0">${n.editar ? 'Cambie los datos del viaje. Los campos con * son obligatorios.' : 'Llene los datos antes de registrar gastos. Los campos con * son obligatorios.'}</p>
       ${pf.length ? `<div class="grid2">${pf.includes('trabajador') ? f('trabajador', 'Su nombre') : ''}${pf.includes('cedula') ? f('cedula', 'Su cédula', 'text', 'inputmode="numeric"') : ''}</div>` : `<div class="hint" style="margin:0">👤 ${esc(n.trabajador)} · C.C. ${esc(n.cedula)}</div>`}
-      ${sv ? '' : f('cliente', 'Cliente / Empresa', 'text', 'list="dl-clientes"') + f('servicio', 'Proyecto / servicio', 'text', 'list="dl-proyectos"')}
+      ${sv ? '' : cliCampo('Cliente / Empresa' + (req.includes('cliente') ? ' *' : ''), `<input type="text" data-nv="cliente" data-cli value="${esc(n.cliente || '')}">`) + f('servicio', 'Proyecto / servicio', 'text', 'list="dl-proyectos"')}
       ${sv ? '' : `<div class="grid2">${f('cot', 'COT / Orden de compra')}${f('os', 'OS No.')}</div>`}
       ${f('ciudad', 'Ciudad')}
       ${f('inicio', 'Fecha inicio', 'date')}
@@ -2978,6 +2979,7 @@ async function guardarFormViaje() {
   const n = NV; if (!n || faltanDatos(n, n.tipo === 'servicios', true).length) return;
   const datos = {}; for (const k of [...Object.keys(NV_CAMPOS), 'os']) if (k in n) datos[k] = String(n[k] || '').trim();
   if (n.tipo === 'servicios') { delete datos.cliente; delete datos.servicio; delete datos.cot; delete datos.os; }
+  { const ant = n.editar && (S.viajes.find(x => x.id === n.editar) || {}).cliente; if (datos.cliente && datos.cliente !== ant) datos.cliente = cliNombre(datos.cliente); } // 1.77: sin repetidos; si no lo cambió, queda como estaba
   let v;
   delete datos.fin; if (!n.editar) datos.fin = datos.inicio;
   if (n.editar) { v = S.viajes.find(x => x.id === n.editar); if (!v) return; Object.assign(v, datos); finEnCurso(v); }
@@ -5208,7 +5210,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.76 (24/12/2026)';
+const APP_VERSION = '1.77 (24/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -6081,7 +6083,7 @@ function fbEscuchar() {
   FBX.subs.push(M.onSnapshot(M.doc(db, 'config', 'empresa'), d => { FBX.remotoAct = d.exists() ? String(d.data().actualizado || '') : ''; FBX.remotoCfg = d.exists() ? d.data() : null; if (d.exists()) fbAplicarCentral(d.data()); try { notiEncuesta(); } catch (e) { console.error(e); } if (esAdminPrincipal()) fbSubirConfig(); }, fbFallo));
   if (esAdminPrincipal() || puede('usr') || veAnticipos() || vePagos()) FBX.subs.push(M.onSnapshot(M.collection(db, 'usuarios'), sn => fbUsuarios(sn).catch(console.error), fbFallo));
   FBX.subs.push(M.onSnapshot(M.doc(db, 'config', 'avisos'), d => { PUSH.cfg = d.exists() ? d.data() : null; PUSH.leida = true; dirPublicar(); pushConectar(); }, e => console.warn('avisos', e && e.code))); // 1.59
-  fbEscucharDatos(); fbEscucharMisLegs(); fbEscucharMisSols(); colabEscuchar();
+  fbEscucharDatos(); fbEscucharMisLegs(); fbEscucharMisSols(); colabEscuchar(); cliEscuchar();
   if (!tienePanel() && (vePagos() || veAnticipos())) fbEscucharLegs(); // 1.45: anticipos por persona también mira las legalizaciones revisadas
   fbEscucharPagos(); // 1.40: sin permiso, solo los pagos de sus propias legalizaciones
   if (tienePanel()) { fbEscucharLegs(); fbEscucharSols(); CURSO.on = false; CURSO.subs = {}; CURSO.recs = {}; CURSO.cache = null; if (modoAdmin && ADM.vista && ADM.vista !== 'leg') cursoIniciar(); }
@@ -6119,7 +6121,7 @@ async function fbSubirAcceso() {
 const rolDe = e => nombrePerfil(rolDeCorreo(e));
 // Perfil y resumen de esta persona en usuarios/{correo}. Solo escribe si algo cambió (o al conectarse).
 setInterval(() => { if (document.visibilityState === 'visible') fbPublicarUsuario(true); }, 5 * 60000); // "en línea" en Usuarios
-function fbProgramar() { clearTimeout(FBX.timer); FBX.timer = setTimeout(() => fbPublicarUsuario(), 4000); }
+function fbProgramar() { cliProgramar(); clearTimeout(FBX.timer); FBX.timer = setTimeout(() => fbPublicarUsuario(), 4000); }
 async function fbPublicarUsuario(forzar) {
   if (!fbListo() || !S) return;
   const email = correoActual(); if (!email || email !== FBX.email) return;
@@ -6726,7 +6728,7 @@ function cursoCargarHistorial() {
   toast('Cargando todo el historial…'); cursoPintar();
 }
 const vCursoAlcance = () => CURSO.historial ? '' : `<div class="note" style="margin:0 0 10px">Se muestran los viajes sin aprobar y los que tuvieron movimiento en los últimos ${CURSO_MESES} meses. Lo más viejo se carga solo si lo pide, para cuidar el cupo gratis de la base central.<div class="row" style="margin-top:8px"><button class="btn" data-act="cu-historial">Cargar todo el historial</button></div></div>`;
-let cursoT = 0; function cursoPintar() { clearTimeout(cursoT); cursoT = setTimeout(() => { if (modoAdmin && ADM.vista === 'os' && (document.activeElement || {}).id === 'os-q') osPintarLista(); else if (modoAdmin && ['curso', 'rep', 'os'].includes(ADM.vista)) render(); else if (tab === 'config' && HIST.tipo === 'viaje' && !/^(preparando|confirmar|borrando)$/.test(HIST.estado)) render(); else pintarAdmSwitch(); }, 250); }
+let cursoT = 0; function cursoPintar() { clearTimeout(cursoT); cursoT = setTimeout(() => { cliProgramar(); cliPintar(); if (modoAdmin && ADM.vista === 'os' && (document.activeElement || {}).id === 'os-q') osPintarLista(); else if (modoAdmin && ['curso', 'rep', 'os'].includes(ADM.vista)) render(); else if (tab === 'config' && HIST.tipo === 'viaje' && !/^(preparando|confirmar|borrando)$/.test(HIST.estado)) render(); else pintarAdmSwitch(); }, 250); }
 function cursoTodos(conCerrados) { // conCerrados: también los viajes viejos ya aprobados cuyos gastos no se cargaron (solo para buscar carpetas)
   if (CURSO.cache && !conCerrados) return CURSO.cache;
   const out = [];
@@ -7057,7 +7059,7 @@ function abrirAdmin(vista) {
   if (!vistaAdmOk(vista || 'menu')) return;
   admVista = vista || 'menu'; admAbierto = ''; admBloq = ''; admEstado = null; tab = 'admin';
   if (vista === 'empresa') EMPED = JSON.parse(JSON.stringify({ razon: '', nit: (S.empresa || {}).nit || '', foCodigo: 'FO-AD-03', foVersion: '3', foFecha: '', logo: '', centros: [], ...empCentral() }));
-  if (vista === 'proyectos') PRYED = JSON.parse(JSON.stringify(central().proyectos || []));
+  if (vista === 'proyectos') { PRYED = JSON.parse(JSON.stringify(central().proyectos || [])); Object.assign(CLI, { q: '', nuevo: '', edit: null }); cursoIniciar(); }
   if ((vista === 'usuarios' || vista === 'anticipos') && (!USR.fecha || Date.now() - USR.fecha > 60000)) cargarResumenes();
   render(); window.scrollTo(0, 0);
 }
@@ -7081,7 +7083,7 @@ function vAdminCfg() {
   <div class="list">
     ${puede('emp') ? it('empresa', '🏢', 'Empresa y formato', 'NIT, logo, centros de costo y encabezado del FO-AD-03') : ''}
     ${puede('emp') ? it('conceptos', '🗂️', 'Conceptos para todos', central().conceptos ? 'Publicada ' + fechaCorta(central().conceptos.fecha) : 'Cada persona usa su propia lista') : ''}
-    ${puede('emp') ? it('proyectos', '📁', 'Proyectos y clientes', `${(central().proyectos || []).length} en la lista`) : ''}
+    ${puede('emp') ? it('proyectos', '📁', 'Clientes y proyectos', CLI.listo ? `${cliLista().length} ${cliLista().length === 1 ? 'cliente' : 'clientes'} en la lista` : 'Lista de clientes de todos') : ''}
   </div>`;
 }
 function vAdmin() {
@@ -7111,11 +7113,18 @@ function vAdmEmpresa() {
 }
 function vAdmProyectos() {
   const l = PRYED, ocup = admEstado && admEstado.estado === 'guardando';
-  return `<h2>Proyectos y clientes</h2>
+  return `<h2>Clientes</h2>
   <div class="card form">
-    <p class="hint" style="margin:0">Salen como sugerencia al escribir el cliente y el proyecto del viaje, y el cliente de cada OS. Se puede seguir escribiendo uno que no esté.</p>
-    <div class="aprob-list">${l.map((p, i) => `<div class="aprob-row"><span><b>${esc(p.cliente || '—')}</b>${p.proyecto ? '<br><small>' + esc(p.proyecto) + '</small>' : ''}</span><button type="button" class="btn danger" data-act="pry-quitar" data-i="${i}">Quitar</button></div>`).join('') || '<div class="note" style="margin:0">La lista está vacía.</div>'}</div>
-    <div class="grid2"><label class="field"><span>Cliente</span><input id="pry-cli" placeholder="Ej. Abbott" autocomplete="off"></label><label class="field"><span>Proyecto (opcional)</span><input id="pry-pro" placeholder="Ej. Línea de blíster" autocomplete="off"></label></div>
+    <p class="hint" style="margin:0">La lista se llena sola con los clientes que registran todos. Salen como sugerencia en los viajes, las solicitudes y las OS.</p>
+    <label class="field"><input id="cli-q" type="search" autocomplete="off" value="${esc(CLI.q)}" placeholder="🔎 Buscar cliente" aria-label="Buscar cliente"></label>
+    <div id="cli-lista" class="form">${cliListaHTML()}</div>
+    <div class="field"><span>Agregar un cliente a mano</span><div class="row" style="flex-wrap:nowrap"><input id="cli-nuevo" autocomplete="off" maxlength="80" value="${esc(CLI.nuevo)}" placeholder="Ej. Colombina" aria-label="Cliente nuevo" style="flex:1;min-width:0"><button type="button" class="btn" data-act="cli-agregar" style="flex:0 0 auto">Agregar</button></div></div>
+  </div>
+  <h2>Proyectos</h2>
+  <div class="card form">
+    <p class="hint" style="margin:0">Salen como sugerencia al escribir el proyecto del viaje. Se agregan a mano.</p>
+    <div class="aprob-list">${l.map((p, i) => p.proyecto ? `<div class="aprob-row"><span><b>${esc(p.proyecto)}</b>${p.cliente ? '<br><small>' + esc(p.cliente) + '</small>' : ''}</span><button type="button" class="btn danger" data-act="pry-quitar" data-i="${i}">Quitar</button></div>` : '').join('') || '<div class="note" style="margin:0">Todavía no hay proyectos en la lista.</div>'}</div>
+    <div class="grid2"><label class="field"><span>Proyecto</span><input id="pry-pro" placeholder="Ej. Línea de blíster" autocomplete="off"></label><label class="field"><span>Cliente (opcional)</span><input id="pry-cli" placeholder="Ej. Abbott" autocomplete="off"></label></div>
     <button type="button" class="btn block" data-act="pry-agregar">+ Agregar a la lista</button>
     <button class="btn primary block" data-act="pry-guardar" ${ocup ? 'disabled' : ''}>Guardar para todos</button>
     ${vAdmEstado()}
@@ -7768,10 +7777,175 @@ function vRecordatorio() {
   return `<div class="note rec-aviso no-print">⏰ ${l.slice(0, 3).map(x => `Lleva <b>${x.e.dias} días</b> sin legalizar el anticipo de <b>${esc(tituloViaje(x.v).replace('🧰 ', ''))}</b> (${fmtCOP(x.e.pendiente)}).`).join('<br>')}${l.length > 3 ? `<br>Y ${l.length - 3} más.` : ''}
     <div class="row" style="margin-top:8px"><button class="btn" data-act="rec-ir" data-id="${esc(l[0].v.id)}">Ir a legalizar</button></div></div>`;
 }
-// Sugerencias de clientes y proyectos (lista del administrador + los ya usados)
+/* 1.77 (pedido de Andres): lista de clientes que se llena sola y sin repetidos. Vive en config/clientes de la base central:
+   c: { llave: { n: nombre, por: correo, a: llave del cliente con el que se unió, x: 1 si se quitó } }, d: { 'llave1|llave2': 1 } (parecidos que son distintos).
+   La llave es el nombre sin mayúsculas, tildes, signos, espacios ni S.A.S./LTDA., así que un repetido cae en la misma llave.
+   Cada persona solo agrega; cambiar, unir o quitar es de quien tiene "Empresa y conceptos". Los viajes ya registrados no se cambian. */
+const CLI = { c: {}, d: {}, listo: false, existe: false, error: '', falla: 0, q: '', nuevo: '', edit: null };
+const CLI_NO = new Set(['varios', 'variosveros', 'serviciosdiarios', 'na', 'noaplica', 'ninguno', 'sincliente', 'pendiente', 'xx', 'xxx']);
+const CLI_SOC = /\s(s\s?a\s?s|s\s?a|ltda|limitada|s\s?en\s?c|e\s?s\s?p|b\s?i\s?c|s\s?c\s?a)$/;
+const cliTxt = n => String(n == null ? '' : n).replace(/\s+/g, ' ').trim().slice(0, 80);
+function cliPal(n) { // palabras del nombre, sin tildes, signos ni el tipo de sociedad
+  let t = ' ' + colabBusca(n).replace(/&/g, ' y ').replace(/[.'’]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(), a;
+  do { a = t; t = t.replace(CLI_SOC, ''); } while (t !== a && t.trim());
+  return (t.trim() || a.trim());
+}
+const cliKey = n => cliPal(n).replace(/ /g, '').slice(0, 80);
+const cliVale = n => { const k = cliKey(n); return k.length >= 2 && /[a-z]/.test(k) && !CLI_NO.has(k); };
+function cliRaiz(k) { for (let i = 0; i < 20 && CLI.c[k] && CLI.c[k].a && CLI.c[CLI.c[k].a]; i++) k = CLI.c[k].a; return k; }
+const cliDe = n => { const x = CLI.c[cliRaiz(cliKey(n))]; return x && !x.x ? x : null; };
+// Nombre con el que ese cliente está en la lista; si no está, el mismo texto
+const cliNombre = n => { const t = cliTxt(n), x = t && cliVale(t) ? cliDe(t) : null; return x ? x.n : t; };
+const cliLista = () => Object.entries(CLI.c).filter(([, x]) => x && x.n && !x.x && !x.a).map(([k, x]) => ({ k, n: x.n, por: x.por || '' })).sort((a, b) => a.n.localeCompare(b.n, 'es', { sensitivity: 'base' }));
+const cliDoc = () => FBX.M.doc(FBX.db, 'config', 'clientes');
+function cliEscuchar() {
+  Object.assign(CLI, { c: {}, d: {}, listo: false, existe: false, error: '', falla: 0 });
+  FBX.subs.push(FBX.M.onSnapshot(cliDoc(), s => {
+    const d = s.exists() ? s.data() : {}; CLI.c = d.c || {}; CLI.d = d.d || {}; CLI.existe = s.exists(); CLI.listo = true; CLI.error = '';
+    cliProgramar(); cliPintar();
+  }, e => { CLI.error = e && e.code === 'permission-denied' ? 'permisos' : 'red'; console.warn('clientes', e && e.code); cliPintar(); }));
+}
+// Todos los nombres de cliente que se ven desde esta cuenta: los propios y, en el panel, los de todas las personas
+function cliVistos() {
+  const l = [], viaje = (v, e) => {
+    if (!v || viajeDeRelleno(v)) return;
+    if (!esServ(v)) l.push([v.cliente, e, v.id]);
+    for (const g of v.gastos || []) if (g.osCliente) l.push([g.osCliente, e, v.id]);
+  }, sol = x => { if (x.estado !== 'anulado') { const c = solDatos(x).cliente; if (c) l.push([c, x.email, '']); } };
+  const yo = correoActual();
+  for (const v of S.viajes) viaje(v, yo);
+  for (const x of Object.values({ ...SOL.mias, ...SOL.todas })) sol(x);
+  if (tienePanel()) for (const x of cursoTodos(true)) if (x.e !== yo) viaje(x.v, x.e);
+  if (puede('emp')) for (const p of central().proyectos || []) if (p.cliente) l.push([p.cliente, yo, '']);
+  return l.filter(([n]) => cliVale(cliTxt(n)));
+}
+let cliT = 0, cliOcup = false;
+function cliProgramar() { clearTimeout(cliT); cliT = setTimeout(() => cliSembrar().catch(e => console.warn('clientes', e)), 1500); }
+async function cliSembrar() {
+  if (cliOcup || !fbListo() || !S || !CLI.listo || CLI.error || Date.now() - CLI.falla < 60000) return;
+  const yo = correoActual(); if (!yo || yo !== FBX.email) return;
+  const mt = await metaSync(); if (mt.cuenta && mt.cuenta !== yo) return; // en este equipo todavía están los datos de otra cuenta
+  const m = new Map();
+  for (const [n, e] of cliVistos()) { const t = cliTxt(n), k = cliKey(t); if (CLI.c[k]) continue; const o = m.get(k) || { por: e, v: new Map() }; o.v.set(t, (o.v.get(t) || 0) + 1); m.set(k, o); }
+  if (!m.size) return;
+  // De las formas en que lo escribieron queda la más usada; si empatan, la que no está toda en mayúsculas o minúsculas
+  const feo = t => t === t.toUpperCase() || t === t.toLowerCase() ? 1 : 0, c = {};
+  for (const [k, o] of [...m].slice(0, 100)) c[k] = { n: [...o.v].sort((a, b) => b[1] - a[1] || feo(a[0]) - feo(b[0]))[0][0], por: o.por };
+  cliOcup = true;
+  try { await FBX.M.setDoc(cliDoc(), { c }, { merge: true }); if (m.size > 100) cliProgramar(); }
+  // Si otra persona agregó el mismo cliente al tiempo, el servidor no deja pisarlo: llega su versión y se reintenta con lo que falte
+  catch (e) { CLI.falla = Date.now(); console.warn('clientes', e && e.code); setTimeout(cliProgramar, 61000); }
+  finally { cliOcup = false; }
+}
+/* Sugerencias al escribir el cliente (viaje, solicitud y OS) */
+const cliCampo = (label, input) => `<div class="cli-caja"><label class="field"><span>${label}</span>${input}</label><div class="cli-sug" hidden></div></div>`;
+const cliInp = el => el && el.matches && el.matches('input[data-cli]');
+function cliSug(inp, abierta) {
+  const caja = inp.closest('.cli-caja'), el = caja && caja.querySelector('.cli-sug'); if (!el) return;
+  const t = cliTxt(inp.value), q = cliPal(t), x = t && cliVale(t) ? cliDe(t) : null;
+  if (x) { el.innerHTML = x.n === t ? '' : `<div class="cli-nota">Ya está en la lista como <b>${esc(x.n)}</b>. Se usa ese nombre.</div>`; el.hidden = !el.innerHTML; return; }
+  const l = abierta && q ? cliLista().filter(c => (' ' + cliPal(c.n)).includes(' ' + q) || cliKey(c.n).includes(q.replace(/ /g, '')) || cliParecidos(q, cliPal(c.n))).slice(0, 6) : [];
+  if (!l.length) { el.hidden = true; el.innerHTML = ''; return; }
+  el.innerHTML = `<small>Clientes de la lista</small>${l.map(c => `<button type="button" data-cli-usar="${esc(c.n)}">${esc(c.n)}</button>`).join('')}<div class="cli-nota">Si es otro cliente, siga escribiendo: queda en la lista para todos.</div>`; el.hidden = false;
+}
+document.addEventListener('input', e => { if (cliInp(e.target)) cliSug(e.target, true); });
+document.addEventListener('focusin', e => { if (cliInp(e.target)) cliSug(e.target, true); });
+document.addEventListener('focusout', e => { if (cliInp(e.target)) cliSug(e.target, false); });
+document.addEventListener('mousedown', e => { if (e.target.closest && e.target.closest('.cli-sug')) e.preventDefault(); }); // que al tocar la sugerencia no se cierre antes
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('[data-cli-usar]'); if (!b) return;
+  const inp = b.closest('.cli-caja').querySelector('input'); inp.value = b.dataset.cliUsar; inp.dispatchEvent(new Event('input', { bubbles: true })); cliSug(inp, false);
+});
+/* Parecidos: un error de escritura, una abreviatura ("Nal" por "Nacional") o un nombre que contiene al otro */
+function cliDist(a, b, max) {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let p = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) { const c = [i]; let min = i; for (let j = 1; j <= b.length; j++) { c[j] = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); if (c[j] < min) min = c[j]; } if (min > max) return max + 1; p = c; }
+  return p[b.length];
+}
+const cliAbrev = (a, b) => { if (a === b) return true; if (a.length > b.length) [a, b] = [b, a]; if (a.length > 5 || a.length < 2 || a[0] !== b[0]) return false; let i = 0; for (const ch of b) if (ch === a[i]) i++; return i === a.length; };
+function cliParecidos(a, b) { // recibe los textos ya pasados por cliPal
+  if (a.replace(/\D/g, '') !== b.replace(/\D/g, '')) return false; // "Planta 1" y "Planta 2"
+  const x = a.replace(/ /g, ''), y = b.replace(/ /g, ''), n = Math.min(x.length, y.length);
+  if (n >= 5 && cliDist(x, y, n >= 9 ? 2 : 1) <= (n >= 9 ? 2 : 1)) return true;
+  const p = a.split(' '), q = b.split(' '), [c, l] = p.length <= q.length ? [p, q] : [q, p];
+  if (c.length < l.length && c.join('').length >= 4 && c.every((w, i) => w === l[i])) return true;
+  return p.length === q.length && p.length > 1 && p.some((w, i) => w === q[i] && w.length >= 4) && p.every((w, i) => cliAbrev(w, q[i]));
+}
+const cliPar = (a, b) => [a, b].sort().join('|');
+let cliParCache = ['', []];
+function cliPorUnir() {
+  const l = cliLista(), h = JSON.stringify([l.map(x => [x.k, x.n]), CLI.d]);
+  if (cliParCache[0] !== h) {
+    const out = [], P = l.map(x => cliPal(x.n));
+    for (let i = 0; i < l.length; i++) for (let j = i + 1; j < l.length; j++) if (!CLI.d[cliPar(l[i].k, l[j].k)] && cliParecidos(P[i], P[j])) out.push([l[i], l[j]]);
+    cliParCache = [h, out];
+  }
+  return cliParCache[1];
+}
+/* Pantalla del administrador */
+function cliConteo() { // en cuántos viajes y con cuántas personas sale cada cliente
+  const m = {};
+  for (const [n, e, id] of cliVistos()) { if (!id) continue; const k = cliRaiz(cliKey(n)), o = m[k] = m[k] || { v: new Set(), p: new Set() }; o.v.add(e + id); o.p.add(e); }
+  return m;
+}
+const cliNum = o => o ? `${o.v.size} ${o.v.size === 1 ? 'viaje' : 'viajes'} · ${o.p.size} ${o.p.size === 1 ? 'persona' : 'personas'}` : '';
+function cliListaHTML() {
+  if (CLI.error === 'permisos') return '<div class="note" style="margin:0">La base central todavía no tiene permiso para la lista de clientes. Falta pegar las reglas nuevas en Firebase.</div>';
+  if (!fbListo() || CLI.error) return '<div class="note" style="margin:0">La lista necesita conexión con la base central. Revise el internet.</div>';
+  if (!CLI.listo) return '<div class="note" style="margin:0"><span class="spin"></span> Cargando los clientes…</div>';
+  const N = cliConteo(), todos = cliLista(), q = cliPal(CLI.q), l = todos.filter(c => !q || cliPal(c.n).includes(q)), pares = cliPorUnir(), ed = CLI.edit;
+  let h = '';
+  if (pares.length && !q && !ed) {
+    let [a, b] = pares[0]; const nv = x => N[x.k] ? N[x.k].v.size : 0; if (nv(b) > nv(a) || (nv(b) === nv(a) && b.n.length > a.n.length)) [a, b] = [b, a];
+    h += `<div class="note" style="margin:0" id="cli-par"><b>¿Son el mismo cliente?${pares.length > 1 ? ` (1 de ${pares.length})` : ''}</b><br>“${esc(a.n)}” y “${esc(b.n)}”. Si los une, queda “${esc(a.n)}”.<div class="row" style="margin-top:8px;flex-wrap:nowrap"><button type="button" class="btn primary" data-act="cli-unir" data-k="${esc(b.k)}" data-con="${esc(a.k)}">Sí, unir</button><button type="button" class="btn" data-act="cli-distintos" data-k="${esc(cliPar(a.k, b.k))}">No, son distintos</button></div></div>`;
+  }
+  h += `<p class="hint" style="margin:0">${todos.length} ${todos.length === 1 ? 'cliente' : 'clientes'}${q ? ` · ${l.length} con “${esc(CLI.q)}”` : ''}</p><div class="aprob-list">`;
+  h += l.map(c => ed && ed.k === c.k ? `<div class="aprob-row cli-ed"><div class="form" style="flex:1;min-width:0">
+      <label class="field"><span>Nombre</span><input id="cli-nom" autocomplete="off" maxlength="80" value="${esc(ed.n)}"></label>
+      <label class="field"><span>Es el mismo que (opcional)</span><select id="cli-con"><option value="">— No unir —</option>${todos.filter(x => x.k !== c.k).map(x => `<option value="${esc(x.k)}" ${ed.con === x.k ? 'selected' : ''}>${esc(x.n)}</option>`).join('')}</select></label>
+      <p class="hint" style="margin:0">Los viajes ya registrados conservan el nombre que tienen.</p>
+      <div class="row"><button type="button" class="btn primary" data-act="cli-guardar">Guardar</button><button type="button" class="btn" data-act="cli-cancelar">Cancelar</button><button type="button" class="btn danger" data-act="cli-quitar" data-k="${esc(c.k)}">Quitar de la lista</button></div></div></div>`
+    : `<div class="aprob-row"><span><b>${esc(c.n)}</b><br><small>${cliNum(N[c.k]) || (c.por ? 'Registrado por ' + esc(nombreCorto(c.por)) : 'Agregado a mano')}</small></span><button type="button" class="btn" data-act="cli-editar" data-k="${esc(c.k)}">Editar</button></div>`).join('');
+  return h + (l.length ? '' : `<div class="note" style="margin:0">${q ? 'Ningún cliente coincide.' : 'Todavía no hay clientes registrados.'}</div>`) + '</div>';
+}
+function cliPintar(forzar) { if (tab !== 'admin' || admVista !== 'proyectos' || (CLI.edit && !forzar)) return; const el = $('#cli-lista'); if (el) el.innerHTML = cliListaHTML(); }
+document.addEventListener('input', e => {
+  const i = e.target.id;
+  if (i === 'cli-q') { CLI.q = e.target.value; cliPintar(true); }
+  else if (i === 'cli-nuevo') CLI.nuevo = e.target.value;
+  else if (i === 'cli-nom' && CLI.edit) CLI.edit.n = e.target.value;
+  else if (i === 'cli-con' && CLI.edit) CLI.edit.con = e.target.value;
+});
+async function cliEscribir(d, msg) {
+  if (!puede('emp')) return false;
+  if (!fbListo() || !CLI.listo) { toast('Necesita conexión con la base central'); return false; }
+  try { await conTope(FBX.M.setDoc(cliDoc(), d, { merge: true }), 10000); if (msg) toast(msg); return true; }
+  catch (e) { toast(e && e.code === 'permission-denied' ? 'La base central no lo aceptó: falta pegar las reglas nuevas en Firebase.' : 'No se pudo guardar. Revise el internet.', 5000); return false; }
+}
+const cliUnir = (k, con) => { k = cliRaiz(k); con = cliRaiz(con); return k === con ? Promise.resolve(true) : cliEscribir({ c: { [k]: { a: con } } }, `Listo: queda como “${CLI.c[con].n}”`); };
+async function cliAgregar() {
+  const n = cliTxt(CLI.nuevo); if (!cliVale(n)) { toast('Escriba el nombre del cliente'); return; }
+  const x = cliDe(n); if (x) { toast(`Ya está en la lista como “${x.n}”`); return; }
+  if (await cliEscribir({ c: { [cliKey(n)]: { n, por: '', a: '', x: 0 } } }, 'Cliente agregado')) { CLI.nuevo = ''; const i = $('#cli-nuevo'); if (i) i.value = ''; }
+}
+async function cliGuardarEdit() {
+  const ed = CLI.edit; if (!ed) return;
+  const n = cliTxt(ed.n), k2 = cliKey(n); let bien;
+  if (ed.con) bien = await cliUnir(ed.k, ed.con);
+  else if (!cliVale(n)) { toast('Escriba el nombre del cliente'); return; }
+  else {
+    const otro = CLI.c[k2] && !CLI.c[k2].x ? cliRaiz(k2) : '';
+    if (otro && otro !== ed.k) { toast(`“${CLI.c[otro].n}” ya está en la lista. Para juntarlos, elíjalo en “Es el mismo que”.`, 5000); return; }
+    // El nombre viejo sigue llevando a este cliente, y el nuevo también
+    bien = await cliEscribir({ c: { [ed.k]: { n }, ...(k2 !== ed.k ? { [k2]: { n, por: '', a: ed.k, x: 0 } } : {}) } }, 'Nombre guardado');
+  }
+  if (bien) { CLI.edit = null; cliPintar(true); }
+}
+// Sugerencias de proyectos (lista del administrador). Los clientes salen de la lista de clientes (cliSug)
 function vListasSug() {
-  const P = central().proyectos || [], cl = new Set(P.map(p => p.cliente).filter(Boolean)), pr = new Set(P.map(p => p.proyecto).filter(Boolean));
-  return `<datalist id="dl-clientes">${[...cl].map(c => `<option value="${esc(c)}">`).join('')}</datalist><datalist id="dl-proyectos">${[...pr].map(c => `<option value="${esc(c)}">`).join('')}</datalist>`;
+  const pr = new Set((central().proyectos || []).map(p => p.proyecto).filter(Boolean));
+  return `<datalist id="dl-proyectos">${[...pr].map(c => `<option value="${esc(c)}">`).join('')}</datalist>`;
 }
 const textoAcceso = () => DOMINIOS_PERMITIDOS.length ? `Esta app es solo para el personal de Sistronic: entre con su correo ${DOMINIOS_PERMITIDOS.map(d => '@' + d).join(' o ')} o pida al administrador que autorice su correo.` : '';
 let loginEstado = { cargando: false, msg: '', config: false };
@@ -8133,7 +8307,7 @@ function fbEscucharMisSols() {
 function fbEscucharSols() {
   const M = FBX.M;
   FBX.subs.push(M.onSnapshot(M.collection(FBX.db, 'solicitudes'), sn => {
-    const o = {}; sn.forEach(d => { o[d.id] = { ...d.data(), _id: d.id }; }); SOL.todas = o; try { notiSols(o); } catch (e) { console.error(e); }
+    const o = {}; sn.forEach(d => { o[d.id] = { ...d.data(), _id: d.id }; }); SOL.todas = o; cliProgramar(); try { notiSols(o); } catch (e) { console.error(e); }
     if (SOL.correo) { try { solDesdeCorreo(); } catch (e) { console.error(e); } }
     if (modoAdmin && !SOL.ajuste && !SOL.devolviendo && !SOL.decidiendo) render(); else pintarAdmSwitch();
   }, e => console.warn('solicitudes', e)));
@@ -8240,7 +8414,7 @@ function vSolForm() {
     <label class="field"><span>Viaje</span><select data-sf="viajeId"><option value="">Crear un viaje nuevo cuando se apruebe</option>${solViajesElegibles().map(v => `<option value="${v.id}" ${v.id === f.viajeId ? 'selected' : ''}>Usar: ${esc(tituloViaje(v))} · ${fmtFecha(v.inicio)}</option>`).join('')}</select></label>
     <div class="grid2">${inp('ciudad', 'Ciudad')}<label class="field"><span>Fecha (automática)</span><input type="text" id="sf-fecha" class="sol-auto" value="${fmtFecha(todayISO())}" readonly tabindex="-1"></label></div>
     <div class="grid2">${inp('responsable', 'Responsable')}${inp('cedula', 'Cédula', 'text', 'inputmode="numeric"')}</div>
-    <div class="grid2">${inp('cliente', 'Cliente', 'text', 'list="dl-clientes"')}${inp('cot', 'COT (opcional)')}</div>
+    <div class="grid2">${cliCampo('Cliente' + (SOL_OBLIG.cliente ? ' *' : ''), `<input type="text" data-sf="cliente" data-cli autocomplete="off" value="${esc(f.cliente || '')}">`)}${inp('cot', 'COT (opcional)')}</div>
     ${inp('servicio', 'Actividad / servicio', 'text', 'list="dl-proyectos"')}
     <div class="grid2">${inp('os', 'OS No.')}${centrosCosto().length ? `<label class="field"><span>Centro de costo *</span><select data-sf="centroCosto"><option value="">— Elija —</option>${[...new Set([...centrosCosto(), ...(f.centroCosto ? [f.centroCosto] : [])])].map(c => `<option ${c === f.centroCosto ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>` : '<span></span>'}</div>
     <div class="grid2">${inp('inicio', 'Fecha de salida', 'date')}${inp('fin', 'Fecha de regreso', 'date')}</div>
@@ -8271,7 +8445,7 @@ function vSolFormCom() {
   ${prev && prev.estado === 'devuelto' ? `<div class="note">↩ Devuelta${prev.nota ? ': ' + esc(prev.nota) : ''}. Corrija y toque <b>Reenviar a aprobación</b>.</div>` : ''}
   <div class="form card sol-form">
     ${sinNombre ? `<div class="grid2">${inp('responsable', 'Su nombre *')}${inp('cedula', 'Su cédula', 'text', 'inputmode="numeric"')}</div>` : `<div class="hint" style="margin:0">👤 ${esc(f.responsable)}${f.cedula ? ' · C.C. ' + esc(f.cedula) : ''}</div>`}
-    ${inp('cliente', 'Cliente / empresa', 'text', 'list="dl-clientes" placeholder="Ej. Colombina La Paila"')}
+    ${cliCampo('Cliente / empresa *', `<input type="text" data-sf="cliente" data-cli autocomplete="off" value="${esc(f.cliente || '')}" placeholder="Ej. Colombina La Paila">`)}
     ${inp('motivo', 'Motivo de la visita', 'text', 'placeholder="Ej. Visita Planta Blandos"')}
     ${inp('contacto', 'Persona de contacto (opcional)', 'text', 'placeholder="Ej. Leandro Muñoz"')}
     ${inp('ciudad', 'Ciudad', 'text', 'placeholder="Ej. La Paila"')}
@@ -8351,7 +8525,7 @@ async function solEnviar() {
     const lineas = f.lineas.filter(a => a.c && Number(a.v) > 0 && Number(a.n) > 0).map(a => ({ c: a.c, det: String(a.det || '').trim(), v: Number(a.v), n: Number(a.n) }));
     f.fecha = todayISO();
     if (f.com) Object.assign(f, { servicio: solServicioCom(f), cot: '', os: '', centroCosto: '', viajeId: '' });
-    const d = { ver: 1, ciudad: f.ciudad.trim(), fecha: f.fecha, responsable: f.responsable.trim(), cedula: String(f.cedula || '').trim(), cliente: f.cliente.trim(), cot: String(f.cot || '').trim(), servicio: f.servicio.trim(), os: String(f.os || '').trim(),
+    const d = { ver: 1, ciudad: f.ciudad.trim(), fecha: f.fecha, responsable: f.responsable.trim(), cedula: String(f.cedula || '').trim(), cliente: cliNombre(f.cliente), cot: String(f.cot || '').trim(), servicio: f.servicio.trim(), os: String(f.os || '').trim(),
       ...(f.com ? { com: 1, motivo: String(f.motivo || '').trim(), contacto: String(f.contacto || '').trim() } : {}),
       inicio: f.inicio, fin: f.fin || f.inicio, dias: solDias(f.inicio, f.fin), centroCosto: f.centroCosto || '', destino: f.destino === 'tarjeta' ? 'tarjeta' : 'empleado', viajeId: f.viajeId || '', lineas, total: solTotalLin(lineas), firma: S.firma || '' };
     const ahora = new Date().toISOString(), doc = { email, id, nombre: d.responsable, estado: 'pendiente', enviado: ahora, enviadoMs: Date.now(), envios: (Number(prev && prev.envios) || 0) + 1,
@@ -8960,7 +9134,14 @@ document.addEventListener('click', async e => {
     case 'enc-hecha': encMarcar(); break;
     case 'aviso-guardar': { const l = ($('#av-correos')?.value || '').split(/[\s,;]+/).map(x => x.trim().toLowerCase()).filter(Boolean), malos = l.filter(x => !correoValido(x)); if (malos.length) { toast('Revise: ' + malos.join(', ')); break; } admGuardar({ aviso: { correos: l, auto: !!$('#av-auto')?.checked } }, 'Guardado. Todas las apps lo toman al abrirse con internet.'); break; }
     case 'emp-guardar': { const e = EMPED; if (e.nit && soloDig(e.nit).length < 6) { toast('Revise el NIT'); break; } admGuardar({ empresa: e }, 'Guardado. Las apps de todos lo toman al abrirse con internet.'); break; }
-    case 'pry-agregar': { const c = ($('#pry-cli')?.value || '').trim(), pr = ($('#pry-pro')?.value || '').trim(); if (!c && !pr) { toast('Escriba el cliente o el proyecto'); break; } if (PRYED.some(x => x.cliente.toLowerCase() === c.toLowerCase() && x.proyecto.toLowerCase() === pr.toLowerCase())) { toast('Ya está en la lista'); break; } PRYED.push({ cliente: c, proyecto: pr }); PRYED.sort((a, b) => (a.cliente + a.proyecto).localeCompare(b.cliente + b.proyecto, 'es')); render(); break; }
+    case 'pry-agregar': { const c = cliNombre($('#pry-cli')?.value), pr = ($('#pry-pro')?.value || '').trim(); if (!pr) { toast('Escriba el proyecto'); break; } if (PRYED.some(x => x.cliente.toLowerCase() === c.toLowerCase() && x.proyecto.toLowerCase() === pr.toLowerCase())) { toast('Ya está en la lista'); break; } PRYED.push({ cliente: c, proyecto: pr }); PRYED.sort((a, b) => (a.cliente + a.proyecto).localeCompare(b.cliente + b.proyecto, 'es')); render(); break; }
+    case 'cli-unir': cliUnir(t.dataset.k, t.dataset.con); break;
+    case 'cli-distintos': cliEscribir({ d: { [t.dataset.k]: 1 } }, 'Listo: quedan como dos clientes'); break;
+    case 'cli-editar': CLI.edit = { k: t.dataset.k, n: CLI.c[t.dataset.k].n, con: '' }; cliPintar(true); break;
+    case 'cli-cancelar': CLI.edit = null; cliPintar(true); break;
+    case 'cli-guardar': cliGuardarEdit(); break;
+    case 'cli-quitar': cliEscribir({ c: { [t.dataset.k]: { x: 1 } } }, 'Cliente quitado de la lista').then(si => { if (si) { CLI.edit = null; cliPintar(true); } }); break;
+    case 'cli-agregar': cliAgregar(); break;
     case 'pry-quitar': PRYED.splice(+t.dataset.i, 1); render(); break;
     case 'pry-guardar': admGuardar({ proyectos: PRYED }, 'Guardado. Las apps de todos lo toman al abrirse con internet.'); break;
     case 'usr-recargar': cargarResumenes(); break;
