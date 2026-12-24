@@ -3211,7 +3211,8 @@ const rodCfg = () => central().rod || {};
 const ROD_SALIDA = { n: 'Sistronic', pid: 'pois/AmG3Xc5GVJPa7u-C2Yn1UA' }, rodSalida = () => rodCfg().base || ROD_SALIDA;
 const rodVeh = e => (rodCfg().veh || {})[String(e || '').toLowerCase()] || null;
 const rodListo = r => !!r && r.rc > 0 && r.rf > 0 && r.d >= 0;
-const puedeRod = () => haceViaticos() && (esComercialId(miRol()) || !!rodVeh(correoActual()));
+// 1.83 (pedido de Andres): lo decide el perfil. A quien se le quite con recorridos sin factura le queda la pantalla para terminarlos
+const puedeRod = () => haceViaticos() && (puede('rod') || (!!S && S.viajes.some(v => rodSinFac(v).length > 0)));
 const esRod = g => !!(g && g.rod && typeof g.rod === 'object');
 function limpiarRod(d) {
   const n = (x, max) => { const v = Number(x); return Number.isFinite(v) && v > 0 ? Math.min(max, Math.round(v * 100) / 100) : 0; }, t = (x, k) => String(x == null ? '' : x).trim().slice(0, k);
@@ -3456,7 +3457,7 @@ const rodMes = () => ROD.mes || todayISO().slice(0, 7);
 function vRodamiento() {
   const T = rodTodos(), mes = rodMes(), meses = [...new Set([todayISO().slice(0, 7), mes, ...T.map(x => (x.g.fecha || '').slice(0, 7)).filter(Boolean)])].sort().reverse(), l = T.filter(x => (x.g.fecha || '').startsWith(mes));
   const km = k => Math.round(sum(l, x => x.g.rod[k]) * 10) / 10, nom = m => { const s = parseISO(m + '-01').toLocaleDateString('es-CO', { month: 'long', year: 'numeric' }); return s[0].toUpperCase() + s.slice(1); };
-  return `<h2>🚗 Rodamiento</h2><button class="btn primary block" data-act="rod-nuevo">Registrar recorrido</button>${vRodTanqueo()}
+  return `<h2>🚗 Rodamiento</h2>${puede('rod') ? '<button class="btn primary block" data-act="rod-nuevo">Registrar recorrido</button>' : ''}${vRodTanqueo()}
     <label class="field" style="margin:14px 0 10px"><span>Mes</span><select id="rod-mes">${meses.map(m => `<option value="${m}" ${m === mes ? 'selected' : ''}>${esc(nom(m))}</option>`).join('')}</select></label>
     <div class="mini-kpis"><div><div class="l">En Cali</div><div class="v num">${fmtDec(km('dentro'))} km</div></div><div><div class="l">Fuera</div><div class="v num">${fmtDec(km('fuera'))} km</div></div><div><div class="l">Reembolso</div><div class="v num">${fmtCOP(sum(l, x => rodCuentas(x.g.rod).total))}</div></div></div>
     ${l.length ? `<div class="list">${l.map(({ g, v }) => `<button class="item" data-act="rod-editar" data-id="${esc(g.id)}" data-v="${esc(v.id)}"><span class="t">${esc(g.rod.cliente || g.desc)}</span><span class="a num">${fmtCOP(rodCuentas(g.rod).total)}</span><span class="s">${bloqueado(g) ? '🔒 Enviado · ' : g.rodFac ? '⛽ Con factura · ' : rodFalta(g) ? '⚠ Falta factura · ' : ''}${fmtDia(g.fecha)} · ${fmtDec(g.rod.dentro)} km en Cali + ${fmtDec(g.rod.fuera)} fuera</span></button>`).join('')}</div>
@@ -3634,26 +3635,25 @@ async function rodMapaVer(el) {
 const ROD_BASE = { rc: 30, rf: 120, d: 850 }; // los de la hoja de Sistronic, para el primer comercial
 function rodPersonas() {
   const c = rodCfg().veh || {}, dir = new Map([...(USR.lista || []).map(u => [u.email, u.nombre]), ...directorio().map(x => [x.e, x.n])].filter(x => x[1])), m = new Map();
-  for (const [e, r] of Object.entries(perfilesMapa())) if (esComercialId(r)) m.set(e, 1); for (const e of Object.keys(c)) m.set(e, 1);
-  return [...m.keys()].map(e => ({ e, n: sinSistronicTodo(dir.get(e)) || nombreCorto(e), x: c[e] || null })).sort((a, b) => a.n.localeCompare(b.n, 'es'));
+  correosCon(p => p.via && p.rod).forEach(e => m.set(e, true)); for (const e of Object.keys(c)) if (!m.has(e)) m.set(e, e === ADMIN_CORREO);
+  return [...m].map(([e, si]) => ({ e, si, n: sinSistronicTodo(dir.get(e)) || nombreCorto(e), x: c[e] || null })).sort((a, b) => a.n.localeCompare(b.n, 'es'));
 }
 let rodEd = '', rodBaseEl = null;
 function vRodCfg() {
-  const c = rodCfg(), P = rodPersonas(), dis = admEstado && admEstado.estado === 'guardando' ? 'disabled' : '', dir = directorio().filter(u => !P.some(p => p.e === u.e)), base = rodBaseEl || rodSalida();
+  const c = rodCfg(), P = rodPersonas(), dis = admEstado && admEstado.estado === 'guardando' ? 'disabled' : '', base = rodBaseEl || rodSalida();
   const n = (k, l, v, d) => `<label class="field"><span>${l}</span><input data-rv="${k}" inputmode="decimal" value="${v ? esc(fmtDec(v)) : ''}" placeholder="${d}"></label>`;
-  return `<h2>Rodamiento de comerciales</h2><div class="card form">
+  return `<h2>Rodamiento</h2><div class="card form">
     <label class="field"><span>Precio de la gasolina por galón (Cali)</span><input id="rod-gas" inputmode="numeric" data-money value="${c.gas ? c.gas.toLocaleString('es-CO') : ''}" placeholder="$ 16.300"></label>
     <label class="field"><span>Clave del mapa (TomTom)</span><input id="rod-key" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(c.key || '')}" placeholder="Se copia de my.tomtom.com"></label>
     <div class="field"><span>Salida habitual (sale puesta en cada recorrido)</span><div class="rod-p"><input id="rod-base" autocomplete="off" value="${esc(base ? base.n : '')}" placeholder="Ej. Sistronic"><div class="rod-sug" hidden></div></div></div>
     <p class="hint" style="margin:0">Los recorridos ya guardados conservan el precio y el rendimiento que tenían. Para buscar la salida, guarde primero la clave.</p>
     <div class="row"><button class="btn primary" data-act="rod-cfg-guardar" ${dis}>Guardar</button></div></div>
-    <div class="card form" style="margin-top:10px"><b>Vehículo de cada comercial</b>
+    <div class="card form" style="margin-top:10px"><b>Vehículo de cada persona</b><p class="hint" style="margin:0">Salen aquí las personas que tienen marcado <b>Rodamiento</b> en su perfil. Se cambia en Administrador › Usuarios › Perfiles.</p>
     ${P.map(p => rodEd === p.e ? `<div class="rod-ed" data-e="${esc(p.e)}"><b>${esc(p.n)}</b><label class="field"><span>Vehículo</span><input data-rv="v" value="${esc(p.x ? p.x.v : '')}" placeholder="Ej. Motor 2000 cc"></label>
       <div class="grid2">${n('rc', 'Rendimiento en Cali (km/galón)', (p.x || ROD_BASE).rc, '30')}${n('rf', 'Rendimiento fuera (km/galón)', (p.x || ROD_BASE).rf, '120')}</div>
       <label class="field"><span>Desgaste por km</span><input data-rv="d" inputmode="numeric" data-money value="${Number((p.x || ROD_BASE).d || 0).toLocaleString('es-CO')}"></label>
       <div class="row"><button class="btn primary" data-act="rod-veh-ok" ${dis}>Guardar</button><button class="btn" data-act="rod-veh-ed" data-e="">Cancelar</button>${p.x ? `<button class="btn danger" data-act="rod-veh-quitar" ${dis}>Quitar</button>` : ''}</div></div>`
-      : `<div class="aprob-row"><span><b>${esc(p.n)}</b><br><small>${p.x ? `${esc(p.x.v || 'Vehículo')} · ${fmtDec(p.x.rc)} km/galón en Cali · ${fmtDec(p.x.rf)} fuera · ${fmtCOP(p.x.d)} por km` : '⚠ Sin vehículo: no puede guardar reembolsos'}</small></span><button class="btn" data-act="rod-veh-ed" data-e="${esc(p.e)}">${p.x ? 'Editar' : 'Poner'}</button></div>`).join('') || '<div class="note" style="margin:0">Nadie tiene todavía el perfil Comercial.</div>'}
-    ${dir.length ? `<label class="field"><span>Agregar a alguien que no tiene el perfil Comercial</span><select id="rod-otra"><option value="">Elegir…</option>${dir.map(u => `<option value="${esc(u.e)}">${esc(sinSistronicTodo(u.n) || u.e)}</option>`).join('')}</select></label>` : ''}
+      : `<div class="aprob-row"><span><b>${esc(p.n)}</b><br><small>${p.x ? `${esc(p.x.v || 'Vehículo')} · ${fmtDec(p.x.rc)} km/galón en Cali · ${fmtDec(p.x.rf)} fuera · ${fmtCOP(p.x.d)} por km` : '⚠ Sin vehículo: no puede guardar reembolsos'}${p.si ? '' : '<br>⚠ Su perfil no tiene Rodamiento: no lo puede usar'}</small></span><button class="btn" data-act="rod-veh-ed" data-e="${esc(p.e)}">${p.x ? 'Editar' : 'Poner'}</button></div>`).join('') || '<div class="note" style="margin:0">Ningún perfil con personas tiene marcado Rodamiento.</div>'}
     ${vAdmEstado()}</div>`;
 }
 const rodCfgGuardar = (x, msg) => admGuardar({ rod: { ...rodCfg(), ...x } }, msg);
@@ -3694,7 +3694,6 @@ document.addEventListener('change', async e => {
   if (x.dataset && x.dataset.rodf && esRodF(editando)) { const l = new Set(editando.rodF.ids); if (x.checked) l.add(x.dataset.rodf); else l.delete(x.dataset.rodf); editando.rodF = { ...editando.rodF, ids: [...l] }; rodFPintar(); }
   else if (x.id === 'rod-mes') { ROD.mes = x.value; render(); }
   else if (x.id === 'rod-viaje' && ROD.f) { rodLeer(); rodPintar(); }
-  else if (x.id === 'rod-otra' && x.value) { const e2 = x.value; rodEd = e2; await rodCfgGuardar({ veh: { ...(rodCfg().veh || {}), [e2]: { v: '', ...ROD_BASE } } }, 'Agregado. Revise los datos de su vehículo.'); }
 });
 document.addEventListener('mousedown', e => { if (e.target.closest && e.target.closest('.rod-sug')) e.preventDefault(); });
 document.addEventListener('focusout', e => { const c = e.target.closest && e.target.closest('.rod-p'); if (c) setTimeout(() => { const s = c.querySelector('.rod-sug'); if (s && !c.contains(document.activeElement)) s.hidden = true; }, 200); });
@@ -6108,7 +6107,7 @@ const esAdminPrincipal = () => correoActual() === ADMIN_CORREO;
 /* Perfiles personalizables (v85): cada perfil es una lista de permisos que el administrador prende o apaga.
    Los 5 perfiles base se pueden editar (no borrar); los nuevos se guardan en la configuración central (perfilesDef). */
 const PERMS = [
-  ['Mis viáticos', [['via', '🧳', 'Viajes, gastos y legalización propia'], ['sol', '📝', 'Pedir solicitudes de viáticos'], ['tq', '✈️', 'Tiquetes aéreos y cuentas de cobro desde el correo'], ['pdf', '🖨️', 'Imprimir y guardar la legalización en PDF'], ['xls', '📤', 'Exportar la legalización a Excel'], ['fac', '🧾', 'Facturas y proveedores']]],
+  ['Mis viáticos', [['via', '🧳', 'Viajes, gastos y legalización propia'], ['sol', '📝', 'Pedir solicitudes de viáticos'], ['tq', '✈️', 'Tiquetes aéreos y cuentas de cobro desde el correo'], ['pdf', '🖨️', 'Imprimir y guardar la legalización en PDF'], ['xls', '📤', 'Exportar la legalización a Excel'], ['fac', '🧾', 'Facturas y proveedores'], ['rod', '🚗', 'Rodamiento: kilómetros desde el mapa y factura de gasolina']]],
   ['Aprobar', [['apS', '✅', 'Aprobar solicitudes de otros'], ['apL', '✅', 'Aprobar legalizaciones de otros']]],
   ['Consultar', [['curso', '🟢', 'Gastos de proyectos en tiempo real'], ['verS', '👁️', 'Ver solicitudes de todos'], ['verL', '👁️', 'Ver legalizaciones de todos'], ['rep', '📈', 'Reportes, gastos por OS y Excel de todos'], ['verA', '💰', 'Ver anticipos de todos (cuánto tiene cada persona)']]],
   ['Pagos', [['pag', '💸', 'Registrar pagos de saldos a favor (reintegros)'], ['verP', '👁️', 'Ver saldos a favor por pagar (solo consulta)']]],
@@ -6116,6 +6115,7 @@ const PERMS = [
   ['Administrar', [['usr', '👥', 'Usuarios y perfiles'], ['emp', '🏢', 'Empresa, conceptos y proyectos'], ['ant', '💰', 'Anticipos y recordatorios']]],
   ['Ajustes', [['sync', '☁️', 'Ver la sincronización']]]];
 const PERM_KEYS = PERMS.flatMap(g => g[1].map(x => x[0]));
+const PERM_VIA = ['sol', 'tq', 'pdf', 'xls', 'fac', 'rod']; // solo sirven con 'via'
 const pset = l => Object.fromEntries(l.map(k => [k, true]));
 const PERFILES_BASE = {
   ing: { nombre: 'Ingeniería', desc: 'Legaliza y pide viáticos', p: pset(['via', 'sol', 'tq']) },
@@ -6127,6 +6127,8 @@ function defsPerfiles() {
   const o = JSON.parse(JSON.stringify(PERFILES_BASE)), d = central().perfilesDef || {};
   for (const [id, x] of Object.entries(d)) o[id] = { ...(o[id] || {}), ...x, base: !!PERFILES_BASE[id] };
   for (const id of Object.keys(PERFILES_BASE)) o[id].base = true;
+  // 1.83: Rodamiento se decide en el perfil. En los que no se han vuelto a guardar (sin pr) lo tiene Comercial, como hasta la 1.82
+  for (const [id, x] of Object.entries(o)) if (id !== 'admin' && !x.pr && esComercialId(id, o)) x.p = { ...x.p, rod: true };
   return o;
 }
 const nombrePerfil = id => (defsPerfiles()[id] || {}).nombre || 'Ingeniería';
@@ -6860,7 +6862,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.82 (24/12/2026)';
+const APP_VERSION = '1.83 (24/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -7508,7 +7510,7 @@ function limpiarCentral(d) {
   if (d.aviso && typeof d.aviso === 'object') o.aviso = { correos: [...new Set((Array.isArray(d.aviso.correos) ? d.aviso.correos : []).map(x => String(x).trim().toLowerCase()).filter(correoValido))].slice(0, 30), auto: !!d.aviso.auto };
   if (d.driveComun && typeof d.driveComun === 'object' && /^[A-Za-z0-9_-]{10,100}$/.test(String(d.driveComun.id || ''))) o.driveComun = { id: String(d.driveComun.id), nombre: txt(d.driveComun.nombre, 120) || 'Carpeta común', desde: txt(d.driveComun.desde, 40) };
   if (d.encuesta && typeof d.encuesta === 'object' && encValida(d.encuesta.url)) o.encuesta = { url: txt(d.encuesta.url, 400), titulo: txt(d.encuesta.titulo, 120), activa: !!d.encuesta.activa, id: txt(d.encuesta.id, 40) };
-  if (d.perfilesDef && typeof d.perfilesDef === 'object') { o.perfilesDef = {}; for (const [id, x] of Object.entries(d.perfilesDef).slice(0, 40)) { if (!/^[a-z0-9_]{2,24}$/.test(id) || !x || typeof x !== 'object') continue; const p = {}; for (const k of PERM_KEYS) if (x.p && x.p[k] === true) p[k] = true; o.perfilesDef[id] = { nombre: txt(x.nombre, 40) || 'Perfil', desc: txt(x.desc, 120), p }; } }
+  if (d.perfilesDef && typeof d.perfilesDef === 'object') { o.perfilesDef = {}; for (const [id, x] of Object.entries(d.perfilesDef).slice(0, 40)) { if (!/^[a-z0-9_]{2,24}$/.test(id) || !x || typeof x !== 'object') continue; const p = {}; for (const k of PERM_KEYS) if (x.p && x.p[k] === true) p[k] = true; o.perfilesDef[id] = { nombre: txt(x.nombre, 40) || 'Perfil', desc: txt(x.desc, 120), p, ...(x.pr ? { pr: 1 } : {}) }; } }
   // v111: áreas con su líder, área de cada persona y quién hace la revisión final de las solicitudes (más liderDe/lideres para las reglas del servidor)
   if (d.areas && typeof d.areas === 'object') { o.areas = {}; for (const [id, a] of Object.entries(d.areas).slice(0, 40)) { if (!/^[a-z0-9_]{2,24}$/.test(id) || !a || typeof a !== 'object') continue; const l = String(a.lider || '').trim().toLowerCase(); o.areas[id] = { nombre: txt(a.nombre, 40) || 'Área', lider: correoValido(l) ? l : '' }; } }
   if (d.areaDe && typeof d.areaDe === 'object') { o.areaDe = {}; for (const [e, a] of Object.entries(d.areaDe).slice(0, 1000)) { const c = String(e).trim().toLowerCase(); if (correoValido(c) && /^[a-z0-9_]{2,24}$/.test(String(a))) o.areaDe[c] = String(a); } }
@@ -8931,7 +8933,7 @@ function vPerfilEditor() {
   <div class="card form perf-ed">
     <label class="field"><span>Nombre</span><input id="perf-nombre" maxlength="40" value="${esc(e.nombre)}" placeholder="Ej. Auditoría"></label>
     <label class="field"><span>Descripción</span><input id="perf-desc" maxlength="120" value="${esc(e.desc)}" placeholder="Ej. Consulta legalizaciones y reportes"></label>
-    ${PERMS.map(([g, l]) => `<div class="perf-g"><div class="perf-gt">${esc(g)}</div>${l.map(([k, ic, t]) => { const dep = ['sol', 'tq', 'pdf', 'xls', 'fac'].includes(k) && sinVia; return `<label class="perf-p ${dep ? 'off' : ''}"><span class="e">${ic}</span><span class="l">${esc(t)}${dep ? '<small>Requiere "Viajes, gastos y legalización propia"</small>' : ''}${(k === 'pag' || k === 'verP') && soloSusSaldos(e.id || '') ? '<small>En Ingeniería y Comercial no aplica: cada persona solo ve su propio saldo a favor</small>' : ''}</span><input type="checkbox" data-perm="${k}" ${e.p[k] && !dep ? 'checked' : ''} ${dep ? 'disabled' : ''}></label>`; }).join('')}</div>`).join('')}
+    ${PERMS.map(([g, l]) => `<div class="perf-g"><div class="perf-gt">${esc(g)}</div>${l.map(([k, ic, t]) => { const dep = PERM_VIA.includes(k) && sinVia; return `<label class="perf-p ${dep ? 'off' : ''}"><span class="e">${ic}</span><span class="l">${esc(t)}${dep ? '<small>Requiere "Viajes, gastos y legalización propia"</small>' : ''}${(k === 'pag' || k === 'verP') && soloSusSaldos(e.id || '') ? '<small>En Ingeniería y Comercial no aplica: cada persona solo ve su propio saldo a favor</small>' : ''}</span><input type="checkbox" data-perm="${k}" ${e.p[k] && !dep ? 'checked' : ''} ${dep ? 'disabled' : ''}></label>`; }).join('')}</div>`).join('')}
     <p class="hint" style="margin:0">Quien aprueba nunca puede aprobar lo suyo. "Usuarios y perfiles" deja cambiar perfiles a otras personas: déselo solo a quien confíe.</p>
     <div class="row"><button class="btn primary" data-act="perf-guardar" ${ocup ? 'disabled' : ''}>${ocup ? '<span class="spin"></span> Guardando…' : 'Guardar perfil'}</button><button class="btn" data-act="perf-cancelar">Cancelar</button></div>
     ${perfMsg && perfMsg.estado === 'error' ? `<div class="note">⚠ ${esc(perfMsg.msg)}</div>` : ''}
@@ -8946,8 +8948,8 @@ async function guardarDefPerfil() {
   const D = defsPerfiles();
   if (Object.entries(D).some(([id, x]) => id !== e.id && x.nombre.trim().toLowerCase() === nombre.toLowerCase())) { perfMsg = { estado: 'error', msg: 'Ya hay un perfil con ese nombre' }; render(); return; }
   const id = e.id || 'p_' + Math.random().toString(36).slice(2, 9), p = {};
-  for (const k of PERM_KEYS) if (e.p[k] && (!['sol', 'tq', 'pdf', 'xls', 'fac'].includes(k) || e.p.via)) p[k] = true;
-  const defs = { ...(central().perfilesDef || {}), [id]: { nombre, desc: String(e.desc || '').trim().slice(0, 120), p } };
+  for (const k of PERM_KEYS) if (e.p[k] && (!PERM_VIA.includes(k) || e.p.via)) p[k] = true;
+  const defs = { ...(central().perfilesDef || {}), [id]: { nombre, desc: String(e.desc || '').trim().slice(0, 120), p, pr: 1 } };
   perfMsg = { estado: 'guardando' }; render();
   try {
     await guardarCentral({ perfilesDef: defs });

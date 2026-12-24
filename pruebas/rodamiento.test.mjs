@@ -154,6 +154,18 @@ t('ve lo calculado, la factura y la diferencia', /Calculado \(2 recorridos\)/.te
 await p.evaluate(() => { viaje().revision = { estado: 'enviado', enviado: new Date().toISOString() }; }); const bl = await p.evaluate(() => bloqueado(viaje().gastos[0]));
 if (bl) { await p.evaluate(() => abrirGasto(viaje().gastos[0].id)); t('enviado: solo se consulta', await p.evaluate(() => !ROD.f && /Ver en Google Maps/.test(document.querySelector('#sheet').textContent))); await shot(p, '5-enviado.png'); } else t('enviado: solo se consulta', false, 'no quedó bloqueado');
 
+console.log('Permiso en los perfiles');
+{ const a2 = await abrir(ADM); await a2.evaluate(() => { window.guardarCentral = guardarCentral = async x => guardarCentralFB(x); window.guardarAprobadores = guardarAprobadores = async () => {}; modoAdmin = false; tab = 'admin'; cfgAbierta = true; admVista = 'usuarios'; USR.tab = 'perfiles'; render(); });
+  const abre = async id => { await a2.click(`[data-act="perf-editar"][data-id="${id}"]`); await a2.waitForSelector('[data-perm="rod"]'); }, guarda = async () => { await a2.click('[data-act="perf-guardar"]'); await a2.waitForFunction(() => !PERFED, null, { timeout: 10000 }); }, leeP = async () => { let x; await env.withSecurityRulesDisabled(async c => { x = (await getDoc(doc(c.firestore(), 'config/empresa'))).data().perfilesDef; }); return x; };
+  await abre('com'); t('el perfil Comercial sale con Rodamiento ya marcado', await a2.isChecked('[data-perm="rod"]')); await a2.locator('[data-perm="rod"]').scrollIntoViewIfNeeded(); await shot(a2, '13-perfil.png');
+  await a2.uncheck('[data-perm="rod"]'); await guarda(); let D = await leeP(); t('al desmarcarlo se guarda en la base central', D.com.pr === 1 && !D.com.p.rod && D.com.p.via, JSON.stringify(D.com));
+  const q = await abrir(HAM); t('el comercial deja de verlo', await q.evaluate(() => { abrirMenu(); return !puede('rod') && !document.querySelector('#drawer [data-act="rod-ir"]'); }));
+  await abre('ing'); t('Ingeniería sale sin marcar', !(await a2.isChecked('[data-perm="rod"]'))); await a2.check('[data-perm="rod"]'); await guarda();
+  await abre('com'); await a2.check('[data-perm="rod"]'); await guarda(); D = await leeP(); t('se puede dar a otro perfil', D.ing.p.rod && D.com.p.rod, JSON.stringify(D));
+  const w = await abrir(ANA); t('quien tiene ese perfil ya ve Rodamiento en el menú', await w.evaluate(() => { abrirMenu(); return !!document.querySelector('#drawer [data-act="rod-ir"]'); }));
+  await a2.evaluate(() => { tab = 'config'; render(); }); await a2.waitForFunction(() => { render(); return /Ana Prueba/.test(document.querySelector('#main').textContent); }, null, { timeout: 15000, polling: 500 }).catch(() => {}); t('y sale en Configuración para ponerle el vehículo', /Ana Prueba\s*⚠ Sin vehículo/.test(await a2.evaluate(() => document.querySelector('#main').innerText)) && !/no tiene Rodamiento/.test(await a2.textContent('#main'))); await a2.locator('[data-act="rod-veh-ed"]').first().scrollIntoViewIfNeeded(); await shot(a2, '14-config.png');
+  await a2.evaluate(() => { tab = 'admin'; admVista = 'usuarios'; USR.tab = 'perfiles'; render(); }); await abre('ing'); await a2.uncheck('[data-perm="rod"]'); await guarda(); await a2.context().close(); }
+
 console.log('Ingeniería y configuración');
 const [pa, ad] = await Promise.all([abrir(ANA), abrir(ADM)]);
 t('Ingeniería no ve Rodamiento', await pa.evaluate(() => { abrirMenu(); return !document.querySelector('#drawer [data-act="rod-ir"]') && !puedeRod(); }));
