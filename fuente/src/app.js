@@ -2246,8 +2246,9 @@ function rodCargar() { // Leaflet dibuja el mapa; se carga solo al abrirlo
   if (!rodCfg().key) return Promise.reject(rodFalla('El administrador todavía no ha puesto la clave de TomTom'));
   if (window.L && window.L.map) return Promise.resolve(window.L);
   return rodLef = rodLef || new Promise((ok, no) => {
-    const c = document.createElement('link'); c.rel = 'stylesheet'; c.href = 'vendor/leaflet.css'; document.head.appendChild(c);
-    const s = document.createElement('script'); s.src = 'vendor/leaflet.js'; s.onload = () => ok(window.L); s.onerror = () => { s.remove(); c.remove(); rodLef = null; no(rodFalla('No se pudo abrir el mapa. Revise el internet e intente otra vez.')); }; document.head.appendChild(s);
+    const c = document.createElement('link'); c.rel = 'stylesheet'; c.href = 'vendor/leaflet.css';
+    const s = document.createElement('script'); s.src = 'vendor/leaflet.js'; s.onerror = () => { s.remove(); c.remove(); rodLef = null; no(rodFalla('No se pudo abrir el mapa. Revise el internet e intente otra vez.')); }; c.onerror = s.onerror;
+    Promise.all([c, s].map(x => new Promise(r => { x.onload = r; }))).then(() => ok(window.L)); document.head.append(c, s); // sin el estilo, Leaflet mide mal el mapa
   });
 }
 const rodFalla = m => Object.assign(new Error(m), { claro: true }); // su mensaje se muestra tal cual

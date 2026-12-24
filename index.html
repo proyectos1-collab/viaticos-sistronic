@@ -964,7 +964,7 @@ button.rs-row { cursor: pointer; }
 /* 1.81: rodamiento de comerciales */
 .rod-mapa { height: 280px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--surface-2); display: grid; place-items: center; isolation: isolate; }
 .rod-mapa > div:not(.hint) { width: 100%; height: 100%; }
-.rod-pin { display: grid; place-items: center; border-radius: 13px; border: 2px solid #fff; background: var(--navy); color: #fff; font-weight: 700; box-shadow: 0 1px 4px rgba(0,0,0,.4); }
+.rod-pin { box-sizing: border-box; text-align: center; font-size: 13px; line-height: 22px; border-radius: 13px; border: 2px solid #fff; background: var(--navy); color: #fff; font-weight: 700; box-shadow: 0 1px 4px rgba(0,0,0,.4); }
 .rod-ley { display: flex; gap: 16px; font-size: 13px; color: var(--muted); }
 .rod-ley i { display: inline-block; width: 16px; height: 5px; border-radius: 3px; margin-right: 6px; vertical-align: middle; background: #257de0; }
 .rod-ley i.fu { background: #e8590c; }
@@ -3251,8 +3251,9 @@ function rodCargar() { // Leaflet dibuja el mapa; se carga solo al abrirlo
   if (!rodCfg().key) return Promise.reject(rodFalla('El administrador todavía no ha puesto la clave de TomTom'));
   if (window.L && window.L.map) return Promise.resolve(window.L);
   return rodLef = rodLef || new Promise((ok, no) => {
-    const c = document.createElement('link'); c.rel = 'stylesheet'; c.href = 'vendor/leaflet.css'; document.head.appendChild(c);
-    const s = document.createElement('script'); s.src = 'vendor/leaflet.js'; s.onload = () => ok(window.L); s.onerror = () => { s.remove(); c.remove(); rodLef = null; no(rodFalla('No se pudo abrir el mapa. Revise el internet e intente otra vez.')); }; document.head.appendChild(s);
+    const c = document.createElement('link'); c.rel = 'stylesheet'; c.href = 'vendor/leaflet.css';
+    const s = document.createElement('script'); s.src = 'vendor/leaflet.js'; s.onerror = () => { s.remove(); c.remove(); rodLef = null; no(rodFalla('No se pudo abrir el mapa. Revise el internet e intente otra vez.')); }; c.onerror = s.onerror;
+    Promise.all([c, s].map(x => new Promise(r => { x.onload = r; }))).then(() => ok(window.L)); document.head.append(c, s); // sin el estilo, Leaflet mide mal el mapa
   });
 }
 const rodFalla = m => Object.assign(new Error(m), { claro: true }); // su mensaje se muestra tal cual

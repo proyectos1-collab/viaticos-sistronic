@@ -16,7 +16,7 @@ await env.withSecurityRulesDisabled(async c => { const d = c.firestore();
   await setDoc(doc(d, 'config/avisos'), { directorio: [{ e: HAM, n: 'Hamilton Prueba' }, { e: ANA, n: 'Ana Prueba' }] });
   for (const [e, n] of [[ADM, 'Edison Prueba'], [HAM, 'Hamilton Prueba'], [ANA, 'Ana Prueba']]) await setDoc(doc(d, 'usuarios', e), { email: e, nombre: n, viajes: [], ultima: new Date().toISOString() });
 });
-const tipos = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.webmanifest': 'application/json', '.png': 'image/png' };
+const tipos = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.webmanifest': 'application/json', '.png': 'image/png', '.css': 'text/css' };
 const srv = http.createServer((q, r) => { let p = decodeURIComponent(q.url.split('?')[0]); if (p.endsWith('/')) p += 'index.html'; const f = path.join(RAIZ, p); if (!f.startsWith(RAIZ) || !fs.existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'Content-Type': tipos[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(r); }).listen(8811);
 // TomTom simulado: pocos lugares y rutas en línea recta con un 20 % más de distancia. El mapa lo dibuja Leaflet de verdad, sobre cuadros grises
 const LUG = { pid_sistronic: ['Sistronic', 'Yumbo', 3.5075, -76.5125], pid_genfar: ['Genfar', 'Cali', 3.4480, -76.5130], pid_palmira: ['Cliente Palmira', 'Palmira', 3.5300, -76.3000] };
@@ -73,7 +73,7 @@ await p.click('[data-rod-lugar]'); await p.waitForFunction(() => ROD.f.dentro !=
 let f = await p.evaluate(() => ({ d: ROD.f.dentro, f: ROD.f.fuera }));
 t('busca una sola vez al dejar de escribir, no letra por letra', TT.busq.length === 1 && TT.busq[0] === 'palmira', TT.busq.join());
 const r1 = TT.rutas.at(-1); t('ida y vuelta: la ruta vuelve a la salida y no depende del tráfico del momento', r1.p.length === 3 && r1.p[0].join() === '3.5075,-76.5125' && r1.p[2].join() === r1.p[0].join() && r1.q.traffic === 'false', JSON.stringify(r1));
-t('dibuja la ruta y las letras en el mapa', await p.evaluate(() => document.querySelectorAll('#rod-mapa .rod-pin').length === 2 && document.querySelectorAll('#rod-mapa path').length >= 2 && /© TomTom/.test(document.querySelector('#rod-mapa').textContent)));
+await p.waitForTimeout(500); t('dibuja la ruta y las letras en el mapa', await p.evaluate(() => { const M = document.querySelector('#rod-mapa').getBoundingClientRect(), P = [...document.querySelectorAll('#rod-mapa .rod-pin')].map(x => x.getBoundingClientRect()); return P.length === 2 && P.every(x => x.left >= M.left && x.right <= M.right && x.top >= M.top && x.bottom <= M.bottom) && document.querySelectorAll('#rod-mapa path').length >= 2 && /© TomTom/.test(document.querySelector('#rod-mapa').textContent); }));
 const soloFuera = f;
 await p.click('[data-act="rod-parada"]'); await p.fill('[data-rod-pt="1"]', 'genfar'); await p.waitForSelector('[data-rod-lugar]'); await p.click('[data-rod-lugar]'); await p.waitForFunction(() => ROD.f.pts.every(Boolean) && ROD.f.dentro != null && !ROD.calc);
 f = await p.evaluate(() => ({ d: ROD.f.dentro, f: ROD.f.fuera, n: ROD.f.pts.map(x => x.n) }));
