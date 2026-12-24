@@ -984,6 +984,28 @@ button.rs-row { cursor: pointer; }
 .rod-li.tot { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 9px; font-size: 17px; font-weight: 700; }
 .rod-ed { display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
 #rod-os:empty, #rod-msg:empty, #rod-cta:empty { display: none; }
+.form-oc { display: flex; flex-direction: column; gap: 14px; }
+.form-oc[hidden] { display: none; }
+.rod-tan { margin-top: 12px; border: 2px solid #257de0; display: grid; gap: 4px; }
+.rod-tan > small { color: var(--muted); letter-spacing: .02em; }
+.rod-tan > b { font-size: 30px; line-height: 1.15; }
+.rod-tan > span { color: var(--muted); font-size: 14px; }
+.rod-tan .btn { margin-top: 8px; }
+.rod-tan .hint { margin: 4px 0 0; }
+.rodf-l { margin: 0; }
+.rodf-l label { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.rodf-l label:last-of-type { border-bottom: 0; }
+.rodf-l label > span { flex: 1; min-width: 0; }
+.rodf-l label small { display: block; color: var(--muted); }
+.rodf-l label b.num { white-space: nowrap; }
+.rodf-l input { width: 22px; height: 22px; flex: none; }
+.rod-res, .rod-cap { max-width: 560px; }
+.rod-res > small, .rod-cap > small { display: block; color: var(--muted); margin: 2px 0 6px; }
+.rod-li.dif { color: var(--amber); }
+.rod-cap { margin-top: 10px; }
+.rod-cap-m { aspect-ratio: 3 / 2; border-radius: 10px; overflow: hidden; background: var(--surface-2); display: grid; place-items: center; margin-bottom: 8px; }
+.rod-cap-m img { width: 100%; height: 100%; display: block; object-fit: cover; }
+.rod-cap .rod-ley { margin-bottom: 6px; }
 
 :root{padding-top:env(safe-area-inset-top,0px)}
 [hidden]{display:none!important}
@@ -1204,6 +1226,7 @@ function guardar() { clearTimeout(saveTimer); return new Promise(r => { saveRes.
 async function guardarYa() {
   clearTimeout(saveTimer); const rs = saveRes; saveRes = [];
   try { if (S) S.viajes.forEach(finEnCurso); } catch (e) { console.error(e); }
+  try { if (S) S.viajes.forEach(rodAlDia); } catch (e) { console.error(e); } // 1.82
   try { recalcAnticipos(); } catch (e) { console.error(e); }
   await DB.set('state', S);
   fbProgramar();
@@ -1336,11 +1359,11 @@ function facturas(v) {
   };
 }
 function legalizacion(v) {
-  const gs = conValor(v).filter(g => g.pagadoPor !== 'Sistronic');
+  const gs = conValor(v).filter(g => g.pagadoPor !== 'Sistronic' && !rodYaEsta(g)); // 1.82: un recorrido que ya está en la factura de gasolina no va como línea
   const m = new Map();
   gs.forEach(g => {
-    let k = (g.sub || g.concepto || '').trim();
-    if (esServ(v)) { const cli = g.osCliente || osClientes()[g.os] || ''; k = `${g.concepto || ''} · ${g.os ? 'OS ' + g.os : 'Sin OS'}${cli ? ' ' + cli.slice(0, 16) : ''}`; }
+    let k = g.rodFac ? ROD_PEAJES : (g.sub || g.concepto || '').trim();
+    if (esServ(v)) { const cli = g.osCliente || osClientes()[g.os] || ''; k = `${g.rodFac ? ROD_PEAJES : g.concepto || ''} · ${g.os ? 'OS ' + g.os : 'Sin OS'}${cli ? ' ' + cli.slice(0, 16) : ''}`; }
     const o = m.get(k) || { d: k, os: g.os || '', n: 0, t: 0, f: new Set() };
     o.n++; o.t += Number(g.valor) || 0; if (g.factura) o.f.add(g.factura); m.set(k, o);
   });
@@ -1475,6 +1498,7 @@ function menuFijo() {
 function render() { CRU_MEMO = null; render0(); try { menuFijo(); } catch (e) { console.error(e); } if (navListo && !navPend) { navPend = true; setTimeout(() => { navPend = false; try { navRegistrar(); } catch (e) { console.error(e); } }, 0); } } // un solo paso de historial por toque
 function render0() {
   try { if (S) S.viajes.forEach(finEnCurso); } catch (e) { console.error(e); }
+  try { if (S) S.viajes.forEach(rodAlDia); } catch (e) { console.error(e); } // 1.82
   try { recalcAnticipos(); } catch (e) { console.error(e); }
   const v = viaje();
   if (modoAdmin && !tienePanel()) modoAdmin = false;
@@ -1517,7 +1541,7 @@ function render0() {
   $('#tabs').innerHTML = TABS.slice(0, 2).map(bt).join('') + `<button class="tab-nuevo" data-act="nuevo-gasto" aria-label="Registrar gasto" ${viajeBloqueado(v) ? 'aria-disabled="true"' : ''}><i>${ICON.plus}</i><span>Registrar</span></button>` + TABS.slice(2).map(bt).join('');
   $('#fab').hidden = true; // el botón de registrar ahora va en el centro de la barra inferior
   const main = $('#main');
-  main.innerHTML = vVolverOS() + (tb === 'gastos' ? vVistasG() : '') + (tab === 'legal' && !viajeBloqueado(v) ? vFaltanDatos(v) + vFechasMalas(v) + vFacturasFuera(v) + vPorVencer() : '') + ({ inicio: vInicio, gastos: vGastos, resumen: vResumen, facturas: vFacturas, legal: vLegal, viaje: vViaje, rodamiento: vRodamiento, config: vConfig, conceptos: vConceptos, admin: vAdmin, tiquetes: vTiquetes, cuentas: vCuentas, solicitudes: vSolicitudes })[tab](v);
+  main.innerHTML = vVolverOS() + (tb === 'gastos' ? vVistasG() : '') + (tab === 'legal' && !viajeBloqueado(v) ? vFaltanDatos(v) + vFaltaRod(v) + vFechasMalas(v) + vFacturasFuera(v) + vPorVencer() : '') + ({ inicio: vInicio, gastos: vGastos, resumen: vResumen, facturas: vFacturas, legal: vLegal, viaje: vViaje, rodamiento: vRodamiento, config: vConfig, conceptos: vConceptos, admin: vAdmin, tiquetes: vTiquetes, cuentas: vCuentas, solicitudes: vSolicitudes })[tab](v);
   if (tab === 'legal' && viajeBloqueado(v)) main.querySelectorAll('[data-vf]').forEach(x => { x.disabled = true; });
   pintarAvatar(); pintarAvisosBtn(); if (tab === 'inicio') activarCarrusel();
   main.focus({ preventScroll: true });
@@ -1883,7 +1907,7 @@ function listaAvisos() {
   if (!v || modoAdmin) return out;
   const nDup = gruposDuplicados().filter(gr => gr.some(x => x.v.id === v.id)).length;
   if (nDup) out.push({ c: 'red', h: `<div class="note dup">⛔ <b>${nDup === 1 ? 'Hay una factura registrada más de una vez' : `Hay ${nDup} facturas registradas más de una vez`}</b> en este viaje.<div class="row" style="margin-top:8px"><button class="btn dup-btn" data-act="dup-abrir">Revisar y eliminar repetidas</button></div></div>` });
-  if (!viajeBloqueado(v)) { const f = vFaltanDatos(v); if (f) out.push({ h: f }); const m = vFechasMalas(v); if (m) out.push({ c: 'red', h: m }); const fm = vFacturasFuera(v); if (fm) out.push({ c: 'red', h: fm }); }
+  if (!viajeBloqueado(v)) { const f = vFaltanDatos(v); if (f) out.push({ h: f }); const fr = vFaltaRod(v); if (fr) out.push({ h: fr }); const m = vFechasMalas(v); if (m) out.push({ c: 'red', h: m }); const fm = vFacturasFuera(v); if (fm) out.push({ c: 'red', h: fm }); }
   const pv = vPorVencer(); if (pv) out.push({ h: pv });
   const r = vRecordatorio(); if (r) out.push({ h: r });
   try { const a = tqAviso(); if (a) out.push(a); } catch (e) { console.error(e); }
@@ -2048,7 +2072,7 @@ function vGastos(v) {
     const e = estado(g);
     h += `<button class="item" data-edit="${g.id}">
       <span class="t">${esc(g.sub || g.concepto)}${g.proveedor ? ' · ' + esc(g.proveedor) : ''}</span><span class="a num">${fmtCOP(g.valor)}</span>
-      <span class="s">${fechaMala(g.fecha, v) ? '⛔ Revise la fecha · ' : fueraDeMes(g, viajeDeGasto(g) || v) ? '<b class="fuera-txt">⛔ Fuera del mes</b> · ' : ''}${esServ(v) ? (porOS ? fmtFecha(g.fecha) + ' · ' : (g.os ? 'OS ' + esc(g.os) + ' · ' : '⚠ Sin OS · ')) : ''}${esc(g.desc || g.concepto)}${g.factura ? ' · Fact. ' + esc(g.factura) : ''}${g.foto ? ' · 📷' : ''}${g.por ? ' · 👥 ' + esc(porNombre(g)) : ''}${g.corte && corteDeGasto(g) ? ' · 🔒 Corte ' + corteDeGasto(g).n : ''}</span><span class="chip ${chipClass(e)}">${e === 'PAGADO POR SISTRONIC' ? 'SISTRONIC' : e}</span>
+      <span class="s">${fechaMala(g.fecha, v) ? '⛔ Revise la fecha · ' : fueraDeMes(g, viajeDeGasto(g) || v) ? '<b class="fuera-txt">⛔ Fuera del mes</b> · ' : ''}${esServ(v) ? (porOS ? fmtFecha(g.fecha) + ' · ' : (g.os ? 'OS ' + esc(g.os) + ' · ' : '⚠ Sin OS · ')) : ''}${esc(g.desc || g.concepto)}${rodNota(g)}${g.factura ? ' · Fact. ' + esc(g.factura) : ''}${g.foto ? ' · 📷' : ''}${g.por ? ' · 👥 ' + esc(porNombre(g)) : ''}${g.corte && corteDeGasto(g) ? ' · 🔒 Corte ' + corteDeGasto(g).n : ''}</span><span class="chip ${chipClass(e)}">${e === 'PAGADO POR SISTRONIC' ? 'SISTRONIC' : e}</span>
     ${trasVale(g, viajeDeGasto(g)) ? `<span class="s ant-de" style="grid-column:1/-1">${esc(textoAntDe(g))}</span>` : ''}</button>`;
   }
   return h + '</div>';
@@ -2295,7 +2319,7 @@ function vCortes(v) {
     </div>`;
   });
   if (corteForm) {
-    const sinCorte = v.gastos.filter(g => !g.corte && g.valor !== '' && g.valor != null), enRango = sinCorte.filter(g => g.fecha >= corteForm.desde && g.fecha <= corteForm.hasta);
+    const sinCorte = v.gastos.filter(g => !g.corte && g.valor !== '' && g.valor != null), enRango = rodJuntos(v, sinCorte.filter(g => g.fecha >= corteForm.desde && g.fecha <= corteForm.hasta));
     const fuera = sinCorte.filter(g => g.fecha < corteForm.desde).length;
     h += `<div class="corte-row nuevo"><b>Nuevo corte ${cs.length + 1}</b>
       <div class="grid2"><label class="field"><span>Desde</span><input id="ct-desde" type="date" value="${esc(corteForm.desde)}"></label><label class="field"><span>Hasta</span><input id="ct-hasta" type="date" value="${esc(corteForm.hasta)}"></label></div>
@@ -2312,9 +2336,9 @@ async function crearCorte() {
   const v = viaje(), f = corteForm; if (!f) return;
   f.desde = $('#ct-desde').value; f.hasta = $('#ct-hasta').value; f.adicional = parseValor($('#ct-adic').value) || 0;
   if (!f.desde || !f.hasta || f.hasta < f.desde) { toast('Revise las fechas del corte'); return; }
-  const gs = v.gastos.filter(g => !g.corte && g.valor !== '' && g.valor != null && g.fecha >= f.desde && g.fecha <= f.hasta);
+  const gs = rodJuntos(v, v.gastos.filter(g => !g.corte && g.valor !== '' && g.valor != null && g.fecha >= f.desde && g.fecha <= f.hasta));
   if (!gs.length) { toast('No hay gastos en esas fechas'); return; }
-  if (frenarPorFecha(v, v.gastos.filter(g => !g.corte && g.valor !== '' && g.valor != null))) return;
+  if (frenarPorFecha(v, v.gastos.filter(g => !g.corte && g.valor !== '' && g.valor != null)) || frenarRod(v, gs)) return;
   const c = { id: uid(), n: cortesDe(v).length + 1, desde: f.desde, hasta: f.hasta, adicional: f.adicional, creado: new Date().toISOString() };
   v.cortes.push(c); gs.forEach(g => { g.corte = c.id; }); finAlCortar(v, c.hasta);
   corteForm = null; await guardar(); render();
@@ -2408,7 +2432,7 @@ async function enviarFinalCortes() {
   if (!enAndroidGoogle()) { toast('Subir a Drive requiere iniciar sesión con Google'); return; }
   if (driveSubiendo) return;
   const v = viaje(), cs = cortesDe(v), resto = v.gastos.filter(g => !g.corte && g.valor !== '' && g.valor != null);
-  if (frenarPorFecha(v, resto)) return;
+  if (frenarPorFecha(v, resto) || frenarRod(v, resto)) return;
   v.fechaLeg = todayISO(); finAlEnviar(v); // v1.21: fecha del envío
   let k = null;
   if (resto.length) {
@@ -2456,7 +2480,7 @@ function vLegal(v0) {
     <div class="hint">Agrupa los gastos pagados por el empleado por subconcepto (o concepto si no tiene). ${dif >= 0 ? `Saldo a favor de la empresa: <b>${fmtCOP(dif)}</b>` : `Saldo a favor del colaborador: <b>${fmtCOP(-dif)}</b>`} (anticipo − total viáticos).</div>${v._corte ? '' : vCruL(cruceDe(v))}
     <div class="row">${puede('pdf') ? '<button class="btn" data-act="print">Imprimir / Guardar PDF</button>' : ''}${puede('xls') ? '<button class="btn" data-act="xlsx">Exportar Excel</button>' : ''}${enAndroidGoogle() && !viajeBloqueado(v0) ? `<button class="btn primary" data-act="drive-xlsx" ${driveSubiendo ? 'disabled' : ''}>${hayCortes ? 'Enviar legalización final' : v0.revision && v0.revision.estado === 'devuelto' ? 'Reenviar a revisión' : 'Enviar a revisión'}</button>` : ''}</div>${viajeBloqueado(v0) ? `<div class="note" style="margin-top:8px">${txtBloqueo(v0)}</div>` : ''}${tab === 'legal' ? vDriveEstado() : ''}
   </div>
-  <div class="no-print" style="margin-bottom:12px">${vRevision(v0)}</div>
+  ${vRodLegal(v)}<div class="no-print" style="margin-bottom:12px">${vRevision(v0)}</div>
   <div class="fo-wrap">${html}</div>`;
 }
 
@@ -3080,6 +3104,7 @@ function vCampoKm(g) {
 function txtExtraGasto(g) {
   const o = [];
   if (esRod(g)) o.push(txtRod(g));
+  if (esRodF(g)) o.push(txtRodF(g));
   if (esExtranjera(g) && g.valorMon) o.push(`${fmtDec(g.valorMon)} ${g.moneda === 'Otra' ? 'en moneda extranjera' : g.moneda} × ${g.moneda === 'USD' ? 'TRM' : 'tasa'} ${fmtDec(g.trm)}`);
   if (g.km) o.push(`Kilometraje: ${fmtDec(g.km)} km × ${fmtCOP(g.tarifaKm)}${g.recorrido ? ' (' + g.recorrido + ')' : ''}`);
   return o.join(' · ');
@@ -3232,12 +3257,12 @@ function rodKm(ruta, metros) {
 }
 function rodCuentas(r) {
   const gc = Math.round((r.dentro || 0) / r.rc * r.gas), gf = Math.round((r.fuera || 0) / r.rf * r.gas), km = Math.round(((r.dentro || 0) + (r.fuera || 0)) * 10) / 10, des = Math.round(km * r.d), pj = Number(r.peajes) || 0;
-  return { gc, gf, km, des, pj, total: gc + gf + des + pj };
+  return { gc, gf, km, des, pj, tan: gc + gf + des, total: gc + gf + des + pj }; // tan = lo que debe tanquear
 }
 const rodRuta = r => { const n = (r.pts || []).map(p => p.n); if (r.iv && n.length) n.push(n[0]); return n.join(' → '); };
 function txtRod(g) {
   const r = g.rod, c = rodCuentas(r);
-  return `Rodamiento: ${fmtDec(r.dentro)} km en Cali y ${fmtDec(r.fuera)} km fuera (${rodRuta(r)}). Gasolina ${fmtCOP(c.gc + c.gf)} + desgaste ${fmtCOP(c.des)}${c.pj ? ` + peajes ${fmtCOP(c.pj)}` : ''}${r.v ? ' · ' + r.v : ''}`;
+  return `Rodamiento: ${fmtDec(r.dentro)} km en Cali y ${fmtDec(r.fuera)} km fuera (${rodRuta(r)}). Gasolina ${fmtCOP(c.gc + c.gf)} + desgaste ${fmtCOP(c.des)}${c.pj ? ` + peajes ${fmtCOP(c.pj)}` : ''}${r.v ? ' · ' + r.v : ''}${g.rodFac ? `. Gasolina y desgaste ya están en la factura de gasolina${rodFacNum(g)}: no suman otra vez` : ''}`;
 }
 // Abre el mismo recorrido en Google Maps (enlace público, sin clave ni costo), para compararlo
 function rodEnlace(r) {
@@ -3352,7 +3377,7 @@ function rodPintar() {
   if (!f.tar) c.innerHTML = '<div class="note" style="margin:0">⚠ El administrador todavía no ha puesto los datos de su vehículo o el precio de la gasolina. Puede ver los kilómetros, pero no guardar el reembolso.</div>';
   else if (!hay) c.innerHTML = '';
   else { const r = { ...f.tar, dentro: f.dentro, fuera: f.fuera, peajes: f.peajes }, q = rodCuentas(r), l = (a, b, x = '') => `<div class="rod-li ${x}"><span>${a}</span><b class="num">${fmtCOP(b)}</b></div>`;
-    c.innerHTML = `<div class="card" style="margin:0">${l(`Gasolina en Cali (${fmtDec(r.dentro)} ÷ ${fmtDec(r.rc)} × ${fmtCOP(r.gas)})`, q.gc)}${l(`Gasolina fuera (${fmtDec(r.fuera)} ÷ ${fmtDec(r.rf)} × ${fmtCOP(r.gas)})`, q.gf)}${l(`Desgaste (${fmtDec(q.km)} × ${fmtCOP(r.d)})`, q.des)}${q.pj ? l('Peajes', q.pj) : ''}${l('Total reembolso', q.total, 'tot')}</div>`; }
+    c.innerHTML = `<div class="card" style="margin:0">${l(`Gasolina en Cali (${fmtDec(r.dentro)} ÷ ${fmtDec(r.rc)} × ${fmtCOP(r.gas)})`, q.gc)}${l(`Gasolina fuera (${fmtDec(r.fuera)} ÷ ${fmtDec(r.rf)} × ${fmtCOP(r.gas)})`, q.gf)}${l(`Desgaste (${fmtDec(q.km)} × ${fmtCOP(r.d)})`, q.des)}${l('Debe tanquear', q.tan, 'tot')}${q.pj ? l('Peajes (aparte)', q.pj) + l('Total reembolso', q.total) : ''}</div>`; }
   const b = $('#rod-ok'); if (b) b.disabled = !hay || !f.tar;
 }
 async function rodMapa() {
@@ -3361,7 +3386,7 @@ async function rodMapa() {
   if (ROD.f !== f || !document.body.contains(el)) return;
   el.innerHTML = '<div></div>'; ROD.err = '';
   const m = ROD.mapa = L.map(el.firstChild, { center: [ROD_CENTRO.lat, ROD_CENTRO.lng], zoom: 11, maxZoom: 19 }); m.attributionControl.setPrefix(false);
-  L.tileLayer(`https://api.tomtom.com/map/1/tile/basic/main/{z}/{x}/{y}.png?key=${encodeURIComponent(rodCfg().key)}&tileSize=${devicePixelRatio > 1 ? 512 : 256}&language=es-ES`, { maxZoom: 19, attribution: '© TomTom' }).addTo(m);
+  L.tileLayer(rodCuadro('{z}', '{x}', '{y}', devicePixelRatio > 1 ? 512 : 256), { maxZoom: 19, attribution: '© TomTom' }).addTo(m);
   L.polygon(CALI_LIMITE.map(([lng, lat]) => [lat, lng]), { interactive: false, color: '#1b5fae', opacity: .7, weight: 1.5, fillColor: '#257de0', fillOpacity: .07 }).addTo(m);
   m.on('click', e => { const i = f.pts.findIndex(p => !p); if (i < 0) { toast('Para poner otro punto, toque primero “Agregar parada”'); return; }
     f.pts[i] = rodPunto({ n: 'Punto en el mapa', lat: e.latlng.lat, lng: e.latlng.lng }); rodCambio(); });
@@ -3370,6 +3395,13 @@ async function rodMapa() {
 const rodCapa = x => { x.addTo(ROD.mapa); ROD.capas.push(x); };
 const rodMarca = (pos, i) => rodCapa(L.marker(pos, { interactive: false, keyboard: false, icon: L.divIcon({ className: 'rod-pin', html: rodLetra(i), iconSize: [26, 26] }) }));
 function rodCambio() { rodPintarPts(); rodCalcular(); }
+async function rodTrazar(pos, iv) { // la ruta de TomTom como pares lng,lat
+  const P = iv ? [...pos, pos[0]] : pos;
+  // Sin el tráfico del momento, para que el mismo recorrido dé siempre los mismos km
+  const d = await rodPedir(`/routing/1/calculateRoute/${P.map(x => x.join(',')).join(':')}/json`, { q: { travelMode: 'car', routeType: 'fastest', traffic: 'false' } });
+  const r = (d.routes || [])[0], ruta = r ? r.legs.flatMap(g => g.points.map(q => [q.longitude, q.latitude])) : []; if (ruta.length < 2) throw new Error('sin ruta');
+  return { ruta, metros: r.summary.lengthInMeters };
+}
 async function rodCalcular() {
   const f = ROD.f, n = ++ROD.n; if (!f) return;
   if (!ROD.mapa) { if (ROD.err) rodMapa(); return; }
@@ -3380,13 +3412,10 @@ async function rodCalcular() {
     const pos = await Promise.all(f.pts.map(p => p && rodDonde(p))); if (!vale()) return;
     pos.forEach((x, i) => { if (x) rodMarca(x, i); });
     if (falta) return;
-    const P = f.iv ? [...pos, pos[0]] : pos;
-    // Sin el tráfico del momento, para que el mismo recorrido dé siempre los mismos km
-    const d = await rodPedir(`/routing/1/calculateRoute/${P.map(x => x.join(',')).join(':')}/json`, { q: { travelMode: 'car', routeType: 'fastest', traffic: 'false' } }); if (!vale()) return;
-    const r = (d.routes || [])[0], ruta = r ? r.legs.flatMap(g => g.points.map(q => [q.longitude, q.latitude])) : []; if (ruta.length < 2) throw new Error('sin ruta');
-    const k = rodKm(ruta, r.summary.lengthInMeters); f.dentro = k.dentro; f.fuera = k.fuera;
+    const { ruta, metros } = await rodTrazar(pos, f.iv); if (!vale()) return;
+    const k = rodKm(ruta, metros); f.dentro = k.dentro; f.fuera = k.fuera;
     for (const t of k.tramos) rodCapa(L.polyline(t.pts.map(([lng, lat]) => [lat, lng]), { color: t.en ? '#257de0' : '#e8590c', weight: 5, opacity: .9, interactive: false }));
-    ROD.mapa.fitBounds(L.latLngBounds(ruta.map(([lng, lat]) => [lat, lng])), { padding: [24, 24] });
+    ROD.mapa.fitBounds(L.latLngBounds(ruta.map(([lng, lat]) => [lat, lng])), { padding: [24, 24], animate: false }); // sin animación: si se cierra la hoja a mitad, Leaflet falla
   } catch (e) { if (!vale()) return; console.warn('ruta', e); f.dentro = f.fuera = null; ROD.err = rodErr(e); }
   ROD.calc = false; rodPintar();
 }
@@ -3409,10 +3438,10 @@ async function rodGuardar() {
   if (!(q.total > 0)) return msg('El recorrido quedó en cero. Revise los puntos.');
   const ruta = rodRuta(rod), igual = S.viajes.flatMap(x => x.gastos).find(x => esRod(x) && x.id !== f.id && x.fecha === f.fecha && rodRuta(x.rod) === ruta), llave = f.fecha + ruta;
   if (igual && ROD.rep !== llave) { ROD.rep = llave; return msg('Ya registró este mismo recorrido ese día. Si lo hizo dos veces, toque <b>Guardar</b> otra vez.'); }
-  const g = { factura: '', foto: false, ...(ant || {}), id: f.id, fecha: f.fecha, concepto: rodConcepto(), sub: ROD_SUB, proveedor: 'Vehículo propio', desc: `Rodamiento a ${rod.cliente}`.slice(0, 160), valor: q.total, pagadoPor: 'Empleado', soporte: 'Excepción', obs: f.obs, rod };
+  const g = { factura: '', foto: false, ...(ant || {}), id: f.id, fecha: f.fecha, concepto: rodConcepto(), sub: ROD_SUB, proveedor: 'Vehículo propio', desc: `Rodamiento a ${rod.cliente}`.slice(0, 160), valor: q.total, pagadoPor: 'Empleado', soporte: 'No', obs: f.obs, rod }; // el soporte es la factura de gasolina (rodAlDia)
   if (esServ(v)) { g.os = f.os; g.osCliente = rod.cliente; osClientes()[g.os] = g.osCliente; }
   const i = v.gastos.findIndex(x => x.id === g.id); if (i >= 0) v.gastos[i] = g; else v.gastos.push(g);
-  recalcAnticipos(); await guardar(); rodCerrar(); toast(f.nuevo ? 'Recorrido guardado en la legalización' : 'Recorrido actualizado'); render();
+  recalcAnticipos(); await guardar(); rodCerrar(); toast(`${f.nuevo ? 'Recorrido guardado en la legalización' : 'Recorrido actualizado'}. ${g.rodFac ? 'Se volvió a comparar con su factura de gasolina' : 'Debe tanquear ' + fmtCOP(q.tan)}`, 4000); render();
 }
 const rodConcepto = () => Object.keys(S.listas || {}).find(c => /transporte/i.test(c)) || 'Transporte';
 function rodCerrar() { if (ROD.mapa) ROD.mapa.remove(); ROD.f = null; ROD.mapa = null; ROD.capas = []; ROD.n++; $('#sheet').innerHTML = ''; }
@@ -3427,29 +3456,180 @@ const rodMes = () => ROD.mes || todayISO().slice(0, 7);
 function vRodamiento() {
   const T = rodTodos(), mes = rodMes(), meses = [...new Set([todayISO().slice(0, 7), mes, ...T.map(x => (x.g.fecha || '').slice(0, 7)).filter(Boolean)])].sort().reverse(), l = T.filter(x => (x.g.fecha || '').startsWith(mes));
   const km = k => Math.round(sum(l, x => x.g.rod[k]) * 10) / 10, nom = m => { const s = parseISO(m + '-01').toLocaleDateString('es-CO', { month: 'long', year: 'numeric' }); return s[0].toUpperCase() + s.slice(1); };
-  return `<h2>🚗 Rodamiento</h2><button class="btn primary block" data-act="rod-nuevo">Registrar recorrido</button>
+  return `<h2>🚗 Rodamiento</h2><button class="btn primary block" data-act="rod-nuevo">Registrar recorrido</button>${vRodTanqueo()}
     <label class="field" style="margin:14px 0 10px"><span>Mes</span><select id="rod-mes">${meses.map(m => `<option value="${m}" ${m === mes ? 'selected' : ''}>${esc(nom(m))}</option>`).join('')}</select></label>
-    <div class="mini-kpis"><div><div class="l">En Cali</div><div class="v num">${fmtDec(km('dentro'))} km</div></div><div><div class="l">Fuera</div><div class="v num">${fmtDec(km('fuera'))} km</div></div><div><div class="l">Reembolso</div><div class="v num">${fmtCOP(sum(l, x => x.g.valor))}</div></div></div>
-    ${l.length ? `<div class="list">${l.map(({ g, v }) => `<button class="item" data-act="rod-editar" data-id="${esc(g.id)}" data-v="${esc(v.id)}"><span class="t">${esc(g.rod.cliente || g.desc)}</span><span class="a num">${fmtCOP(g.valor)}</span><span class="s">${fmtDia(g.fecha)} · ${fmtDec(g.rod.dentro)} km en Cali + ${fmtDec(g.rod.fuera)} km fuera${bloqueado(g) ? ' · 🔒 enviado' : ''}</span></button>`).join('')}</div>
+    <div class="mini-kpis"><div><div class="l">En Cali</div><div class="v num">${fmtDec(km('dentro'))} km</div></div><div><div class="l">Fuera</div><div class="v num">${fmtDec(km('fuera'))} km</div></div><div><div class="l">Reembolso</div><div class="v num">${fmtCOP(sum(l, x => rodCuentas(x.g.rod).total))}</div></div></div>
+    ${l.length ? `<div class="list">${l.map(({ g, v }) => `<button class="item" data-act="rod-editar" data-id="${esc(g.id)}" data-v="${esc(v.id)}"><span class="t">${esc(g.rod.cliente || g.desc)}</span><span class="a num">${fmtCOP(rodCuentas(g.rod).total)}</span><span class="s">${bloqueado(g) ? '🔒 Enviado · ' : g.rodFac ? '⛽ Con factura · ' : rodFalta(g) ? '⚠ Falta factura · ' : ''}${fmtDia(g.fecha)} · ${fmtDec(g.rod.dentro)} km en Cali + ${fmtDec(g.rod.fuera)} fuera</span></button>`).join('')}</div>
     <div class="row" style="margin-top:12px"><button class="btn" data-act="rod-excel">📊 Descargar Excel de rodamiento</button></div>` : '<div class="empty">No tiene recorridos en este mes.</div>'}`;
 }
 function rodVer(g, v) { // enviado: solo se consulta
   const r = g.rod, q = rodCuentas(r), u = rodEnlace(r), l = (a, b, x = '') => `<div class="rod-li ${x}"><span>${a}</span><b class="num">${b}</b></div>`;
   $('#sheet').innerHTML = `<div class="sheet-back" data-close="1"><div class="sheet anim"><div class="sheet-head"><h3>${esc(r.cliente || 'Recorrido')}</h3><button type="button" class="x" data-close="1" aria-label="Cerrar">×</button></div>
     <div class="note">🔒 ${esc(msgBloqueo(g))}.</div><p>${fmtFecha(g.fecha)} · ${esc(tituloViaje(v).replace('🧰 ', ''))}<br>${esc(rodRuta(r))}</p>
-    <div class="card">${l('En Cali', fmtDec(r.dentro) + ' km')}${l('Fuera de Cali', fmtDec(r.fuera) + ' km')}${l('Gasolina', fmtCOP(q.gc + q.gf))}${l('Desgaste', fmtCOP(q.des))}${l('Peajes', fmtCOP(q.pj))}${l('Total reembolso', fmtCOP(q.total), 'tot')}</div>
+    <div class="card">${l('En Cali', fmtDec(r.dentro) + ' km')}${l('Fuera de Cali', fmtDec(r.fuera) + ' km')}${l('Gasolina', fmtCOP(q.gc + q.gf))}${l('Desgaste', fmtCOP(q.des))}${l('Debía tanquear', fmtCOP(q.tan))}${l('Peajes', fmtCOP(q.pj))}${l('Total reembolso', fmtCOP(q.total), 'tot')}</div>
     ${u ? `<div class="row"><a class="btn" href="${esc(u)}" target="_blank" rel="noopener">🗺️ Ver en Google Maps</a></div>` : ''}</div></div>`;
 }
 // Las mismas columnas de la hoja de Sistronic
 function rodLibro(XLSX, l, mes) {
-  const cab = ['Fecha', 'Vendedor', 'Cliente / Destino', 'Kilometraje ciudad', 'Kilometraje por fuera', 'Peajes', 'Cálculo gasolina', 'Cálculo desgaste', 'Total reembolso', 'Recorrido', 'Vehículo'];
-  const filas = [...l].sort((a, b) => a.g.fecha.localeCompare(b.g.fecha)).map(({ g, v }) => { const r = g.rod, q = rodCuentas(r); return [parseISO(g.fecha), v.trabajador || (perfil() || {}).nombre || '', r.cliente || '', r.dentro, r.fuera, q.pj, q.gc + q.gf, q.des, q.total, rodRuta(r), r.v || '']; });
+  const cab = ['Fecha', 'Vendedor', 'Cliente / Destino', 'Kilometraje ciudad', 'Kilometraje por fuera', 'Peajes', 'Cálculo gasolina', 'Cálculo desgaste', 'Total reembolso', 'Recorrido', 'Vehículo', 'Factura de gasolina'];
+  const filas = [...l].sort((a, b) => a.g.fecha.localeCompare(b.g.fecha)).map(({ g, v }) => { const r = g.rod, q = rodCuentas(r); return [parseISO(g.fecha), v.trabajador || (perfil() || {}).nombre || '', r.cliente || '', r.dentro, r.fuera, q.pj, q.gc + q.gf, q.des, q.total, rodRuta(r), r.v || '', g.rodFac ? rodFacNum(g).trim() || 'Sí' : '']; });
   const s = c => Math.round(sum(filas, f => f[c]) * 10) / 10, a = [['SISTRONIC - CONTROL DE REEMBOLSO DE RODAMIENTO'], [`Mes: ${mes}`], [], cab, ...filas, [], ['', '', 'TOTALES', ...[3, 4, 5, 6, 7, 8].map(s)]];
-  const ws = XLSX.utils.aoa_to_sheet(a, { cellDates: true }); ws['!cols'] = [12, 26, 30, 13, 13, 12, 14, 14, 15, 60, 20].map(wch => ({ wch })); ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 8 } }];
+  const ws = XLSX.utils.aoa_to_sheet(a, { cellDates: true }); ws['!cols'] = [12, 26, 30, 13, 13, 12, 14, 14, 15, 60, 20, 20].map(wch => ({ wch })); ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 8 } }];
   for (let r = 4; r < a.length; r++) for (let c = 0; c < 9; c++) { const x = ws[XLSX.utils.encode_cell({ r, c })]; if (x && c !== 1 && c !== 2) x.z = c === 0 ? 'dd/mm/yyyy' : c < 5 ? '#,##0.0' : '"$"#,##0'; }
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Rodamiento'); return XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
 }
 const rodExcel = async () => { const mes = rodMes(), XLSX = await cargarXLSX(); return entregarArchivo(new Blob([rodLibro(XLSX, rodTodos().filter(x => (x.g.fecha || '').startsWith(mes)), mes)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `Rodamiento ${mes}.xlsx`); };
+
+/* ---------- 1.82 (pedido de Andres): factura de gasolina de los recorridos y captura de la ruta para quien revisa ----------
+   El comercial tanquea lo que dio la cuenta (gasolina + desgaste) y adjunta la factura, que cubre uno o varios recorridos. La factura es un gasto con
+   g.rodF { ids: recorridos, fac: lo que dice la factura, calc: lo calculado } y vale el menor de los dos. El recorrido cubierto (g.rodFac = id de la
+   factura) queda como soporte: solo suma sus peajes. rodAlDia pone de acuerdo unos con otros en cada guardado, así que borrar o corregir
+   cualquiera de los dos no descuadra la legalización. Lo ya enviado no se toca. */
+const ROD_FAC_SUB = 'Gasolina (con factura)', ROD_PEAJES = 'Peajes de rodamiento';
+const esRodF = g => !!(g && g.rodF && Array.isArray(g.rodF.ids));
+const rodYaEsta = g => !!g.rodFac && !(Number(g.valor) > 0);
+const rodTan = g => rodCuentas(g.rod).tan;
+const rodFRecs = (g, v) => esRodF(g) ? v.gastos.filter(x => esRod(x) && g.rodF.ids.includes(x.id)).sort((a, b) => (a.fecha || '').localeCompare(b.fecha || '')) : [];
+const rodN = n => `${n} recorrido${n === 1 ? '' : 's'}`;
+function rodAlDia(v) {
+  if (!v || !Array.isArray(v.gastos) || !v.gastos.some(esRod)) return;
+  const de = new Map(), poner = (g, k, x) => { if (g[k] !== x) { if (x === undefined) delete g[k]; else g[k] = x; } };
+  for (const f of v.gastos.filter(esRodF)) {
+    const l = rodFRecs(f, v).filter(x => !de.has(x.id)); l.forEach(x => de.set(x.id, f.id)); if (bloqueado(f)) continue;
+    const calc = sum(l, rodTan); if (calc !== f.rodF.calc) f.rodF = { ...f.rodF, calc };
+    poner(f, 'valor', Math.min(Number(f.rodF.fac) || 0, calc));
+  }
+  for (const g of v.gastos) {
+    if (!esRod(g) || bloqueado(g)) continue; const q = rodCuentas(g.rod), f = de.get(g.id);
+    poner(g, 'rodFac', f); poner(g, 'valor', f ? q.pj : q.total); poner(g, 'soporte', f || !q.tan ? 'Excepción' : 'No');
+  }
+}
+const rodFalta = g => esRod(g) && !g.rodFac && rodTan(g) > 0 && !bloqueado(g);
+const rodSinFac = v => v ? v.gastos.filter(rodFalta) : [];
+const rodFacDe = g => { const v = g.rodFac && viajeDeGasto(g); return (v && v.gastos.find(x => x.id === g.rodFac)) || null; };
+const rodFacNum = g => { const f = rodFacDe(g); return f && f.factura ? ' ' + f.factura : ''; };
+const rodNota = g => g.rodFac ? ' · ⛽ ya está en la factura de gasolina' : esRodF(g) ? ` · cubre ${rodN(rodFRecs(g, viajeDeGasto(g) || { gastos: [] }).length)}` : '';
+function txtRodF(g) {
+  const { fac, calc } = g.rodF, n = rodFRecs(g, viajeDeGasto(g) || { gastos: [] }).length;
+  return `Gasolina de ${rodN(n)}: calculado ${fmtCOP(calc)}, factura ${fmtCOP(fac)}${fac === calc ? '' : `, diferencia ${fmtCOP(fac - calc)}; se reconoce ${fac > calc ? 'lo calculado' : 'lo de la factura'}`}`;
+}
+// Un corte se lleva juntos la factura y sus recorridos, aunque alguno tenga la fecha por fuera
+function rodJuntos(v, gs) {
+  const s = new Set(gs), sueltos = v.gastos.filter(g => !g.corte && !s.has(g));
+  for (let antes = -1; antes !== s.size;) { antes = s.size; for (const g of sueltos) if ([...s].some(x => (esRodF(x) && x.rodF.ids.includes(g.id)) || (x.rodFac && x.rodFac === g.id))) s.add(g); }
+  return v.gastos.filter(g => s.has(g));
+}
+// Sin la factura de gasolina no se envía
+function frenarRod(v, gs) {
+  rodAlDia(v); const n = gs.filter(rodFalta).length; if (!n) return false;
+  toast(`No se envió: falta la factura de gasolina de ${rodN(n)}. Adjúntela aquí y vuelva a enviar.`, 6000);
+  corteForm = null; tab = 'rodamiento'; render(); window.scrollTo(0, 0); return true;
+}
+function vFaltaRod(v) {
+  const l = rodSinFac(v); if (!l.length) return '';
+  return `<div class="note no-print">⛽ <b>Falta la factura de gasolina de ${rodN(l.length)}</b> por ${fmtCOP(sum(l, rodTan))}. Sin ella no se puede enviar la legalización.<div class="row" style="margin-top:8px"><button class="btn" data-act="rod-fac" data-v="${esc(v.id)}">Adjuntar factura</button></div></div>`;
+}
+const rodLi = (a, b, x = '') => `<div class="rod-li ${x}"><span>${a}</span><b class="num">${b}</b></div>`;
+function vRodTanqueo() {
+  const vs = S.viajes.filter(v => rodSinFac(v).length), fs = S.viajes.filter(v => !viajeBloqueado(v)).flatMap(v => v.gastos.filter(g => esRodF(g) && !bloqueado(g)).map(g => ({ g, v })));
+  return vs.map(v => { const l = rodSinFac(v); return `<div class="card rod-tan"><small>DEBE TANQUEAR</small><b class="num">${fmtCOP(sum(l, rodTan))}</b><span>${rodN(l.length)} sin factura de gasolina${vs.length > 1 ? ' · ' + esc(nomViaje(v)) : ''}</span>
+      <button class="btn primary block" data-act="rod-fac" data-v="${esc(v.id)}">📷 Adjuntar la factura de gasolina</button><p class="hint">Tanquee por ese valor. Una factura puede cubrir uno o varios recorridos.</p></div>`; }).join('')
+    + (fs.length ? `<div class="list" style="margin-top:12px">${fs.map(({ g, v }) => `<button class="item" data-act="rod-fac" data-v="${esc(v.id)}" data-id="${esc(g.id)}"><span class="t">⛽ Factura de gasolina${g.factura ? ' ' + esc(g.factura) : ''}</span><span class="a num">${fmtCOP(g.valor)}</span><span class="s">${fmtDia(g.fecha)}${rodNota(g)}${g.rodF.fac === g.rodF.calc ? '' : ` · la factura dice ${fmtCOP(g.rodF.fac)}`}</span></button>`).join('')}</div>` : '');
+}
+function vRodLegal(v) {
+  const l = v.gastos.filter(g => g.rodFac); if (!l.length) return '';
+  return `<div class="card no-print" style="margin-bottom:12px"><b>Recorridos que soportan la factura de gasolina</b><p class="hint" style="margin:2px 0 6px">Ya están dentro de la factura. No suman otra vez.</p>${l.map(g => rodLi(`${esc(g.rod.cliente || g.desc)} <small>${fmtDia(g.fecha)}</small>`, fmtCOP(rodTan(g)))).join('')}</div>`;
+}
+/* La factura se registra en la misma hoja de los gastos (foto, IA, QR, facturas repetidas), con los recorridos arriba y sin lo que no aplica */
+function rodFacAbrir(vid, id) {
+  const v = S.viajes.find(x => x.id === vid); if (!v) return; CO.activo = false; S.activo = v.id;
+  if (!id && !rodSinFac(v).length) return;
+  abrirGasto(id); if (id || !editando) return;
+  const l = rodSinFac(v); Object.assign(editando, { rodF: { ids: l.map(g => g.id), fac: 0, calc: 0 }, desc: 'Gasolina de los recorridos', ...(esServ(v) ? { os: l[0].os || '', osCliente: l[0].osCliente || '' } : {}) });
+  pintarGasto(true);
+}
+function rodFFijar(g) { g.concepto = rodConcepto(); g.sub = ROD_FAC_SUB; g.pagadoPor = 'Empleado'; g.soporte = 'Sí'; delete g.moneda; delete g.valorMon; delete g.trm; }
+function rodFCerrar(g, v) { const l = rodFRecs(g, v), calc = sum(l, rodTan), fac = Number(g.valor) || 0; g.rodF = { ids: l.map(x => x.id), fac, calc }; g.valor = Math.min(fac, calc); }
+function vRodFSel(g, v) {
+  const l = v.gastos.filter(x => esRod(x) && (g.rodF.ids.includes(x.id) || (rodFalta(x)))).sort((a, b) => (a.fecha || '').localeCompare(b.fecha || ''));
+  return `<div class="field" id="rodf-sel"><span>Recorridos que cubre esta factura</span><div class="card rodf-l">${l.map(x => `<label><input type="checkbox" data-rodf="${esc(x.id)}" ${g.rodF.ids.includes(x.id) ? 'checked' : ''}><span><b>${esc(x.rod.cliente || x.desc)}</b><small>${fmtDia(x.fecha)} · ${fmtDec(rodCuentas(x.rod).km)} km</small></span><b class="num">${fmtCOP(rodTan(x))}</b></label>`).join('')}<div class="rod-li tot"><span>Debe tanquear</span><b class="num" id="rodf-calc">${fmtCOP(sum(rodFRecs(g, v), rodTan))}</b></div></div></div>`;
+}
+function vRodFCmp(g) {
+  const calc = sum(rodFRecs(g, vEd()), rodTan), fac = Number(g.valor) || 0, d = fac - calc; if (!fac || !calc) return '';
+  return !d ? '<div class="note ok" style="margin:0">✔ Es igual a lo calculado</div>'
+    : `<div class="note" style="margin:0">⚠ La factura es por <b>${fmtCOP(Math.abs(d))} ${d > 0 ? 'más' : 'menos'}</b> que lo calculado. Se reconoce ${d > 0 ? 'solo lo calculado' : 'lo que dice la factura'}: <b>${fmtCOP(Math.min(fac, calc))}</b>. Quien revisa ve la diferencia.</div>`;
+}
+function rodFPintar() { const a = $('#rodf-calc'), b = $('#rodf-cmp'); if (a) a.textContent = fmtCOP(sum(rodFRecs(editando, vEd()), rodTan)); if (b) b.innerHTML = vRodFCmp(editando); }
+/* Captura de la ruta: cuadros de TomTom, límite de Cali, ruta y letras en una imagen. Se dibuja cada vez que se necesita: no se guardan la ruta ni las coordenadas */
+const rodCuadro = (z, x, y, t) => `${TT}/map/1/tile/basic/main/${z}/${x}/${y}.png?key=${encodeURIComponent(rodCfg().key)}&tileSize=${t}&language=es-ES`;
+const RODM = new Map(), RODM_W = 420, RODM_H = 280, rodmLlave = r => JSON.stringify([(r.pts || []).map(rodPunto), !!r.iv]);
+function rodCaptura(r) { // promesa de un JPEG (data URL)
+  const k = rodmLlave(r); if (!RODM.has(k)) RODM.set(k, rodDibujar(r).then(src => { RODM.set(k + '#', src); return src; }).catch(e => { RODM.delete(k); throw e; }));
+  return RODM.get(k);
+}
+async function rodDibujar(r) {
+  const pts = (r.pts || []).map(rodPunto); if (pts.length < 2 || pts.some(p => !p)) throw new Error('sin puntos');
+  const pos = await Promise.all(pts.map(rodDonde)), { ruta } = await rodTrazar(pos, r.iv), W = RODM_W, H = RODM_H, e = 2;
+  const u = ([x, y]) => { const s = Math.sin(y * Math.PI / 180); return [(x + 180) / 360, .5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)]; };
+  const U = ruta.map(u), xs = U.map(p => p[0]), ys = U.map(p => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  let z = 16; while (z > 4 && ((x1 - x0) * 256 * 2 ** z > W - 60 || (y1 - y0) * 256 * 2 ** z > H - 60)) z--;
+  const T = 256 * 2 ** z, ox = (x0 + x1) / 2 * T - W / 2, oy = (y0 + y1) / 2 * T - H / 2, px = p => { const [a, b] = u(p); return [a * T - ox, b * T - oy]; };
+  const c = lienzo(W * e, H * e), g = c.getContext('2d'); g.scale(e, e); g.fillStyle = '#e9edf2'; g.fillRect(0, 0, W, H);
+  const cuadro = (x, y) => new Promise((ok, no) => { const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => { g.drawImage(im, x * 256 - ox, y * 256 - oy, 256, 256); ok(); }; im.onerror = () => no(rodFalla('No se pudo bajar el mapa')); im.src = rodCuadro(z, x, y, 512); });
+  const cs = []; for (let x = Math.floor(ox / 256); x * 256 < ox + W; x++) for (let y = Math.floor(oy / 256); y * 256 < oy + H; y++) cs.push(cuadro(x, y)); await Promise.all(cs);
+  const linea = (l, color, w) => { g.beginPath(); l.forEach((p, i) => g[i ? 'lineTo' : 'moveTo'](...px(p))); g.strokeStyle = color; g.lineWidth = w; g.lineJoin = g.lineCap = 'round'; g.stroke(); };
+  linea([...CALI_LIMITE, CALI_LIMITE[0]], 'rgba(27,95,174,.7)', 1.5); g.fillStyle = 'rgba(37,125,224,.07)'; g.fill();
+  for (const t of rodPartir(ruta).tramos) linea(t.pts, t.en ? '#257de0' : '#e8590c', 5);
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '700 13px sans-serif';
+  pos.forEach((p, i) => { const [x, y] = px([p[1], p[0]]); g.beginPath(); g.arc(x, y, 12, 0, 7); g.fillStyle = '#0a2a5e'; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 2; g.stroke(); g.fillStyle = '#fff'; g.fillText(rodLetra(i), x, y + .5); });
+  g.font = '11px sans-serif'; g.fillStyle = 'rgba(255,255,255,.85)'; g.fillRect(W - 62, H - 17, 62, 17); g.fillStyle = '#333'; g.fillText('© TomTom', W - 31, H - 8);
+  return c.toDataURL('image/jpeg', .85);
+}
+const rodLineas = r => { const q = rodCuentas(r); return [[`Gasolina en Cali (${fmtDec(r.dentro)} ÷ ${fmtDec(r.rc)} × ${fmtCOP(r.gas)})`, q.gc], [`Gasolina fuera (${fmtDec(r.fuera)} ÷ ${fmtDec(r.rf)} × ${fmtCOP(r.gas)})`, q.gf], [`Desgaste (${fmtDec(q.km)} × ${fmtCOP(r.d)})`, q.des], ['Debía tanquear', q.tan]]; };
+const rodResumen = (n, F) => [[`Calculado (${rodN(n)})`, F.calc], ['Factura de gasolina', F.fac], ['Diferencia', F.fac - F.calc], ...(F.fac === F.calc ? [] : [[`Se reconoce (${F.fac > F.calc ? 'lo calculado' : 'lo de la factura'})`, Math.min(F.fac, F.calc)]])];
+// Una página por recorrido al final del PDF de facturas. Si no hay mapa, la página sale con la cuenta; devuelve cuántas quedaron así
+async function pdfRecorridos(vx, facs, gastos, paginas, aviso) {
+  const L = facs.flatMap(f => rodFRecs(f, { gastos }).map((g, i, l) => ({ f, g, i, l }))), m = 40, plata = x => fmtCOP(x).replace(/\s/g, ' '); let sin = 0;
+  for (const [n, { f, g, i, l }] of L.entries()) {
+    aviso && aviso(`Dibujando los recorridos (${n + 1} de ${L.length})…`);
+    let img = null; try { const src = await rodCaptura(g.rod); img = { bytes: b64Bytes(src.split(',')[1]), w: RODM_W * 2, h: RODM_H * 2 }; } catch (e) { sin++; console.warn('mapa del recorrido', e); }
+    const r = g.rod, w = 532, h = w * RODM_H / RODM_W, top = 716; let y = top - h - 22;
+    let c = pdfT('F1', 13, m, 752, cortoPDF(rodRuta(r).replace(/→/g, '-'), 78)) + pdfT('F2', 10, m, 736, cortoPDF([fmtFecha(g.fecha), vx.trabajador, r.v, 'Factura de gasolina' + (f.factura ? ' ' + f.factura : '')].filter(Boolean).join(' · '), 105), true);
+    c += img ? `q ${w} 0 0 ${h.toFixed(2)} ${m} ${(top - h).toFixed(2)} cm /Im1 Do Q\n` : pdfT('F2', 10, m, top - 20, 'No se pudo dibujar el mapa. La ruta se puede ver en la app, en la revisión.', true);
+    c += `0.145 0.49 0.878 rg ${m} ${y} 16 5 re f\n` + pdfT('F2', 10, m + 22, y, `En Cali ${fmtDec(r.dentro)} km`) + `0.91 0.349 0.047 rg ${m + 130} ${y} 16 5 re f\n` + pdfT('F2', 10, m + 152, y, `Fuera ${fmtDec(r.fuera)} km`); y -= 26;
+    const filas = (t, a) => t.forEach(([k, x], j) => { const b = j === t.length - 1; if (b) c += `0.75 G 0.5 w ${m} ${y + 13} m 572 ${y + 13} l S\n`; c += pdfT(b ? 'F1' : 'F2', b ? 12 : 10.5, m, y, k) + pdfDer(b ? 'F1' : 'F2', b ? 12 : 10.5, 572, y, plata(x)); y -= a; });
+    filas(rodLineas(r), 19); if (i === l.length - 1) { y -= 14; filas(rodResumen(l.length, f.rodF), 19); }
+    paginas.push({ cont: c, ...(img ? { img } : {}) });
+  }
+  return sin;
+}
+/* Lo que le llega a quien revisa: las facturas de gasolina con sus recorridos. Los km y los valores van fijos; el mapa lo dibuja su app */
+function rodFicha(v) {
+  return v.gastos.filter(esRodF).slice(0, 40).map(g => ({ factura: g.factura || '', prov: g.proveedor || g.razon || '', fecha: g.fecha || '', fac: g.rodF.fac, calc: g.rodF.calc, val: Number(g.valor) || 0,
+    recs: rodFRecs(g, v).slice(0, 60).map(x => ({ fecha: x.fecha || '', quien: v.trabajador || '', r: { ...x.rod, pts: x.rod.pts.map(rodPunto).filter(Boolean) } })) })).filter(x => x.recs.length);
+}
+function vRodFicha(d) {
+  if (!Array.isArray(d.rod) || !d.rod.length) return '';
+  setTimeout(rodMapasVer, 0);
+  return d.rod.map((F, i) => `<h2>⛽ Factura de gasolina${F.factura ? ' ' + esc(F.factura) : ''}</h2><div class="card rod-res"><small>${esc([F.prov, fmtFecha(F.fecha)].filter(Boolean).join(' · '))}</small>${rodResumen(F.recs.length, F).map(([k, x]) => rodLi(k, fmtCOP(x), k === 'Diferencia' ? 'tot' + (x ? ' dif' : '') : '')).join('')}</div>
+    ${F.recs.map((x, j) => { const r = x.r, src = RODM.get(rodmLlave(r) + '#'), u = rodEnlace(r); return `<div class="card rod-cap"><b>${esc(rodRuta(r))}</b><small>${esc([fmtFecha(x.fecha), x.quien, r.v].filter(Boolean).join(' · '))}</small>
+      <div class="rod-cap-m" data-rodm="${i}.${j}">${src ? `<img src="${src}" alt="Mapa de la ruta">` : '<span class="hint">Dibujando la ruta…</span>'}</div>
+      <div class="rod-ley"><span><i class="en"></i>En Cali ${fmtDec(r.dentro)} km</span><span><i class="fu"></i>Fuera ${fmtDec(r.fuera)} km</span></div>
+      ${rodLineas(r).map(([k, v], n) => rodLi(k, fmtCOP(v), n === 3 ? 'tot' : '')).join('')}${Number(r.peajes) ? rodLi('Peajes (aparte)', fmtCOP(r.peajes)) : ''}
+      ${u ? `<a class="hint" href="${esc(u)}" target="_blank" rel="noopener">Ver la ruta en Google Maps</a>` : ''}</div>`; }).join('')}`).join('');
+}
+// Cada mapa se dibuja cuando se va a ver, para no gastar las consultas gratis
+let rodVis = null;
+function rodMapasVer() {
+  rodVis = rodVis || new IntersectionObserver(es => es.forEach(e => { if (!e.isIntersecting) return; rodVis.unobserve(e.target); rodMapaVer(e.target); }), { rootMargin: '300px' });
+  document.querySelectorAll('[data-rodm]').forEach(el => { if (!el.querySelector('img')) rodVis.observe(el); });
+}
+async function rodMapaVer(el) {
+  const f = ADM.fichas.find(x => x.id === ADM.abierta), [i, j] = el.dataset.rodm.split('.'), x = f && f.d.rod && f.d.rod[i] && f.d.rod[i].recs[j]; if (!x) return;
+  try { const src = await rodCaptura(x.r); el.innerHTML = `<img src="${src}" alt="Mapa de la ruta">`; }
+  catch (e) { console.warn('mapa del recorrido', e); el.innerHTML = `<span class="hint">⚠ ${esc(e && e.claro ? e.message : 'No se pudo dibujar la ruta.')} También está en el PDF de facturas.</span>`; }
+}
+
 /* Configuración (quien administra la empresa): gasolina, clave, salida habitual y vehículo de cada comercial */
 const ROD_BASE = { rc: 30, rf: 120, d: 850 }; // los de la hoja de Sistronic, para el primer comercial
 function rodPersonas() {
@@ -3487,6 +3667,7 @@ async function rodClick(t) {
   else if (a === 'rod-quitar') { f.pts.splice(Number(t.dataset.i), 1); rodCambio(); }
   else if (a === 'rod-iv') { f.iv = !f.iv; rodCambio(); }
   else if (a === 'rod-calcular') rodCalcular();
+  else if (a === 'rod-fac') rodFacAbrir(t.dataset.v, t.dataset.id);
   else if (a === 'rod-guardar') { t.disabled = true; try { await rodGuardar(); } finally { if (ROD.f) rodPintar(); } }
   else if (a === 'rod-borrar') await rodBorrar();
   else if (a === 'rod-cfg-guardar') {
@@ -3510,7 +3691,8 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', async e => {
   const x = e.target;
-  if (x.id === 'rod-mes') { ROD.mes = x.value; render(); }
+  if (x.dataset && x.dataset.rodf && esRodF(editando)) { const l = new Set(editando.rodF.ids); if (x.checked) l.add(x.dataset.rodf); else l.delete(x.dataset.rodf); editando.rodF = { ...editando.rodF, ids: [...l] }; rodFPintar(); }
+  else if (x.id === 'rod-mes') { ROD.mes = x.value; render(); }
   else if (x.id === 'rod-viaje' && ROD.f) { rodLeer(); rodPintar(); }
   else if (x.id === 'rod-otra' && x.value) { const e2 = x.value; rodEd = e2; await rodCfgGuardar({ veh: { ...(rodCfg().veh || {}), [e2]: { v: '', ...ROD_BASE } } }, 'Agregado. Revise los datos de su vehículo.'); }
 });
@@ -3532,7 +3714,8 @@ function abrirGasto(id) {
   const g = id ? v.gastos.find(x => x.id === id) : null;
   if (esRod(g) && !CO.activo) { (bloqueado(g) ? rodVer : rodAbrir)(g, v); return; } // 1.81: un recorrido se corrige en el mapa
   const ult = v.gastos[v.gastos.length - 1];
-  editando = g ? { ...g } : { id: uid(), fecha: hoyEnRango(v), concepto: ult?.concepto || 'Transporte', sub: '', proveedor: '', desc: '', valor: '', pagadoPor: 'Empleado', factura: '', soporte: 'Sí', obs: '', foto: false, _nuevo: true };
+  editando = esRodF(g) ? { ...g, valor: g.rodF.fac } : g ? { ...g } : // 1.82: en la factura de gasolina se edita lo que dice la factura
+     { id: uid(), fecha: hoyEnRango(v), concepto: ult?.concepto || 'Transporte', sub: '', proveedor: '', desc: '', valor: '', pagadoPor: 'Empleado', factura: '', soporte: 'Sí', obs: '', foto: false, _nuevo: true };
   fotoTmp = undefined;
   pintarGasto(true);
   if (g?.foto) DB.get('foto:' + g.id).then(src => { if (src && editando?.id === g.id) { const im = $('#g-foto-prev'); if (im) { im.src = src; im.hidden = false; } } });
@@ -3547,7 +3730,7 @@ function vCampoOS(g, v) {
     ${rec.length ? `<div class="os-chips">${rec.map(([o, c]) => `<button type="button" class="cp-chip" data-act="os-chip" data-os="${esc(o)}" data-cli="${esc(c)}">OS ${esc(o)}${c ? ' · ' + esc(c) : ''}</button>`).join('')}</div>` : ''}`;
 }
 function pintarGasto(anim) {
-  const g = editando, v = vEd();
+  const g = editando, v = vEd(), F = esRodF(g), oc = F ? ' hidden' : ''; if (F) rodFFijar(g);
   const subs = [...(S.listas[g.concepto] || (S.conceptosOff || {})[g.concepto] || [])];
   if (tarifaKm() > 0 && /transporte/i.test(g.concepto || '') && !subs.includes(KM_SUB)) subs.push(KM_SUB);
   const km = esKm(g), ext = !km && esExtranjera(g);
@@ -3555,11 +3738,12 @@ function pintarGasto(anim) {
   const seg = (name, opts, cur) => `<div class="seg" role="group" data-seg="${name}">${opts.map(o => `<button type="button" data-val="${esc(o)}" aria-pressed="${cur === o}">${esc(o)}</button>`).join('')}</div>`;
   const e = estado({ ...g, valor: 1 });
   $('#sheet').innerHTML = `<div class="sheet-back" data-close="1"><form class="sheet ${anim ? 'anim' : ''}" id="g-form" autocomplete="off">
-    <div class="sheet-head"><h3>${g._nuevo ? 'Registrar gasto' : 'Editar gasto'}</h3><button type="button" class="x" data-close="1" aria-label="Cerrar">×</button></div>
+    <div class="sheet-head"><h3>${F ? '⛽ Factura de gasolina' : g._nuevo ? 'Registrar gasto' : 'Editar gasto'}</h3><button type="button" class="x" data-close="1" aria-label="Cerrar">×</button></div>
     <div class="g-viaje">📁 ${g._nuevo ? 'Va al viaje' : 'Viaje'}: <b>${esc(tituloViaje(v).replace('🧰 ', ''))}</b> · ${fmtFecha(v.inicio)} a ${fmtFecha(v.fin)}${CO.activo ? `<br>👥 Responsable: <b>${esc(v.trabajador || '')}</b>. El gasto va en la legalización de esa persona, que es quien recibe el reintegro.` : ''}</div>
     ${g.por && !CO.activo ? `<div class="note co-nota">👥 Lo registró <b>${esc(porNombre(g))}</b> (colaborador). Si lo cambia aquí, queda su cambio; si después la otra persona lo corrige, queda el de ella.</div>` : ''}
     <div class="form">
-      <div class="field"><span>Foto de la factura${iaLista() ? ' · se llena sola con IA' : ' (opcional)'}</span>
+      ${F ? vRodFSel(g, v) : ''}
+      <div class="field"><span>Foto de la factura${iaLista() ? ' · se llena sola con IA' : F ? ' (obligatoria)' : ' (opcional)'}</span>
         <input id="g-file" type="file" accept="image/*" capture="environment" hidden>
         <input id="g-galeria" type="file" accept="image/*,application/pdf,.pdf" hidden>
         <div class="row"><button type="button" class="btn ${g._nuevo && !g.foto ? 'primary' : ''}" data-act="foto" ${iaLeyendo ? 'disabled' : ''}>📷 ${g.foto ? 'Tomar otra' : 'Tomar foto'}</button><button type="button" class="btn" data-act="galeria" ${iaLeyendo ? 'disabled' : ''}>🖼️ ${g.foto ? 'Otra imagen o PDF' : 'Galería o PDF'}</button></div>
@@ -3572,10 +3756,11 @@ function pintarGasto(anim) {
         ${!iaLista() || !IA.propia ? `<button type="button" class="ia-activar" data-act="ia-guia">✨ ${iaLista() ? 'Usar mi propia clave de IA (gratis)' : 'Activar lectura automática con IA (gratis)'}</button>` : ''}
         <img id="g-foto-prev" class="photo-prev" alt="Foto de la factura" hidden>
       </div>
-      ${km ? '' : vCampoMoneda(g)}
-      <label class="field"><span>${km ? 'Valor (calculado con los km)' : ext ? 'Equivale en pesos (COP)' : 'Valor total COP'}</span><input id="g-valor" class="val-input num" inputmode="numeric" required data-money placeholder="$ 0" ${km || ext ? 'readonly tabindex="-1"' : ''} value="${g.valor === '' ? '' : Number(g.valor).toLocaleString('es-CO')}"></label>
-      <div class="field"><span>Concepto</span><div class="seg" role="group" data-seg="concepto">${[...Object.keys(S.listas), ...(g.concepto && !(g.concepto in S.listas) ? [g.concepto] : [])].map(o => `<button type="button" data-val="${esc(o)}" aria-pressed="${g.concepto === o}">${cpIcono(o)} ${esc(o)}</button>`).join('')}</div></div>
-      <label class="field"><span>Subconcepto</span><select id="g-sub"><option value="">— Sin subconcepto —</option>${subs.map(s => `<option ${s === g.sub ? 'selected' : ''}>${esc(s)}</option>`).join('')}${g.sub && !subs.includes(g.sub) ? `<option selected>${esc(g.sub)}</option>` : ''}</select></label>
+      ${km || F ? '' : vCampoMoneda(g)}
+      <label class="field"><span>${km ? 'Valor (calculado con los km)' : ext ? 'Equivale en pesos (COP)' : F ? 'Valor de la factura' : 'Valor total COP'}</span><input id="g-valor" class="val-input num" inputmode="numeric" required data-money placeholder="$ 0" ${km || ext ? 'readonly tabindex="-1"' : ''} value="${g.valor === '' ? '' : Number(g.valor).toLocaleString('es-CO')}"></label>
+      ${F ? `<div id="rodf-cmp">${vRodFCmp(g)}</div>` : ''}
+      <div class="form-oc"${oc}><div class="field"><span>Concepto</span><div class="seg" role="group" data-seg="concepto">${[...Object.keys(S.listas), ...(g.concepto && !(g.concepto in S.listas) ? [g.concepto] : [])].map(o => `<button type="button" data-val="${esc(o)}" aria-pressed="${g.concepto === o}">${cpIcono(o)} ${esc(o)}</button>`).join('')}</div></div>
+      <label class="field"><span>Subconcepto</span><select id="g-sub"><option value="">— Sin subconcepto —</option>${subs.map(s => `<option ${s === g.sub ? 'selected' : ''}>${esc(s)}</option>`).join('')}${g.sub && !subs.includes(g.sub) ? `<option selected>${esc(g.sub)}</option>` : ''}</select></label></div>
       ${km ? vCampoKm(g) : ''}
       ${esServ(v) ? vCampoOS(g, v) : ''}
       <div class="grid2">
@@ -3591,15 +3776,15 @@ function pintarGasto(anim) {
       </div>
       <div id="g-nitchk">${nitAviso(g)}</div>
       ${vDatosFactura(g)}
-      <label class="field"><span>Descripción</span><input id="g-desc" value="${esc(g.desc)}"></label>
+      <div class="form-oc"${oc}><label class="field"><span>Descripción</span><input id="g-desc" value="${esc(g.desc)}"></label>
       <div class="field"><span>Pagado por</span>${seg('pagadoPor', PAGADORES, g.pagadoPor)}</div>
       <div class="field"><span>¿Tiene soporte?</span>${seg('soporte', SOPORTES, g.soporte)}</div>
-      <div class="hint">Estado de legalización: <span class="chip ${chipClass(e)}" id="g-estado">${e || '—'}</span></div>
+      <div class="hint">Estado de legalización: <span class="chip ${chipClass(e)}" id="g-estado">${e || '—'}</span></div></div>
       <label class="field"><span>Observaciones</span><textarea id="g-obs" rows="2">${esc(g.obs)}</textarea></label>
       <div id="g-dup"></div>
       ${!g._nuevo && trasVale(g, viajeDeGasto(g)) ? `<div class="note ok">${esc(textoAntDe(g))}</div>` : ''}
       ${bloqueado(g) ? (!viajeBloqueado(viajeDeGasto(g)) && !corteDeGasto(g) ? `<div class="note">🔒 ${esc(msgBloqueo(g))}.</div>` : viajeBloqueado(viajeDeGasto(g)) ? `<div class="note">${txtBloqueo(viajeDeGasto(g))}</div>` : `<div class="note">🔒 Este gasto está en el <b>${esc(nombreCorte(corteDeGasto(g)))}</b> (${esc(estadoCorteTxt(corteDeGasto(g)))}). Solo se puede cambiar si el aprobador devuelve el corte.</div>`)
-      : `<div class="row"><button class="btn primary" type="submit">Guardar</button>${g._nuevo ? '<button class="btn" type="submit" data-otro="1">Guardar y agregar otro</button>' : ''}</div>
+      : `<div class="row"><button class="btn primary" type="submit">${F && g._nuevo ? 'Adjuntar a la legalización' : 'Guardar'}</button>${g._nuevo && !F ? '<button class="btn" type="submit" data-otro="1">Guardar y agregar otro</button>' : ''}</div>
       ${g._nuevo ? '' : '<div id="g-del"><button type="button" class="btn danger block" data-act="g-del">Eliminar gasto</button></div>'}`}
     </div></form></div>`;
   if (bloqueado(g)) $('#g-form').querySelectorAll('input, select, textarea, .form button:not(.x)').forEach(x => { x.disabled = true; });
@@ -3636,8 +3821,9 @@ const FX_CAMPOS = [['tipoDoc', 't'], ['hora', 't'], ['cufe', 't'], ['compradorNo
 const nOr0 = x => Number(x) || 0;
 function cuadreFactura(g) {
   if (g.subtotal === '' || g.subtotal == null || g.valor === '' || g.valor == null) return null;
+  const tot = esRodF(g) && g !== editando ? g.rodF.fac : g.valor; // lo que dice la factura, no lo que se reconoce
   const calc = nOr0(g.subtotal) + nOr0(g.iva) + nOr0(g.inc) + nOr0(g.propina) - nOr0(g.descuento);
-  return { calc, ok: Math.abs(calc - nOr0(g.valor)) <= 2 };
+  return { calc, ok: Math.abs(calc - nOr0(tot)) <= 2 };
 }
 function nitAviso(g) {
   const out = [];
@@ -3805,6 +3991,9 @@ async function guardarGasto(otro, forzar) {
   if (esKm(g) && !g.tarifaKm) { toast('El administrador todavía no ha puesto la tarifa por kilómetro'); return; }
   if (esExtranjera(g) && !(g.valorMon > 0)) { toast('Escriba el valor en ' + (g.moneda === 'Otra' ? 'la moneda extranjera' : g.moneda)); $('#g-vmon')?.focus(); return; }
   if (esExtranjera(g) && !(g.trm > 0)) { toast('Escriba la tasa de cambio' + (g.moneda === 'USD' ? ' (TRM)' : '')); $('#g-trm')?.focus(); return; }
+  if (esRodF(g)) { rodFFijar(g);
+    if (!rodFRecs(g, vEd()).length) { toast('Marque los recorridos que cubre la factura'); $('#rodf-sel')?.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
+    if (fotoTmp === null || (!g.foto && !fotoTmp)) { toast('Falta la foto de la factura de gasolina'); return; } }
   if (g.valor === '' || g.valor <= 0) { toast('Escriba el valor del gasto'); $('#g-valor').focus(); return; }
   if (!g.fecha) { toast('Elija la fecha'); return; }
   if (fechaMala(g.fecha, vEd())) { avisoFechaVivo(); $('#g-fecha-av')?.scrollIntoView({ block: 'center', behavior: 'smooth' }); toast('Revise la fecha: no se guardó'); return; }
@@ -3841,6 +4030,7 @@ async function guardarGasto(otro, forzar) {
   registrarProveedor(g, g._tercero);
   if (g.nit) { const nitG = g.nit; setTimeout(() => enriquecerProveedores(nitG).catch(() => {}), 500); }
   const limpio = { ...g }; delete limpio._nuevo; delete limpio._ia; delete limpio._iaErr; delete limpio._tercero; delete limpio._fOk; delete limpio._fOtra; delete limpio._qr; delete limpio._qrFoto; if (limpio.moneda === 'COP') delete limpio.moneda;
+  if (esRodF(limpio)) rodFCerrar(limpio, v);
   quitarTraslado(limpio, v);
   const i = v.gastos.findIndex(x => x.id === g.id);
   if (i >= 0 && facLlave(v.gastos[i]) && facLlave(v.gastos[i]) !== facLlave(limpio)) facLiberar(v.gastos[i]); // le cambiaron el número: se suelta el anterior
@@ -4041,7 +4231,7 @@ async function pdfFacturas(vx, gastos, aviso) {
       c += pdfT('F2', 9, m, y, String(n + 2 + Math.ceil(lista.length / porPag) - 1)) + pdfT('F2', 9, m + 30, y, fmtFecha(g.fecha)) + pdfT('F2', 9, m + 84, y, cortoPDF(g.proveedor || g.razon || g.concepto, 30)) + pdfT('F2', 9, m + 248, y, nitTexto(g) || '-') + pdfT('F2', 9, m + 330, y, cortoPDF(g.factura || '-', 22)) + pdfDer('F2', 9, 572, y, fmtCOP(g.valor).replace(/\s/g, ' '));
       y -= 17;
     });
-    if (i === Math.ceil(lista.length / porPag) - 1 || !lista.length) { c += `0.75 G 0.5 w ${m} ${y + 8} m 572 ${y + 8} l S\n` + pdfT('F1', 10, m, y - 8, `${lista.length} factura${lista.length === 1 ? '' : 's'}`) + pdfDer('F1', 10, 572, y - 8, 'Total ' + fmtCOP(total).replace(/\s/g, ' ')); }
+    if (i === Math.ceil(lista.length / porPag) - 1 || !lista.length) { c += `0.75 G 0.5 w ${m} ${y + 8} m 572 ${y + 8} l S\n` + pdfT('F1', 10, m, y - 8, `${lista.length} factura${lista.length === 1 ? '' : 's'}`) + pdfDer('F1', 10, 572, y - 8, 'Total ' + fmtCOP(total).replace(/\s/g, ' ')); const nr = lista.flatMap(g => rodFRecs(g, { gastos })).length; if (nr) c += pdfT('F2', 9, m, y - 24, `Al final: ${nr} recorrido${nr === 1 ? '' : 's'} con el mapa y la cuenta de la gasolina.`, true); }
     paginas.push({ cont: c });
   }
   // Una página por factura
@@ -4054,7 +4244,8 @@ async function pdfFacturas(vx, gastos, aviso) {
     const c = pdfT('F1', 12, mm, 762, `${i + 1}. ${g.proveedor || g.razon || g.concepto || 'Gasto'} · ${fmtCOP(g.valor)}`) + pdfT('F2', 9, mm, 747, cortoPDF(det, 120), true) + `q ${iw.toFixed(2)} 0 0 ${ih.toFixed(2)} ${ix.toFixed(2)} ${iy.toFixed(2)} cm /Im1 Do Q`;
     paginas.push({ cont: c, img: { bytes, w: im.width, h: im.height } });
   }
-  return { bytes: armarPDF(paginas), n: lista.length };
+  const sinMapa = await pdfRecorridos(vx, lista, gastos, paginas, aviso);
+  return { bytes: armarPDF(paginas), n: lista.length, sinMapa };
 }
 const nombreFacturasPDF = vx => (vx._corte ? nombreCorte(vx._corte) + ' - ' : vx._final ? 'Pendiente por cortar - ' : '') + nombreArchivoViaje(vx) + ' - Facturas.pdf';
 // Sube un solo PDF con todas las facturas (con foto) de lo que se envía. Si no hay fotos, no sube nada.
@@ -5483,6 +5674,7 @@ async function subirDrive(tipo, corteId) {
   if (driveSubiendo) return;
   const v0 = viaje(), corte = corteId ? cortesDe(v0).find(x => x.id === corteId) : null;
   if ((tipo === 'xlsx' || tipo === 'corte') && frenarPorFecha(v0, corte ? v0.gastos.filter(g => g.corte === corte.id) : conValor(v0).filter(g => !g.corte))) return;
+  if ((tipo === 'xlsx' || tipo === 'corte') && frenarRod(v0, corte ? v0.gastos.filter(g => g.corte === corte.id) : conValor(v0).filter(g => !g.corte))) return;
   if (tipo === 'xlsx' || tipo === 'corte') { v0.fechaLeg = todayISO(); if (!corte && !cortesDe(v0).length) finAlEnviar(v0); await guardar(); } // v1.21: la fecha de legalización es la del envío; el consecutivo LG lo pone la revisión
   driveSubiendo = true; pdfSubidos = []; driveTipo = tipo === 'corte' ? 'xlsx' : tipo; driveViaje = S.activo; driveCtx = { tipo, viajeId: S.activo, corteId: corte ? corte.id : '' }; correoEstado = null; driveUltimo = { estado: 'subiendo' }; render();
   try {
@@ -5575,7 +5767,7 @@ function firmaVivo(v) {
   const { logo, ...emp } = empresaCfg(); return hashStr(JSON.stringify([r, mov, emp, String(logo || '').length, carpetaProyecto(v), 'pd142', 'aj154', ...(cruceDe(v) ? ['gv166'] : [])])); // 1.42: 'pd142' hace que cada viaje en curso vuelva a subir su Excel una vez (gastos por día solo con días con gastos); 1.54: 'aj154', texto ajustado en las celdas; 1.66: 'gv166', solo en los que tienen un saldo a favor cruzado
 }
 // 1.58: el PDF lleva por dentro el cliente, la COT, el servicio, las fechas y el nombre: si algo de eso cambia se vuelve a armar (antes solo se renombraba)
-const firmaPDFVivo = v => { const vx = vistaAbierta(v); return hashStr(JSON.stringify([nombreFacturasPDF(vx), vx.cliente, vx.cot, vx.servicio, vx.inicio, vx.fin, vx.trabajador, ...vx.gastos.filter(g => g.foto).map(g => [g.id, g.fotoV, g.valor, g.proveedor, g.razon, g.concepto, g.sub, g.fecha, g.detalle, g.factura, g.nit, g.pagadoPor])])); };
+const firmaPDFVivo = v => { const vx = vistaAbierta(v); return hashStr(JSON.stringify([nombreFacturasPDF(vx), vx.cliente, vx.cot, vx.servicio, vx.inicio, vx.fin, vx.trabajador, ...vx.gastos.filter(g => g.foto).map(g => [g.id, g.fotoV, g.valor, g.proveedor, g.razon, g.concepto, g.sub, g.fecha, g.detalle, g.factura, g.nit, g.pagadoPor]), ...vx.gastos.filter(g => g.rodFac || esRodF(g)).map(g => [g.id, g.fecha, g.rodFac, g.rodF, g.rod])])); };
 const vivoPendiente = v => { const st = vivoLS(v.id); return !v.driveVivo || st.firma !== firmaVivo(v) || st.pdf !== firmaPDFVivo(v); };
 // Espera a que paren los cambios (ms), pero nunca más de 90 s desde el primer cambio; los avisos cortos (viaje nuevo) no se corren
 let vivoLimite = 0, vivoPrimero = 0, vivoCorto = false;
@@ -5833,10 +6025,11 @@ async function vivoViaje(v, forzar) {
   const conFotos = vx.gastos.some(g => g.foto), nomP = nombreFacturasPDF(vx);
   let fp0 = dv.pdfId ? await vivoGet(dv.pdfId, 'id,name,trashed') : null;
   if (!conFotos || vacio) { if (fp0) await aPapelera(fp0.id); delete dv.pdfId; delete dv.pdfNombre; delete dv.pdfLink; delete dv.pdfBase; }
-  else if (st.pdf !== fp || !fp0) {
+  else if (st.pdf !== fp || !fp0 || (forzar && st.sinMapa)) { // 1.82: al enviar se intenta otra vez el mapa que no se pudo dibujar
     VIVO[v.id] = { estado: 'subiendo', msg: 'Armando el PDF de facturas…' }; pintarVivo();
-    const { bytes } = await pdfFacturas(vx, vx.gastos), hay = await pdfsDelViaje(v, dv.carpetaId);
+    const { bytes, sinMapa } = await pdfFacturas(vx, vx.gastos), hay = await pdfsDelViaje(v, dv.carpetaId);
     if (!fp0 && hay.length) fp0 = hay[0]; // se perdió el id (p. ej. otro equipo guardó el viaje mientras subía): se usa el que ya está y no se crea otro
+    st.sinMapa = sinMapa;
     const sobran = hay.filter(f => f.id !== (fp0 && fp0.id));
     const n = fp0 && dv.pdfBase === nomP && !sobran.length ? fp0.name : await nombreLibre(dv.carpetaId, nomP, [fp0 && fp0.id, ...sobran.map(f => f.id)]);
     const r = await subirPorId(bytes, n, 'application/pdf', dv.carpetaId, fp0 && fp0.id, { viajeVivoPdf: v.id });
@@ -5846,7 +6039,7 @@ async function vivoViaje(v, forzar) {
     let completo = true; if (sobran.length) for (const g of vx.gastos) if (g.foto && !(await DB.get('foto:' + g.id))) completo = false;
     if (completo) for (const f of sobran) await conArchivoLibre(f.id, () => GW.api('PATCH', `${DRIVE}/${f.id}?supportsAllDrives=true&fields=id`, JSON.stringify({ trashed: true }), JSON_CT), '').catch(e => console.warn('PDF repetido', e));
   }
-  vivoLS(v.id, { firma: fx, pdf: fp, fecha: Date.now() });
+  vivoLS(v.id, { firma: fx, pdf: fp, fecha: Date.now(), ...(st.sinMapa ? { sinMapa: st.sinMapa } : {}) });
   VIVO[v.id] = { estado: 'ok' };
   v.driveVivo = dv;
   const act = S.viajes.find(x => x.id === v.id); if (act && act !== v) act.driveVivo = dv; // 1.58: si la sincronización cambió la lista mientras subía, los ids no se pierden
@@ -6119,7 +6312,8 @@ function datosFicha(d) {
   { const C = solComparar(v0); if (C) base.sol = { cons: C.cons, sol: C.sol, leg: C.leg }; }
   base.nGastos = conValor(v).length; base.nFotos = v.gastos.filter(g => g.foto).length;
   { const fd = conValor(v).filter(g => g.fdup); if (fd.length) base.fdup = fd.map(g => ({ factura: g.factura || '', proveedor: g.proveedor || g.razon || '', valor: Number(g.valor) || 0, quien: quienTq(g.fdup) })); }
-  { const ex = conValor(v).filter(g => txtExtraGasto(g)); if (ex.length) base.extra = ex.slice(0, 60).map(g => ({ fecha: g.fecha || '', desc: g.desc || g.proveedor || g.concepto || '', valor: Number(g.valor) || 0, txt: txtExtraGasto(g), ...(esRod(g) ? { ruta: rodEnlace(g.rod) } : {}) })); }
+  { const rf = rodFicha(v); if (rf.length) base.rod = rf; }
+  { const ex = conValor(v).filter(g => txtExtraGasto(g) && !g.rodFac && !esRodF(g)); if (ex.length) base.extra = ex.slice(0, 60).map(g => ({ fecha: g.fecha || '', desc: g.desc || g.proveedor || g.concepto || '', valor: Number(g.valor) || 0, txt: txtExtraGasto(g), ...(esRod(g) ? { ruta: rodEnlace(g.rod) } : {}) })); }
   { const hoy = diaDe(base.enviado); base.env1 = Object.fromEntries(conValor(v).map(g => [g.id, primerEnvio(v0, g) || hoy]));
     base.fmes = conValor(v).filter(g => fueraDeMes(g, v0, base.env1[g.id])).sort((a, b) => a.fecha.localeCompare(b.fecha)).slice(0, 100).map(filaFuera); }
   base.sistronic = sum(conValor(v).filter(g => g.pagadoPor === 'Sistronic'), g => g.valor);
@@ -6392,6 +6586,7 @@ function vFichaDetalle(f) {
   h += `<div class="row adm-arch">${arch.map((a, i) => a.link ? `<button class="btn" data-act="adm-link" data-i="${i}">${a.pdf ? '📄 PDF de facturas' : arch.filter(x => !x.pdf).length > 1 && /^Resumen/.test(a.nombre) ? '📊 Resumen de cortes' : '📊 Excel de legalización'}</button>` : '').join('')}${d.carpetaLink ? `<button class="btn" data-act="adm-link" data-i="carpeta">📁 Carpeta</button>` : ''}</div>`;
   if (d.sol) h += `<h2>Solicitud ${esc(d.sol.cons || '')}</h2><div class="tbl-wrap"><table><tr><th>Aprobado en la solicitud</th><th class="r">Legalizado</th><th class="r">Diferencia</th></tr><tr><td><b>${fmtCOP(d.sol.sol)}</b></td><td class="r"><b>${fmtCOP(d.sol.leg)}</b></td><td class="r" ${d.sol.leg > d.sol.sol ? 'style="color:var(--amber);font-weight:700"' : ''}>${fmtCOP(d.sol.sol - d.sol.leg)}</td></tr></table></div>`;
   if (d.extra && d.extra.length) h += `<div class="note">💱🚗 <b>Gastos calculados (moneda extranjera, kilometraje o rodamiento):</b><br>${d.extra.map(x => `${esc(fmtFecha(x.fecha))} · ${esc(x.desc)}: ${fmtCOP(x.valor)} = ${esc(x.txt)}${/^https:\/\/www\.google\.com\/maps\/dir\//.test(x.ruta || '') ? ` · <a href="${esc(x.ruta)}" target="_blank" rel="noopener">Ver la ruta en el mapa</a>` : ''}`).join('<br>')}</div>`;
+  h += vRodFicha(d);
   h += vFichaFuera(f);
   if (d.fdup && d.fdup.length) h += `<div class="note dup">⚠ <b>${d.fdup.length === 1 ? 'Una factura de esta legalización también la registró otra persona' : d.fdup.length + ' facturas de esta legalización también las registró otra persona'}:</b><br>${d.fdup.map(x => `Factura ${esc(x.factura)} de ${esc(x.proveedor)} por ${fmtCOP(x.valor)}: también la tiene ${esc(x.quien)}`).join('<br>')}</div>`;
   if (d.descuentos && d.descuentos.length) h += `<h2>De dónde sale el anticipo para este viaje</h2><div class="card">${vDescuentosAnt(d)}</div>`;
@@ -6665,7 +6860,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.81 (24/12/2026)';
+const APP_VERSION = '1.82 (24/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -10718,6 +10913,7 @@ document.addEventListener('input', e => {
     const c = $('#g-cuadre'); if (c) c.innerHTML = vCuadre(editando);
     const n = $('#g-nitchk'); if (n) n.innerHTML = nitAviso(editando);
     const b = $('#g-comprador'); if (b) b.innerHTML = avisoComprador(editando);
+    if (el.id === 'g-valor' && esRodF(editando)) rodFPintar();
   }
   if (el.id === 'pv-nit') { const d = $('#pv-dv'); if (d) d.textContent = dvNIT(el.value) || '—'; }
   if (corteForm && (el.id === 'ct-desde' || el.id === 'ct-hasta')) { corteForm[el.id === 'ct-desde' ? 'desde' : 'hasta'] = el.value; corteForm.adicional = parseValor(($('#ct-adic') || {}).value) || 0; const y = window.scrollY; render(); window.scrollTo(0, y); }
