@@ -949,3 +949,26 @@ button.rs-row { cursor: pointer; }
 /* 1.78: facturas fuera del mes */
 .fuera-txt,.item .s.fuera-txt,.item .s .fuera-txt{color:var(--red)}
 .fuera-mes .tbl-wrap{margin-top:8px;background:var(--surface);color:var(--fg)}
+
+/* 1.81: rodamiento de comerciales */
+.rod-mapa { height: 280px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--surface-2); display: grid; place-items: center; }
+.rod-mapa > div:not(.hint) { width: 100%; height: 100%; }
+.rod-ley { display: flex; gap: 16px; font-size: 13px; color: var(--muted); }
+.rod-ley i { display: inline-block; width: 16px; height: 5px; border-radius: 3px; margin-right: 6px; vertical-align: middle; background: #257de0; }
+.rod-ley i.fu { background: #e8590c; }
+.rod-lista { margin: 0; }
+.rod-p { position: relative; display: flex; align-items: center; gap: 8px; }
+.rod-p input { flex: 1; min-width: 0; width: 100%; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); padding: 11px 12px; }
+.rod-p .btn { flex: 0 0 44px; padding-inline: 0; }
+.rod-l { flex: 0 0 26px; height: 26px; border-radius: 13px; background: var(--navy); color: #fff; font-size: 13px; display: grid; place-items: center; }
+.rod-sug { position: absolute; z-index: 8; left: 0; right: 0; top: calc(100% + 4px); background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.18); overflow: hidden; }
+.rod-sug button { display: block; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--line); background: none; padding: 10px 12px; cursor: pointer; }
+.rod-sug button:last-child { border-bottom: 0; }
+.rod-sug button:hover { background: var(--surface-2); }
+.rod-sug small { display: block; color: var(--muted); }
+.rod-sug .hint { margin: 0; padding: 10px 12px; }
+.rod-li { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; font-size: 14px; }
+.rod-li b { white-space: nowrap; }
+.rod-li.tot { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 9px; font-size: 17px; font-weight: 700; }
+.rod-ed { display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+#rod-os:empty, #rod-msg:empty, #rod-cta:empty { display: none; }
