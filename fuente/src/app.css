@@ -931,7 +931,6 @@ button.rs-row { cursor: pointer; }
 .card.sol-correo .btn{margin-top:2px}
 .leg-ruta{border:1px solid var(--line);border-radius:10px;padding:10px 12px}
 .leg-ruta .field{margin-top:6px}
-.leg-com{border:1px solid #c7d7f5;background:#f3f7ff;border-radius:10px;padding:10px 12px;margin:8px 0 10px}
 /* 1.64: filtros de Proyectos en curso */
 .cu-seg { margin: 0 0 8px; }
 .cu-seg button { font-size: 13.5px; padding: 7px 11px; }

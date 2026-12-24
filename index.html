@@ -942,7 +942,6 @@ button.rs-row { cursor: pointer; }
 .card.sol-correo .btn{margin-top:2px}
 .leg-ruta{border:1px solid var(--line);border-radius:10px;padding:10px 12px}
 .leg-ruta .field{margin-top:6px}
-.leg-com{border:1px solid #c7d7f5;background:#f3f7ff;border-radius:10px;padding:10px 12px;margin:8px 0 10px}
 /* 1.64: filtros de Proyectos en curso */
 .cu-seg { margin: 0 0 8px; }
 .cu-seg button { font-size: 13.5px; padding: 7px 11px; }
@@ -6953,11 +6952,12 @@ function limpiarCentral(d) {
   // v1.20: quién revisa las legalizaciones según el anticipo (adm: cuenta del empleado o sin anticipo; ing: tarjeta de ingeniería)
   if (d.revLeg && typeof d.revLeg === 'object') { o.revLeg = {}; for (const k of ['adm', 'ing']) { const c = String(d.revLeg[k] || '').trim().toLowerCase(); if (correoValido(c)) o.revLeg[k] = c; } }
   // 1.79: varias personas por ruta (revLegPers); revLeg y revLegDe quedan con la primera
-  if (d.revLegPers && typeof d.revLegPers === 'object') { o.revLegPers = {}; for (const k of ['adm', 'ing']) { const l = listaCorreos(d.revLegPers[k]); if (l.length) { o.revLegPers[k] = l; o.revLeg = { ...(o.revLeg || {}), [k]: l[0] }; } } }
+  if (d.revLegPers && typeof d.revLegPers === 'object') { o.revLegPers = {}; for (const k of ['adm', 'ing', 'com']) { const l = listaCorreos(d.revLegPers[k]); if (l.length) { o.revLegPers[k] = l; if (k !== 'com') o.revLeg = { ...(o.revLeg || {}), [k]: l[0] }; } } }
   { const r = o.revLeg || {}, a = r.adm || REV_LEG_BASE; o.revLegDe = { adm: a, ing: r.ing || a };
     const p = o.revLegPers || {}, la = p.adm || [a]; o.revLegTodos = { adm: la, ing: p.ing || (r.ing ? [r.ing] : la) };
-    // 1.51 (pedido de Andres): las legalizaciones del perfil Comercial las revisa quien aprueba ese perfil ("Lo aprueba"), con cualquier anticipo
-    const cid = idComercial(o.perfilesDef), c = cid && o.liderPerfil ? o.liderPerfil[cid] || '' : ''; if (c) { o.revLegDe.com = c; o.revLegTodos.com = (o.aprobPerfil && o.aprobPerfil[cid]) || [c]; } }
+    // 1.79 (pedido de Andres): las legalizaciones del perfil Comercial, con cualquier anticipo, las revisa Administración (quien revisa las del
+    // anticipo a la cuenta) o las personas que se elijan aquí (revLegPers.com). Al líder comercial solo le llegan las solicitudes (antes, 1.51, también estas)
+    if (idComercial(o.perfilesDef)) { o.revLegTodos.com = p.com || la; o.revLegDe.com = o.revLegTodos.com[0]; } }
   // 1.62: las áreas viejas solo cuentan si todavía no se eligió aprobador por perfil; antes borraban liderDe y todo caía en liderBase (el líder de Ingeniería)
   if (!o.liderPerfil && (o.areas || o.areaDe)) {
     const A = o.areas || areasBase(); o.liderDe = {};
@@ -7152,9 +7152,15 @@ async function fbConectar() {
 function fbReintentar() { if (FBX.estado === 'permisos' && FBX.M && FBX.auth && FBX.auth.currentUser) { FBX.estado = 'ok'; fbEscuchar(); fbPublicarUsuario(true); } else if (!fbListo()) fbConectar(); }
 function fbParar() { for (const f of FBX.subs) { try { f(); } catch {} } FBX.subs = []; colabParar(); FBX.usr = null; FBX.remotoAct = undefined; FBX.recs = {}; FBX.recsListo = false; FBX.usrH = ''; FBX.accesoH = ''; }
 function fbSalir() { try { pushSalir(); } catch {} fbParar(); FBX.estado = ''; FBX.email = ''; try { if (FBX.auth) FBX.M.signOut(FBX.auth); } catch {} }
+// 1.79: las legalizaciones de comerciales pasan solas a su revisor de ahora (también las pendientes): la app del administrador lo deja en la base central
+async function revComAlDia() {
+  const srv = FBX.remotoCfg, c = central().revLegTodos || {}; if (FBX.comHecho || !srv || !fbListo() || !c.com || String(srv.actualizado || '') !== centralAct()) return;
+  if (((srv.revLegTodos || {}).com || []).join() === c.com.join() && (srv.revLegDe || {}).com === c.com[0]) return;
+  FBX.comHecho = true; try { await guardarCentralFB({}); if (tab === 'admin') render(); } catch (e) { FBX.comHecho = false; console.warn('revisor de comerciales', e); }
+}
 function fbEscuchar() {
   fbParar(); const M = FBX.M, db = FBX.db;
-  FBX.subs.push(M.onSnapshot(M.doc(db, 'config', 'empresa'), d => { FBX.remotoAct = d.exists() ? String(d.data().actualizado || '') : ''; FBX.remotoCfg = d.exists() ? d.data() : null; if (d.exists()) fbAplicarCentral(d.data()); try { notiEncuesta(); } catch (e) { console.error(e); } if (esAdminPrincipal()) fbSubirConfig(); }, fbFallo));
+  FBX.subs.push(M.onSnapshot(M.doc(db, 'config', 'empresa'), d => { FBX.remotoAct = d.exists() ? String(d.data().actualizado || '') : ''; FBX.remotoCfg = d.exists() ? d.data() : null; if (d.exists()) fbAplicarCentral(d.data()); try { notiEncuesta(); } catch (e) { console.error(e); } if (esAdminPrincipal()) { fbSubirConfig(); revComAlDia(); } }, fbFallo));
   if (esAdminPrincipal() || puede('usr') || veAnticipos() || vePagos()) FBX.subs.push(M.onSnapshot(M.collection(db, 'usuarios'), sn => fbUsuarios(sn).catch(console.error), fbFallo));
   FBX.subs.push(M.onSnapshot(M.doc(db, 'config', 'avisos'), d => { PUSH.cfg = d.exists() ? d.data() : null; PUSH.leida = true; dirPublicar(); pushConectar(); }, e => console.warn('avisos', e && e.code))); // 1.59
   fbEscucharDatos(); fbEscucharMisLegs(); fbEscucharMisSols(); colabEscuchar(); cliEscuchar();
@@ -8262,8 +8268,8 @@ function guardarAprobPerfil(id, l, msg) {
   const A = {}; for (const k of Object.keys(central().aprobPerfil || central().liderPerfil || {})) A[k] = aprobPerfilLista(k);
   A[id] = l; return guardarAreas({ aprobPerfil: A }, msg);
 }
-const guardarRevLeg = (k, l, msg) => guardarAreas({ revLegPers: { adm: revLegTodos().adm, ing: revLegTodos().ing, [k]: l } }, msg);
-const RUTA_TXT = k => k === 'ing' ? 'anticipo a la tarjeta de ingeniería' : 'anticipo a la cuenta del empleado o sin anticipo';
+const guardarRevLeg = (k, l, msg) => guardarAreas({ revLegPers: { ...(central().revLegPers || {}), adm: revLegTodos().adm, ing: revLegTodos().ing, [k]: l } }, msg);
+const RUTA_TXT = k => k === 'com' ? 'cualquier anticipo del perfil Comercial' : k === 'ing' ? 'anticipo a la tarjeta de ingeniería' : 'anticipo a la cuenta del empleado o sin anticipo';
 function vAdmAreas() {
   const todos = correosConocidos(), ocup = areaEstado && areaEstado.estado === 'guardando', dis = ocup ? 'disabled' : '', D = defsPerfiles();
   let h = `<h2>Quién aprueba las solicitudes</h2><p class="hint" style="margin:0 0 10px">Cada solicitud de viáticos llega primero a quienes aprueban el <b>perfil</b> de quien la pide (y a usted). Si hay varias personas, les llega a todas y <b>basta con que una apruebe</b>. Después pasa a la <b>revisión final</b>, y con esa firma queda aprobada. Si quien pide es líder, va directo a la revisión final. Nadie aprueba lo suyo y la misma persona no firma los dos pasos.</p>`;
@@ -8288,17 +8294,8 @@ function vAdmAreas() {
   // v1.20: quién revisa las legalizaciones según el anticipo
   { const RL = revLegTodos(), sel = (k, t, sub) => `<div class="leg-ruta" data-ruta="${k}"><b>${t}</b><p class="hint" style="margin:2px 0 6px">${sub}</p>${vListaAprob({ titulo: RL[k].length > 1 ? 'Las revisan' : 'Las revisa', lista: RL[k], todos, dis, perm: 'apL', quitar: `data-act="rev-leg-quitar" data-id="${k}"`, agregar: `data-rev-leg-agregar="${k}"`, vacio: '', min: 1 })}</div>`;
     h += `<h2>Revisión de legalizaciones</h2><div class="card form"><p class="hint" style="margin:0">Si hay varias personas, les llega a todas y <b>basta con que una la revise</b>. Al dar <b>Revisado</b>, la firma queda en el recuadro REVISADO, la app pone el consecutivo <b>LG</b> que sigue y la legalización queda bloqueada. Después Administración pone la nota contable y queda cerrada.</p>
-    ${vRevCom()}${sel('adm', '💳 Anticipo a la cuenta del empleado, mezclado o sin anticipo', 'Por ejemplo, la líder administrativa.' + (idComercial(D) ? ' Menos las del perfil Comercial.' : ''))}${sel('ing', '🛠️ Anticipo solo a la tarjeta de ingeniería', 'Por ejemplo, el líder de ingeniería.' + (idComercial(D) ? ' Menos las del perfil Comercial.' : ''))}</div>`; }
+    ${idComercial(D) ? sel('com', `🤝 Legalizaciones del perfil ${esc(D[idComercial(D)].nombre)} (con cualquier anticipo)`, 'Por ejemplo, la líder administrativa. A quien aprueba las solicitudes de ese perfil no le llegan, a menos que lo agregue aquí.') : ''}${sel('adm', '💳 Anticipo a la cuenta del empleado, mezclado o sin anticipo', 'Por ejemplo, la líder administrativa.' + (idComercial(D) ? ' Menos las del perfil Comercial.' : ''))}${sel('ing', '🛠️ Anticipo solo a la tarjeta de ingeniería', 'Por ejemplo, el líder de ingeniería.' + (idComercial(D) ? ' Menos las del perfil Comercial.' : ''))}</div>`; }
   return h;
-}
-// 1.51: las legalizaciones del perfil Comercial van a quien aprueba ese perfil, sin importar de dónde salió el anticipo
-function vRevCom() {
-  const D = defsPerfiles(), cid = idComercial(D); if (!cid) return '';
-  const c = revLegDe().com || '', cl = revLegTodos().com || [], sinP = cl.filter(e => e !== ADMIN_CORREO && !permisosDe(e).apL), listo = c && revComSrv() === c, dis = areaEstado && areaEstado.estado === 'guardando' ? 'disabled' : '';
-  return `<div class="leg-com"><b>🤝 Legalizaciones del perfil ${esc(D[cid].nombre)} (con cualquier anticipo)</b>
-    <p class="hint" style="margin:2px 0 0">${c ? `${cl.length > 1 ? 'Las revisa cualquiera de ellos' : 'Las revisa'}${cl.length > 1 ? ':' : ''} <b>${esc(nombresO(cl))}</b>, ${cl.length > 1 ? 'que son quienes aprueban' : 'que es quien aprueba'} las solicitudes de ese perfil (arriba, en "Lo aprueba"). Nunca van al líder de ingeniería.` : `Elija arriba quién aprueba el perfil ${esc(D[cid].nombre)}: esa persona revisará también sus legalizaciones. Mientras no haya nadie, siguen según el anticipo.`}
-    ${sinP.length ? ` <b style="color:#b42318">⚠ ${esc(sinP.map(nombreCorto).join(', '))}: su perfil no revisa legalizaciones.</b>` : ''}</p>
-    ${c && !listo ? `<div class="note" style="margin:6px 0 0">Falta guardarlo en la base central para que empiece a funcionar. <button class="btn primary" data-act="rev-com-activar" ${dis}>Activar</button></div>` : ''}</div>`;
 }
 function vAreaSel(email) {
   if (email === ADMIN_CORREO) return '';
@@ -10023,7 +10020,6 @@ document.addEventListener('click', async e => {
     case 'aprob-quitar': guardarAprobadores(listaAprob().filter(c => c !== t.dataset.c)); break;
     case 'area-agregar': { const n = ($('#area-nueva')?.value || '').trim().slice(0, 40); if (!n) { toast('Escriba el nombre del área'); break; } const A = JSON.parse(JSON.stringify(areasCfg())); if (Object.values(A).some(a => a.nombre.toLowerCase() === n.toLowerCase())) { toast('Esa área ya existe'); break; } let id = n.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 20) || 'area'; if (id.length < 2) id += '_a'; while (A[id]) id = id.slice(0, 18) + '_' + Math.floor(Math.random() * 9); A[id] = { nombre: n, lider: '' }; guardarAreas({ areas: A }, `Área ${n} agregada. Elija su líder.`); break; }
     case 'area-quitar': { const A = JSON.parse(JSON.stringify(areasCfg())); delete A[t.dataset.id]; guardarAreas({ areas: A }, 'Área quitada.'); break; }
-    case 'rev-com-activar': guardarAreas({}, `Listo: las legalizaciones del perfil Comercial ahora las revisa ${nombresO(revLegTodos().com)}.`); break;
     case 'perf-aprob-quitar': { const id = t.dataset.id, l = aprobPerfilLista(id).filter(e => e !== t.dataset.e); guardarAprobPerfil(id, l, l.length ? `${nombreCorto(t.dataset.e)} ya no aprueba las solicitudes del perfil ${nombrePerfil(id)}.` : `Las solicitudes del perfil ${nombrePerfil(id)} le llegan solo a usted.`); break; }
     case 'rev-leg-quitar': { const k = t.dataset.id, l = revLegTodos()[k].filter(e => e !== t.dataset.e); if (l.length) guardarRevLeg(k, l, `${nombreCorto(t.dataset.e)} ya no revisa las legalizaciones con ${RUTA_TXT(k)}.`); break; }
     case 'rev-quitar': { const l = revFijosLista().filter(e => e !== t.dataset.e); if (!l.length && !revPerfilesLista().length) break; guardarAreas({ revisores: l, revFijos: l }, `${nombreCorto(t.dataset.e)} ya no hace la revisión final.`); break; }
