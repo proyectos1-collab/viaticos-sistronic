@@ -947,6 +947,8 @@ button.rs-row { cursor: pointer; }
 #cu-p, #cu-c { border: 1px solid var(--line); background: var(--surface); border-radius: 10px; padding: 8px 9px; min-height: 42px; }
 /* 1.73: buscador de Gastos por OS */
 #os-q { width: 100%; border: 1px solid var(--line); background: var(--surface); border-radius: 10px; padding: 10px 11px; min-height: 44px; }
+/* 1.74: fecha equivocada */
+#g-fecha.mala { border-color: #c62828; box-shadow: 0 0 0 2px rgba(198, 40, 40, .2); }
 
 :root{padding-top:env(safe-area-inset-top,0px)}
 [hidden]{display:none!important}
@@ -1480,7 +1482,7 @@ function render0() {
   $('#tabs').innerHTML = TABS.slice(0, 2).map(bt).join('') + `<button class="tab-nuevo" data-act="nuevo-gasto" aria-label="Registrar gasto" ${viajeBloqueado(v) ? 'aria-disabled="true"' : ''}><i>${ICON.plus}</i><span>Registrar</span></button>` + TABS.slice(2).map(bt).join('');
   $('#fab').hidden = true; // el botón de registrar ahora va en el centro de la barra inferior
   const main = $('#main');
-  main.innerHTML = vVolverOS() + (tb === 'gastos' ? vVistasG() : '') + (tab === 'legal' && !viajeBloqueado(v) ? vFaltanDatos(v) : '') + ({ inicio: vInicio, gastos: vGastos, resumen: vResumen, facturas: vFacturas, legal: vLegal, viaje: vViaje, config: vConfig, conceptos: vConceptos, admin: vAdmin, tiquetes: vTiquetes, cuentas: vCuentas, solicitudes: vSolicitudes })[tab](v);
+  main.innerHTML = vVolverOS() + (tb === 'gastos' ? vVistasG() : '') + (tab === 'legal' && !viajeBloqueado(v) ? vFaltanDatos(v) + vFechasMalas(v) : '') + ({ inicio: vInicio, gastos: vGastos, resumen: vResumen, facturas: vFacturas, legal: vLegal, viaje: vViaje, config: vConfig, conceptos: vConceptos, admin: vAdmin, tiquetes: vTiquetes, cuentas: vCuentas, solicitudes: vSolicitudes })[tab](v);
   if (tab === 'legal' && viajeBloqueado(v)) main.querySelectorAll('[data-vf]').forEach(x => { x.disabled = true; });
   pintarAvatar(); pintarAvisosBtn(); if (tab === 'inicio') activarCarrusel();
   main.focus({ preventScroll: true });
@@ -1844,7 +1846,7 @@ function listaAvisos() {
   if (!v || modoAdmin) return out;
   const nDup = gruposDuplicados().filter(gr => gr.some(x => x.v.id === v.id)).length;
   if (nDup) out.push({ c: 'red', h: `<div class="note dup">⛔ <b>${nDup === 1 ? 'Hay una factura registrada más de una vez' : `Hay ${nDup} facturas registradas más de una vez`}</b> en este viaje.<div class="row" style="margin-top:8px"><button class="btn dup-btn" data-act="dup-abrir">Revisar y eliminar repetidas</button></div></div>` });
-  if (!viajeBloqueado(v)) { const f = vFaltanDatos(v); if (f) out.push({ h: f }); }
+  if (!viajeBloqueado(v)) { const f = vFaltanDatos(v); if (f) out.push({ h: f }); const m = vFechasMalas(v); if (m) out.push({ c: 'red', h: m }); }
   const r = vRecordatorio(); if (r) out.push({ h: r });
   try { const a = tqAviso(); if (a) out.push(a); } catch (e) { console.error(e); }
   try { const a = ccAviso(); if (a) out.push(a); } catch (e) { console.error(e); }
@@ -1996,7 +1998,7 @@ function vGastos(v) {
     const e = estado(g);
     h += `<button class="item" data-edit="${g.id}">
       <span class="t">${esc(g.sub || g.concepto)}${g.proveedor ? ' · ' + esc(g.proveedor) : ''}</span><span class="a num">${fmtCOP(g.valor)}</span>
-      <span class="s">${esServ(v) ? (porOS ? fmtFecha(g.fecha) + ' · ' : (g.os ? 'OS ' + esc(g.os) + ' · ' : '⚠ Sin OS · ')) : ''}${esc(g.desc || g.concepto)}${g.factura ? ' · Fact. ' + esc(g.factura) : ''}${g.foto ? ' · 📷' : ''}${g.por ? ' · 👥 ' + esc(porNombre(g)) : ''}${g.corte && corteDeGasto(g) ? ' · 🔒 Corte ' + corteDeGasto(g).n : ''}</span><span class="chip ${chipClass(e)}">${e === 'PAGADO POR SISTRONIC' ? 'SISTRONIC' : e}</span>
+      <span class="s">${fechaMala(g.fecha, v) ? '⛔ Revise la fecha · ' : ''}${esServ(v) ? (porOS ? fmtFecha(g.fecha) + ' · ' : (g.os ? 'OS ' + esc(g.os) + ' · ' : '⚠ Sin OS · ')) : ''}${esc(g.desc || g.concepto)}${g.factura ? ' · Fact. ' + esc(g.factura) : ''}${g.foto ? ' · 📷' : ''}${g.por ? ' · 👥 ' + esc(porNombre(g)) : ''}${g.corte && corteDeGasto(g) ? ' · 🔒 Corte ' + corteDeGasto(g).n : ''}</span><span class="chip ${chipClass(e)}">${e === 'PAGADO POR SISTRONIC' ? 'SISTRONIC' : e}</span>
     ${trasVale(g, viajeDeGasto(g)) ? `<span class="s ant-de" style="grid-column:1/-1">${esc(textoAntDe(g))}</span>` : ''}</button>`;
   }
   return h + '</div>';
@@ -2262,6 +2264,7 @@ async function crearCorte() {
   if (!f.desde || !f.hasta || f.hasta < f.desde) { toast('Revise las fechas del corte'); return; }
   const gs = v.gastos.filter(g => !g.corte && g.valor !== '' && g.valor != null && g.fecha >= f.desde && g.fecha <= f.hasta);
   if (!gs.length) { toast('No hay gastos en esas fechas'); return; }
+  if (frenarPorFecha(v, v.gastos.filter(g => !g.corte && g.valor !== '' && g.valor != null))) return;
   const c = { id: uid(), n: cortesDe(v).length + 1, desde: f.desde, hasta: f.hasta, adicional: f.adicional, creado: new Date().toISOString() };
   v.cortes.push(c); gs.forEach(g => { g.corte = c.id; }); finAlCortar(v, c.hasta);
   corteForm = null; await guardar(); render();
@@ -2355,6 +2358,7 @@ async function enviarFinalCortes() {
   if (!enAndroidGoogle()) { toast('Subir a Drive requiere iniciar sesión con Google'); return; }
   if (driveSubiendo) return;
   const v = viaje(), cs = cortesDe(v), resto = v.gastos.filter(g => !g.corte && g.valor !== '' && g.valor != null);
+  if (frenarPorFecha(v, resto)) return;
   v.fechaLeg = todayISO(); finAlEnviar(v); // v1.21: fecha del envío
   let k = null;
   if (resto.length) {
@@ -2703,6 +2707,39 @@ function fechaFactura(impresa, iso, ref = {}) {
   const ini = parseISO(ref.inicio || ''), fin = parseISO(ref.fin || '') || hoy;
   const enViaje = x => !ini || (f(x) >= ini - 45 * dia && f(x) <= fin.getTime() + 15 * dia);
   return c.find(x => !futura(x) && enViaje(x)) || c.find(x => !futura(x)) || c[0];
+}
+/* 1.74 (pedido de Andres): una factura con el año mal leído (2024 en vez de 2026) o con fecha futura no se deja guardar.
+   Se acepta el año en curso y, para no frenar lo de fin de año, hasta 90 días antes de hoy o del inicio del viaje. */
+const DIAS_OTRO_ANIO = 90;
+function fechaMala(f, v) {
+  const x = parseISO(f || ''); if (!x) return '';
+  const hoy = todayISO(), menos = (iso, n) => { const d = parseISO(iso); return toISO(new Date(d.getFullYear(), d.getMonth(), d.getDate() - n)); };
+  if (f > hoy) return 'futura';
+  if (f.slice(0, 4) === hoy.slice(0, 4) || f >= menos(hoy, DIAS_OTRO_ANIO)) return '';
+  return v && parseISO(v.inicio || '') && f >= menos(v.inicio, DIAS_OTRO_ANIO) ? '' : 'año';
+}
+// El mismo día y mes en el año que sí corresponde (el más reciente que sea válido)
+function fechaSugerida(f, v) {
+  const a = Number(todayISO().slice(0, 4)), ini = Number(String((v && v.inicio) || '').slice(0, 4));
+  return [a, a - 1, ini].filter(Boolean).map(y => y + f.slice(4)).find(x => { const d = parseISO(x); return d && toISO(d) === x && !fechaMala(x, v); }) || '';
+}
+function avisoFechaHTML(f, v) {
+  const m = fechaMala(f, v); if (!m) return '';
+  const s = fechaSugerida(f, v);
+  return `<div class="note dup" id="g-fecha-mala">⛔ <b>Revise la fecha: ${esc(fmtFecha(f))}.</b> ${m === 'futura' ? 'Ese día todavía no ha llegado.' : `Estamos en ${todayISO().slice(0, 4)} y la factura quedó con el año ${esc(f.slice(0, 4))}.`} No se puede guardar hasta corregirla.${s ? `<div class="row" style="margin-top:8px"><button type="button" class="btn" data-act="g-fecha-ok" data-f="${s}">Cambiar a ${esc(fmtFecha(s))}</button></div>` : ''}</div>`;
+}
+function avisoFechaVivo() { const el = $('#g-fecha'), b = $('#g-fecha-av'); if (!el || !b) return; b.innerHTML = avisoFechaHTML(el.value, vEd()); el.classList.toggle('mala', !!b.innerHTML); }
+const fechasMalas = (v, gs = v.gastos) => gs.filter(g => fechaMala(g.fecha, v));
+// Al enviar: si quedó una fecha equivocada de antes, no se envía y se abre ese gasto para corregirlo
+function frenarPorFecha(v, gs) {
+  const l = fechasMalas(v, gs).filter(g => !bloqueado(g)); if (!l.length) return false; // lo que ya no se puede editar no frena el envío
+  toast(`No se envió: ${l.length === 1 ? 'una factura tiene' : l.length + ' facturas tienen'} la fecha equivocada. Corríjala y vuelva a enviar.`, 6000);
+  abrirGasto(l[0].id);
+  return true;
+}
+function vFechasMalas(v) {
+  const l = fechasMalas(v).filter(g => !bloqueado(g)); if (!l.length) return '';
+  return `<div class="note dup no-print fechas-malas">⛔ <b>${l.length === 1 ? '1 factura tiene' : l.length + ' facturas tienen'} la fecha equivocada.</b> Corríjala antes de enviar.<div class="row" style="margin-top:8px">${l.slice(0, 5).map(g => `<button class="btn" data-edit="${esc(g.id)}">${esc(g.proveedor || g.sub || g.concepto || 'Gasto')} · ${esc(fmtFecha(g.fecha))}</button>`).join('')}</div></div>`;
 }
 function normalizarIA(d) {
   const out = {};
@@ -3070,9 +3107,10 @@ function pintarGasto(anim) {
       ${km ? vCampoKm(g) : ''}
       ${esServ(v) ? vCampoOS(g, v) : ''}
       <div class="grid2">
-        <label class="field"><span>Fecha</span><input id="g-fecha" type="date" required value="${esc(g.fecha)}"></label>
+        <label class="field"><span>Fecha</span><input id="g-fecha" type="date" required value="${esc(g.fecha)}" ${fechaMala(g.fecha, v) ? 'class="mala"' : ''}></label>
         <label class="field"><span>N° Factura / Comprobante</span><input id="g-factura" value="${esc(g.factura)}"></label>
       </div>
+      <div id="g-fecha-av">${avisoFechaHTML(g.fecha, v)}</div>
       <label class="field"><span>Proveedor (nombre comercial)</span><input id="g-prov" list="provs" value="${esc(g.proveedor)}"><datalist id="provs">${provs.map(p => `<option value="${esc(p)}">`).join('')}</datalist></label>
       <label class="field"><span>Razón social</span><input id="g-razon" value="${esc(g.razon || '')}"></label>
       <div class="grid2">
@@ -3297,6 +3335,7 @@ async function guardarGasto(otro, forzar) {
   if (esExtranjera(g) && !(g.trm > 0)) { toast('Escriba la tasa de cambio' + (g.moneda === 'USD' ? ' (TRM)' : '')); $('#g-trm')?.focus(); return; }
   if (g.valor === '' || g.valor <= 0) { toast('Escriba el valor del gasto'); $('#g-valor').focus(); return; }
   if (!g.fecha) { toast('Elija la fecha'); return; }
+  if (fechaMala(g.fecha, vEd())) { avisoFechaVivo(); $('#g-fecha-av')?.scrollIntoView({ block: 'center', behavior: 'smooth' }); toast('Revise la fecha: no se guardó'); return; }
   if (esKm(g)) { if (!g.proveedor) g.proveedor = 'Vehículo propio'; if (!g.desc) g.desc = 'Kilometraje' + (g.recorrido ? ' ' + g.recorrido : ''); if (!g.foto && !fotoTmp && g.soporte === 'Sí') g.soporte = 'Excepción'; }
   if (esServ(vEd()) && !g.os) { toast('Escriba la orden de servicio (OS)'); $('#g-os')?.focus(); return; }
   if (g.os && g.osCliente) osClientes()[g.os] = g.osCliente;
@@ -4957,6 +4996,7 @@ async function subirDrive(tipo, corteId) {
   if (!enAndroidGoogle()) { toast('Subir a Drive solo funciona en la app instalada'); return; }
   if (driveSubiendo) return;
   const v0 = viaje(), corte = corteId ? cortesDe(v0).find(x => x.id === corteId) : null;
+  if ((tipo === 'xlsx' || tipo === 'corte') && frenarPorFecha(v0, corte ? v0.gastos.filter(g => g.corte === corte.id) : conValor(v0).filter(g => !g.corte))) return;
   if (tipo === 'xlsx' || tipo === 'corte') { v0.fechaLeg = todayISO(); if (!corte && !cortesDe(v0).length) finAlEnviar(v0); await guardar(); } // v1.21: la fecha de legalización es la del envío; el consecutivo LG lo pone la revisión
   driveSubiendo = true; pdfSubidos = []; driveTipo = tipo === 'corte' ? 'xlsx' : tipo; driveViaje = S.activo; driveCtx = { tipo, viajeId: S.activo, corteId: corte ? corte.id : '' }; correoEstado = null; driveUltimo = { estado: 'subiendo' }; render();
   try {
@@ -6127,7 +6167,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.73 (23/12/2026)';
+const APP_VERSION = '1.74 (23/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -9635,6 +9675,7 @@ document.addEventListener('click', async e => {
     case 'rev-devuelto': revDevolviendo = true; render(); setTimeout(() => $('#rev-nota')?.focus(), 50); break;
     case 'rev-cancelar': revDevolviendo = false; render(); break;
     case 'rev-devuelto-ok': { const n = ($('#rev-nota')?.value || '').trim(); revDevolviendo = false; marcarRevision(viaje(), 'devuelto', n); await guardar(); render(); toast('Viaje marcado como devuelto'); break; }
+    case 'g-fecha-ok': { const el = $('#g-fecha'); if (el) { el.value = t.dataset.f; el.dispatchEvent(new Event('change', { bubbles: true })); } break; }
     case 'g-dup-no': $('#g-dup').innerHTML = ''; $('#g-factura')?.focus(); break;
     case 'g-del-ok': { if (CO.activo) { await colabBorrar(editando); break; } if (bloqueado(editando)) { toast(msgBloqueo(editando)); break; } facLiberar(editando); const v = viaje(); if (editando.por) colabMarcarBorrado(v, editando); v.gastos = v.gastos.filter(x => x.id !== editando.id); await DB.del('foto:' + editando.id); await guardar(); cerrarSheet(); render(); toast('Gasto eliminado'); break; }
     case 'print': if (puede('pdf')) imprimir(); break;
@@ -10005,6 +10046,7 @@ document.addEventListener('change', async e => {
     catch { toast('No se pudo leer la imagen'); }
   }
   if (el.id === 'g-sub' && editando) { const antes = esKm(editando); editando.sub = el.value; if (antes !== esKm(editando)) { leerFormGasto(); pintarGasto._y = $('#g-form').scrollTop; pintarGasto(); } }
+  if (el.id === 'g-fecha') avisoFechaVivo();
   if (el.id === 'g-fecha' && editando && editando.moneda === 'USD' && editando.trmAuto) { delete editando.trmAuto; editando.trm = ''; buscarTRM(false); }
   if (el.id === 'dr-porviaje') { driveCfg().porViaje = el.checked; guardar(); }
   if (el.id === 'dr-avisar') { driveCfg().avisar = el.checked; guardar(); }
