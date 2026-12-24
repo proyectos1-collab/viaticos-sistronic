@@ -1,10 +1,11 @@
-/* Avisos con la app cerrada — Viáticos Sistronic (1.65)
+/* Avisos con la app cerrada — Viáticos Sistronic (1.78)
    Servicio de Google Apps Script en la cuenta proyectos1@. No tiene costo ni necesita el plan Blaze.
    - La app le dice "mire este documento" cuando alguien envía, aprueba o devuelve algo (doPost).
    - El servicio lee el documento en Firebase, decide a quién le toca y envía la notificación con Firebase Cloud Messaging.
      El texto y los destinatarios salen siempre de la base central, nunca de lo que manda la app.
    - Cada 10 minutos (repasar) busca avisos que no se alcanzaron a enviar.
    - De lunes a viernes, sin festivos, a las 8 AM y a las 2 PM les recuerda a los líderes lo que tienen sin aprobar (recordar).
+   - Los días 1, 5, 7 y 8 de cada mes, a las 8 AM, le recuerda a cada persona las facturas del mes anterior que no ha enviado (recordarVencer).
    Este archivo es público (está en GitHub): aquí no va ninguna clave.
    Primer uso: ejecutar "instalar" y luego "comprobar". */
 var PROYECTO = 'viaticos-sistronic-4507d';
@@ -76,6 +77,7 @@ function repasar() {
   });
   if (!fallo) P.setProperty('REPASO', String(ahora)); // si algo falló, el próximo repaso vuelve a mirar desde el mismo punto
   try { recordar(ahora, cx); } catch (e) { console.error('recordatorio: ' + e); } // se intenta otra vez en el próximo repaso
+  try { recordarVencer(ahora, cx); } catch (e) { console.error('facturas por vencer: ' + e); }
   if (ahora - (Number(P.getProperty('LIMPIEZA')) || 0) > DIA) { limpiar(); P.setProperty('LIMPIEZA', String(ahora)); }
 }
 // Las constancias de avisos enviados se borran a los 30 días
@@ -112,6 +114,43 @@ function recordar(ahora, cx) {
   });
   if (!fallo) P.setProperty('RECORDADO', clave);
   return n;
+}
+/* ---------- Facturas por vencer: días 1, 5, 7 y 8 a las 8 AM ----------
+   Una factura se recibe en su mes y hasta 8 días calendario después (igual que en la app). Son días calendario: también sale en fin de semana y festivo. */
+var DIAS_VENCER = [1, 5, 7, 8], DIAS_GABELA = 8;
+var MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+function recordarVencer(ahora, cx) {
+  var b = new Date(ahora - 5 * 36e5), hora = b.getUTCHours(), dia = b.getUTCDate(); // hora de Colombia
+  if (DIAS_VENCER.indexOf(dia) < 0 || (hora !== 8 && hora !== 9)) return 0;
+  var clave = b.toISOString().slice(0, 10), P = PropertiesService.getScriptProperties(); if (P.getProperty('VENCER') === clave) return 0;
+  var ini = new Date(Date.UTC(b.getUTCFullYear(), b.getUTCMonth() - 1, 1)), mes = ini.toISOString().slice(0, 7), faltan = DIAS_GABELA - dia, n = 0, fallo = false;
+  conEquipos().forEach(function (correo) {
+    if (!permitido(correo, cx.acc)) return;
+    var k = '';
+    try {
+      var f = sinEnviar(correo, mes, ini.getTime()), eq = f ? equipos(correo) : []; if (!eq.length) return;
+      k = huella('V|' + clave + '|' + correo); if (!apartar(k)) return;
+      var m = enviarA(correo, { id: 'Rven', titulo: '⏳ ' + cuenta(f, 'factura', 'facturas') + ' de ' + MESES[ini.getUTCMonth()] + (f === 1 ? ' vence ' : ' vencen ') + (faltan ? 'el ' + DIAS_GABELA + ' de ' + MESES[b.getUTCMonth()] : 'hoy'),
+        cuerpo: (faltan ? (faltan === 1 ? 'Queda 1 día' : 'Quedan ' + faltan + ' días') + ' para enviarlas a revisión' : 'Envíelas hoy a revisión') + '. Después ya no se pueden recibir.' }, eq);
+      n += m; if (!m && equipos(correo).length) throw new Error('no se pudo enviar');
+    } catch (e) { fallo = true; if (k) soltar(k); console.error('facturas por vencer ' + correo + ': ' + e); }
+  });
+  if (!fallo) P.setProperty('VENCER', clave);
+  return n;
+}
+// Facturas de ese mes que la persona no ha enviado. Solo se leen los registros tocados desde que empezó ese mes, para cuidar el cupo gratis
+function sinEnviar(correo, mes, desde) {
+  var gs = [];
+  buscar('recs', 'mod', desde, '', 2000, '/datos/' + encodeURIComponent(correo)).forEach(function (d) {
+    if (d.x.t !== 'g') return; var g = null; try { var r = JSON.parse(d.x.j); g = r.x ? null : r.d; } catch (e) {}
+    if (g && String(g.fecha || '').slice(0, 7) === mes && g.valor !== '' && g.valor != null) gs.push({ id: g.id, viaje: g._viaje || d.x.viaje, corte: g.corte || '' });
+  });
+  if (!gs.length) return 0;
+  var ls = buscar('legalizaciones', 'email', correo, 'EQUAL', 500).map(function (l) { var d = {}; try { d = JSON.parse(l.x.d); } catch (e) {} return { viaje: l.x.viajeId, corte: l.x.corteId || '', clase: l.x.clase, env1: d.env1 }; });
+  return gs.filter(function (g) { return !ls.some(function (l) { return l.viaje === g.viaje && (l.env1 ? !!l.env1[g.id] : l.corte ? l.corte === g.corte : l.clase === 'final' || !g.corte); }); }).length;
+}
+function conEquipos() {
+  return (JSON.parse(api('get', FS + DOCS + '/equipos?pageSize=300&mask.fieldPaths=x').texto).documents || []).map(function (d) { return decodeURIComponent(d.name.split('/').pop()).toLowerCase(); });
 }
 function cuenta(n, uno, varios) { return n + ' ' + (n === 1 ? uno : varios); }
 // Lunes a viernes sin festivos de Colombia (incluye los que la ley pasa al lunes y los que dependen de Pascua)
@@ -242,10 +281,10 @@ function leer(ruta) {
   var r = api('get', FS + DOCS + '/' + ruta.split('/').map(encodeURIComponent).join('/'), null, [404]);
   return r.codigo === 404 ? null : campos(JSON.parse(r.texto).fields);
 }
-function buscar(col, campo, desde, op, tope) {
+function buscar(col, campo, desde, op, tope, padre) {
   var v = typeof desde === 'number' ? { integerValue: String(desde) } : { stringValue: desde };
   var q = { structuredQuery: { from: [{ collectionId: col }], where: { fieldFilter: { field: { fieldPath: campo }, op: op || 'GREATER_THAN_OR_EQUAL', value: v } }, limit: tope || 100 } };
-  return JSON.parse(api('post', FS + DOCS + ':runQuery', q).texto).filter(function (r) { return r.document; }).map(function (r) { return { id: r.document.name.split('/').pop(), x: campos(r.document.fields) }; });
+  return JSON.parse(api('post', FS + DOCS + (padre || '') + ':runQuery', q).texto).filter(function (r) { return r.document; }).map(function (r) { return { id: r.document.name.split('/').pop(), x: campos(r.document.fields) }; });
 }
 function campos(f) { var o = {}; Object.keys(f || {}).forEach(function (k) { o[k] = valor(f[k]); }); return o; }
 function valor(v) {

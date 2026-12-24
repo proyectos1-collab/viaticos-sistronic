@@ -946,3 +946,7 @@ button.rs-row { cursor: pointer; }
 .cli-sug small,.cli-nota{display:block;padding:8px 12px;font-size:12.5px;color:var(--muted)}
 .cli-sug button{display:block;width:100%;text-align:left;padding:11px 12px;border:0;border-top:1px solid var(--line);background:none;color:inherit;font:inherit;font-weight:600;cursor:pointer}
 .cli-sug button+.cli-nota{border-top:1px solid var(--line)}
+
+/* 1.78: facturas fuera del mes */
+.fuera-txt,.item .s.fuera-txt,.item .s .fuera-txt{color:var(--red)}
+.fuera-mes .tbl-wrap{margin-top:8px;background:var(--surface);color:var(--fg)}
