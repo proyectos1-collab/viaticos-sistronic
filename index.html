@@ -1593,7 +1593,7 @@ function render0() {
     $('#trip-name').textContent = t1;
     $('#trip-sub').textContent = t2;
     $('#fab').hidden = true;
-    $('#main').innerHTML = vVolverOS() + vAprobaciones();
+    pintarPanel(vVolverOS() + vAprobaciones());
     pintarAvatar(); pintarAvisosBtn(); return;
   }
   const VIAJE_TABS = ['inicio', 'gastos', 'resumen', 'facturas', 'legal', 'viaje'];
@@ -1773,7 +1773,7 @@ function notiSols(o) {
   notiRevisar('sols', Object.values(o).filter(x => solMeToca(x, yo)).map(x => ({ id: 'S' + x._id, key: 'p' + (x.enviadoMs || x.enviado) + (solPaso(x) === 2 && x.aprob1 ? 'r' : ''), t: solPaso(x) === 2 && x.aprob1 ? x.aprob1.fecha : x.enviado, titulo: solPaso(x) === 2 && x.aprob1 ? `📝 Solicitud${x.consecutivo ? ' ' + x.consecutivo : ''} de ${notiNombre(x)} lista para su revisión` : `📝 ${notiNombre(x)} envió una solicitud de viáticos${x.consecutivo ? ' ' + x.consecutivo : ''}`, cuerpo: [notiSolTitulo(x), x.total ? fmtCOP(x.total) : ''].filter(Boolean).join(' · '), ir: { panel: 'sol', id: x._id } })));
 }
 function notiMisLegs(l) {
-  notiRevisar('misLegs', l.filter(x => /^(aprobado|devuelto)$/.test(x.estado) && x.decididoEn).map(x => ({ id: 'ML' + x._id, key: x.estado + x.decididoEn + (x.cons || ''), t: x.decididoEn, titulo: x.estado === 'aprobado' ? (x.ruta ? `✔ Revisaron su legalización${x.cons ? ' ' + x.cons : ''}` : '✔ Le aprobaron la legalización') : '↩ Le devolvieron la legalización', cuerpo: [notiLegTitulo(x), x.estado === 'devuelto' && x.nota ? 'Motivo: ' + x.nota : ''].filter(Boolean).join(' · '), ir: { viaje: x.viajeId } })));
+  notiRevisar('misLegs', l.filter(x => /^(aprobado|devuelto)$/.test(x.estado) && x.decididoEn).map(x => ({ id: 'ML' + x._id, key: x.estado + x.decididoEn + (x.cons || ''), t: x.decididoEn, titulo: x.estado === 'aprobado' ? (x.ruta ? `✔ Revisaron su legalización${x.cons ? ' ' + x.cons : ''}` : '✔ Le aprobaron la legalización') : '↩ Le devolvieron la legalización', cuerpo: [notiLegTitulo(x), x.nota ? (x.estado === 'devuelto' ? 'Motivo: ' : 'Observación: ') + x.nota : ''].filter(Boolean).join(' · '), ir: { viaje: x.viajeId } })));
 }
 function notiMisSols(o) {
   notiRevisar('misSols', Object.values(o).filter(x => (/^(aprobado|devuelto)$/.test(x.estado) && x.decididoEn) || (solPaso(x) === 2 && x.aprob1)).map(x => solPaso(x) === 2 ? { id: 'MS' + x._id, key: 'p2' + x.aprob1.fecha, t: x.aprob1.fecha, titulo: `👍 ${String(x.aprob1.nombre || '').split(' ')[0] || 'Su líder'} aprobó su solicitud${x.consecutivo ? ' ' + x.consecutivo : ''}`, cuerpo: 'Pasó a revisión de Administración', ir: { sol: x._id } } : ({ id: 'MS' + x._id, key: x.estado + x.decididoEn, t: x.decididoEn, titulo: x.estado === 'aprobado' ? `✔ Le aprobaron la solicitud de viáticos${x.consecutivo ? ' ' + x.consecutivo : ''}` : `↩ Le devolvieron la solicitud${x.consecutivo ? ' ' + x.consecutivo : ''}`, cuerpo: [x.estado === 'aprobado' && x.totalAprobado ? 'Anticipo aprobado ' + fmtCOP(x.totalAprobado) : notiSolTitulo(x), x.estado === 'devuelto' && x.nota ? 'Motivo: ' + x.nota : ''].filter(Boolean).join(' · '), ir: { sol: x._id } })));
@@ -2177,7 +2177,7 @@ function vRevision(v) {
     <div class="row" style="align-items:center;justify-content:space-between;flex-wrap:nowrap"><b>Estado de revisión</b>${chipRev(v)}</div>`;
   if (r) h += `<div class="hint" style="margin:0">${revTxt(r)} el ${fmtFH(r.fecha)}${r.por ? ' por ' + esc(r.rev && r.aprobNombre ? r.aprobNombre : r.por.split('@')[0]) + (r.rev ? '' : ' (panel de aprobación)') : ''}${r.cons ? ' · consecutivo <b>' + esc(r.cons) + '</b>' : ''}</div>`;
   if (r && r.rev && r.estado === 'aprobado' && !(r.nc && r.nc.num)) h += `<div class="hint" style="margin:0">Falta la nota contable de Administración; con ella queda cerrada.</div>`;
-  if (r && r.nota) h += `<div class="note">${r.estado === 'devuelto' ? '↩ Motivo de devolución: ' : '📝 '}${esc(r.nota)}</div>`;
+  if (r && r.nota) h += `<div class="note">${r.estado === 'devuelto' ? '↩ Motivo de devolución: ' : r.estado === 'aprobado' ? '📝 <b>Observación de quien revisó:</b> ' : '📝 '}${escBr(r.nota)}</div>`;
   if (r && r.estado === 'aprobado' && r.nc && r.nc.num) h += `<div class="note ok">🧾 Contabilidad la legalizó con la <b>nota contable ${esc(r.nc.num)}</b> (${esc(r.nc.nombre || r.nc.por || '')}, ${fmtFH(r.nc.fecha).slice(0, 10)})${r.nc.obs ? '<br>' + esc(r.nc.obs) : ''}. Sale en el Excel debajo de las firmas.</div>`;
   if (cambio) h += `<div class="note">⚠ Hubo cambios en los gastos después de enviarlo. Use <b>Enviar a revisión</b> de nuevo para que el revisor reciba la versión actualizada.</div>`;
   if (!r) h += `<div class="hint" style="margin:0">Cuando toque <b>Enviar a revisión</b>, el viaje queda marcado como enviado.</div>`;
@@ -2318,7 +2318,7 @@ function foHTML(v) {
     </table>
     ${(() => { const S0 = S.viajes.find(x => x.id === v.id); const ms = S0 ? movimientosAnt(S0).filter(a => a.mov !== 'usado' || v._corte) : []; return (L.descuentos.length ? `<div class="fo-mov"><b>De dónde sale el anticipo para este viaje</b>${vDescuentosAnt(L)}</div>` : '') + (ms.length ? `<div class="fo-mov">${ms.map(a => `${a.mov === 'usado' ? '↪' : '↩'} ${esc(a.nota)}: <b>${fmtCOP(Math.abs(a.valor))}</b>`).join('<br>')}</div>` : ''); })()}
     <table class="sign" style="margin-top:14px"><tr><td>${S.firma ? `<img class="fo-firma" src="${S.firma}" alt="Firma">` : ''}Solicitado por</td>${(() => { const r = v.revision, ok = r && r.estado === 'aprobado' && r.firmaAprob, img = ok ? `<img class="fo-firma" src="${esc(r.firmaAprob)}" alt="Firma">` : '', nom = r && r.estado === 'aprobado' && r.aprobNombre ? `<small class="fo-aprob">${esc(r.aprobNombre)} · ${fmtFH(r.fecha).slice(0, 10)}</small>` : '';
-      return r && r.rev ? `<td>${img}Revisado${nom}</td><td>Aprobado</td>` : `<td>Revisado</td><td>${img}Aprobado${nom}</td>`; })()}</tr></table>
+      return r && r.rev ? `<td>${img}Revisado${nom}</td><td>Aprobado</td>` : `<td>Revisado</td><td>${img}Aprobado${nom}</td>`; })()}</tr></table>${v.revision && v.revision.estado === 'aprobado' && v.revision.nota ? `<div class="fo-mov"><b>${OBS_REV}</b> ${escBr(v.revision.nota)}</div>` : ''}
   </div>` };
 }
 /* ---------- Cortes: legalización parcial por cierre de mes ---------- */
@@ -2388,7 +2388,7 @@ function vCortes(v) {
     h += `<div class="corte-row">
       <div class="row" style="align-items:center;justify-content:space-between;flex-wrap:nowrap"><b>${esc(nombreCorte(c))}</b>${r && REV[r.estado] ? `<span class="chip ${REV[r.estado][1]}">${REV[r.estado][0].toUpperCase()}</span>` : '<span class="chip st-NO">SIN ENVIAR</span>'}</div>
       <div class="hint" style="margin:2px 0 0">${fmtFecha(c.desde)} a ${fmtFecha(c.hasta)} · ${n} gastos · Anticipo ${fmtCOP(anticipo)} · Legalizado ${fmtCOP(gastado)} · Saldo <b>${fmtCOP(saldo)}</b>${r ? ` · ${REV[r.estado][0]} el ${fmtFH(r.fecha)}` : ''}</div>
-      ${r && r.nota ? `<div class="note" style="margin-top:6px">${r.estado === 'devuelto' ? '↩ ' : '📝 '}${esc(r.nota)}</div>` : ''}
+      ${r && r.nota ? `<div class="note" style="margin-top:6px">${r.estado === 'devuelto' ? '↩ ' : r.estado === 'aprobado' ? '📝 <b>Observación:</b> ' : '📝 '}${escBr(r.nota)}</div>` : ''}
       ${corteDevolviendo === c.id ? `<label class="field"><span>Motivo de la devolución (opcional)</span><textarea id="corte-nota" rows="2"></textarea></label><div class="row"><button class="btn danger" data-act="corte-dev-ok" data-corte="${c.id}">Marcar devuelto</button><button class="btn" data-act="corte-dev-no">Cancelar</button></div>`
       : `<div class="row" style="margin-top:6px">
         ${!r || r.estado === 'devuelto' ? `<button class="btn" data-act="corte-enviar" data-corte="${c.id}" ${driveSubiendo ? 'disabled' : ''}>${r ? 'Reenviar' : 'Enviar a revisión'}</button>` : ''}
@@ -4215,6 +4215,24 @@ async function firmaRevisadoEnExcel(zip, png, texto, cons) {
   zip.file(wb, (await zip.file(wb).async('string')).replace(/(<definedName name="_xlnm\.Print_Area" localSheetId="3">[^<]*\$)43</, '$144<'));
 }
 // Nota contable (v80): debajo de las firmas del FO-AD-03 (filas 45 y 46) y se extiende el área de impresión
+// 1.89: la observación de quien revisó va en la fila 45 (de B a I, baja de línea si es larga); la nota contable queda debajo
+const OBS_REV = 'Observación de quien revisó:', OBS_MAX = 300, escBr = t => esc(t).replace(/\n/g, '<br>');
+async function obsRevisionEnExcel(zip, obs) {
+  if (!obs) return;
+  const ps = 'xl/styles.xml', hs = 'xl/worksheets/sheet4.xml', wb = 'xl/workbook.xml', st = await zip.file(ps).async('string'), mx = st.match(/<cellXfs count="(\d+)">([\s\S]*?)<\/cellXfs>/);
+  const base = mx && (mx[2].match(/<xf [^>]*?(?:\/>|>[\s\S]*?<\/xf>)/g) || [])[98]; let n = 98;
+  if (base) {
+    const xf = base.replace(/<alignment[^>]*\/>/, '').replace(/ applyAlignment="[^"]*"/, '').replace(/\/>$/, '></xf>').replace(/^<xf /, '<xf applyAlignment="1" ').replace(/^(<xf [^>]*>)/, '$1<alignment vertical="center" wrapText="1"/>');
+    n = Number(mx[1]); zip.file(ps, st.replace(mx[0], () => `<cellXfs count="${n + 1}">${mx[2]}${xf}</cellXfs>`));
+  }
+  const txt = OBS_REV + ' ' + obs, c = `<c r="B45" s="${n}" t="inlineStr"><is><t xml:space="preserve">${xesc(txt)}</t></is></c>`;
+  let x = await zip.file(hs).async('string');
+  x = x.replace(/<c r="B45"[^>]*?(\/>|>[\s\S]*?<\/c>)/, () => c)
+    .replace(/<row r="45"[^>]*>/, m => m.replace(/ (ht|customHeight)="[^"]*"/g, '').replace('<row r="45"', `<row r="45" ht="${lineasTexto(txt, 91) * 15 + 3}" customHeight="1"`));
+  if (!x.includes('ref="B45:I45"')) x = x.replace(/<mergeCells[^>]*>([\s\S]*?)<\/mergeCells>/, (m, a) => `<mergeCells count="${(a.match(/<mergeCell /g) || []).length + 1}">${a}<mergeCell ref="B45:I45"/></mergeCells>`);
+  zip.file(hs, x);
+  zip.file(wb, (await zip.file(wb).async('string')).replace(/(<definedName name="_xlnm\.Print_Area" localSheetId="3">[^<]*\$)4[34]</, '$145<'));
+}
 async function notaContableEnExcel(zip, nc) {
   if (!nc || !nc.num) return;
   const hs = 'xl/worksheets/sheet4.xml'; let x = await zip.file(hs).async('string');
@@ -4224,11 +4242,12 @@ async function notaContableEnExcel(zip, nc) {
     if (r1.test(x)) x = x.replace(r1, celda(ref, t)); else if (r2.test(x)) x = x.replace(r2, celda(ref, t));
     else { const fila = ref.replace(/\D/g, ''); x = x.replace(new RegExp(`(<row r="${fila}"[^>]*>)`), `$1${celda(ref, t)}`); }
   };
-  poner('B45', `NOTA CONTABLE: ${nc.num}   ·   Registrada por ${nc.nombre || nc.por || ''} (Contabilidad) el ${fmtFH(nc.fecha).slice(0, 10)}`);
-  poner('B46', nc.obs ? 'Observación contable: ' + nc.obs : '');
+  const f0 = x.includes(OBS_REV) ? 46 : 45; // 1.89: si hay observación de quien revisó, la nota contable va debajo
+  poner('B' + f0, `NOTA CONTABLE: ${nc.num}   ·   Registrada por ${nc.nombre || nc.por || ''} (Contabilidad) el ${fmtFH(nc.fecha).slice(0, 10)}`);
+  poner('B' + (f0 + 1), nc.obs ? 'Observación contable: ' + nc.obs : '');
   zip.file(hs, x);
   const wb = 'xl/workbook.xml';
-  zip.file(wb, (await zip.file(wb).async('string')).replace(/(<definedName name="_xlnm\.Print_Area" localSheetId="3">[^<]*\$)4[3-6]</, '$146<'));
+  zip.file(wb, (await zip.file(wb).async('string')).replace(/(<definedName name="_xlnm\.Print_Area" localSheetId="3">[^<]*\$)4[3-7]</, (m, a) => a + (f0 + 1) + '<'));
 }
 async function ponerFirmaXlsx(zip, png, o) {
   const im = await cargarImagen(png), EMU = 12700, boxW = o.boxW, hMax = 22, k = Math.min(hMax / im.height, (boxW - 16) / im.width);
@@ -5041,7 +5060,7 @@ async function exportarExcel(soloGenerar, vx) {
   }
   if (conDesc) await descuentosEnExcel(zip, L);
   await firmaEnExcel(zip);
-  { const r = v.revision; if (r && r.estado === 'aprobado' && r.firmaAprob) { if (r.rev) await firmaRevisadoEnExcel(zip, r.firmaAprob, `Revisó: ${r.aprobNombre || r.por || ''} · ${fmtFH(r.fecha).slice(0, 10)}`, r.cons); else await firmaAprobadoEnExcel(zip, r.firmaAprob, `Aprobó: ${r.aprobNombre || r.por || ''} · ${fmtFH(r.fecha).slice(0, 10)}`); } if (r && r.estado === 'aprobado' && r.nc && r.nc.num) await notaContableEnExcel(zip, r.nc); }
+  { const r = v.revision; if (r && r.estado === 'aprobado' && r.firmaAprob) { if (r.rev) await firmaRevisadoEnExcel(zip, r.firmaAprob, `Revisó: ${r.aprobNombre || r.por || ''} · ${fmtFH(r.fecha).slice(0, 10)}`, r.cons); else await firmaAprobadoEnExcel(zip, r.firmaAprob, `Aprobó: ${r.aprobNombre || r.por || ''} · ${fmtFH(r.fecha).slice(0, 10)}`); } if (r && r.estado === 'aprobado') await obsRevisionEnExcel(zip, r.nota); if (r && r.estado === 'aprobado' && r.nc && r.nc.num) await notaContableEnExcel(zip, r.nc); }
 
   // Hoja Listas (sheet5.xml): subconceptos A–D, filas 2 a 40
   const p5 = 'xl/worksheets/sheet5.xml', h5 = hojaXML(await zip.file(p5).async('string'));
@@ -6532,7 +6551,7 @@ async function aplicarDecisiones(l) {
       const v = S.viajes.find(x => x.id === p.viajeId); if (!v) continue;
       const k = p.corteId ? cortesDe(v).find(x => x.id === p.corteId) : null;
       const quien = (p.decididoPor || '').split('@')[0];
-      const aplicar = (obj, setter) => { const r = obj.revision; if (r && r.estado === p.estado && (r.nota || '') === (p.nota || '')) return false; if (r && r.fecha && r.fecha > p.decididoEn) return false; setter(); return true; };
+      const aplicar = (obj, setter) => { const r = obj.revision; if (r && r.estado === p.estado && ((r.nota || '') === (p.nota || '') || (p.nota && r.fecha === p.decididoEn && String(r.nota || '').startsWith(p.nota)))) return false; /* 1.89: por Drive la nota llega cortada */ if (r && r.fecha && r.fecha > p.decididoEn) return false; setter(); return true; };
       let hubo = false;
       if (p.clase === 'final' || !k) hubo = aplicar(v, () => { marcarRevision(v, p.estado, p.nota || ''); v.revision.fecha = p.decididoEn; v.revision.por = p.decididoPor || ''; }) || hubo;
       if (k) hubo = aplicar(k, () => { k.revision = { estado: p.estado, nota: p.nota || '', fecha: p.decididoEn, por: p.decididoPor || '' }; }) || hubo;
@@ -6726,7 +6745,7 @@ function vFichaDetalle(f) {
   <div class="adm-kpis"><div><small>Total legalizado</small><b class="num">${fmtCOP(d.total)}</b></div><div><small>${rotAnticipo(d)}</small><b class="num">${fmtCOP(d.anticipo)}</b></div><div><small>${d.saldo >= 0 ? 'Saldo a favor empresa' : 'Saldo a favor trabajador'}</small><b class="num">${fmtCOP(Math.abs(d.saldo))}</b></div></div>
   <table class="adm-datos">${fila('Proyecto', esc(tituloFicha(d)))}${fila('Servicio', esc(d.servicio && d.servicio !== SERV ? d.servicio : ''))}${fila('Ciudad', esc(d.ciudad))}${fila('Centro de costo', esc(d.centro || ''))}${fila('Fechas', `${fechaCorta(d.inicio)} a ${fechaCorta(d.fin)}`)}${fila('Gastos', `${d.nGastos} (${d.nFotos} con foto de factura)`)}${fila('Pagado por Sistronic', d.sistronic ? fmtCOP(d.sistronic) : '')}${d.anticipos && d.anticipos.length ? fila('Anticipos del proyecto', `${d.anticipos.map(a => `${fechaCorta(a.fecha)} · ${fmtCOP(a.valor)} · ${DEST_ANT[a.destino][0]} ${DEST_ANT[a.destino][1]}${a.nota ? ' (' + esc(a.nota) + ')' : ''}`).join('<br>')}<br><small>💳 Empleado ${fmtCOP(d.antEmpleado)} · 🛠️ Tarjeta ${fmtCOP(d.antTarjeta)}</small>`) : ''}${fila('Enviada', fmtFH(p.enviado) + (Number(p.envios) > 1 ? ` (reenvío ${p.envios})` : ''))}</table></div>`;
   if (f.ruta) h += vLegRecorrido(f);
-  if (p.estado !== 'pendiente' && !f.ruta) h += `<div class="note ${p.estado === 'aprobado' ? 'ok' : ''}">${p.estado === 'aprobado' ? '✔ Aprobada' : '↩ Devuelta'} el ${fmtFH(p.decididoEn)}${p.decididoPor ? ' por ' + esc(p.decididoPor) : ''}${p.nota ? '<br>Motivo: ' + esc(p.nota) : ''}</div>`;
+  if (p.estado !== 'pendiente' && !f.ruta) h += `<div class="note ${p.estado === 'aprobado' ? 'ok' : ''}">${p.estado === 'aprobado' ? '✔ Aprobada' : '↩ Devuelta'} el ${fmtFH(p.decididoEn)}${p.decididoPor ? ' por ' + esc(p.decididoPor) : ''}${p.nota ? `<br>${p.estado === 'aprobado' ? 'Observación' : 'Motivo'}: ` + escBr(p.nota) : ''}</div>`;
   const arch = d.archivos || [];
   h += `<div class="row adm-arch">${arch.map((a, i) => a.link ? `<button class="btn" data-act="adm-link" data-i="${i}">${a.pdf ? '📄 PDF de facturas' : arch.filter(x => !x.pdf).length > 1 && /^Resumen/.test(a.nombre) ? '📊 Resumen de cortes' : '📊 Excel de legalización'}</button>` : '').join('')}${d.carpetaLink ? `<button class="btn" data-act="adm-link" data-i="carpeta">📁 Carpeta</button>` : ''}</div>`;
   if (d.sol) h += `<h2>Solicitud ${esc(d.sol.cons || '')}</h2><div class="tbl-wrap"><table><tr><th>Aprobado en la solicitud</th><th class="r">Legalizado</th><th class="r">Diferencia</th></tr><tr><td><b>${fmtCOP(d.sol.sol)}</b></td><td class="r"><b>${fmtCOP(d.sol.leg)}</b></td><td class="r" ${d.sol.leg > d.sol.sol ? 'style="color:var(--amber);font-weight:700"' : ''}>${fmtCOP(d.sol.sol - d.sol.leg)}</td></tr></table></div>`;
@@ -6752,8 +6771,8 @@ function vFichaDetalle(f) {
   if (f.ruta && p.estado !== 'pendiente' && !esAdminPrincipal()) return h;
   if (legCerrada(f)) return h;
   if (ADM.pideFirma && !S.firma && p.estado !== 'aprobado') h += `<div class="card form" id="adm-firma"><b>Para ${f.ruta ? 'revisar' : 'aprobar'} necesita su firma</b><p class="hint" style="margin:0">Se pondrá en el recuadro <b>${f.ruta ? 'REVISADO' : 'APROBADO'}</b> del formato. Se guarda una sola vez.</p>${vFirmaCfg().replace(/<p class="hint"[^>]*>Se pone en[\s\S]*?<\/p>/, '')}</div>`;
-  if (ADM.devolviendo) h += `<div class="card form adm-dec"><label class="field"><span>Motivo de la devolución</span><textarea id="adm-nota" rows="3" placeholder="Ej.: falta la factura del hotel del 12/11"></textarea></label><div class="row"><button class="btn danger" data-act="adm-devolver-ok" ${ADM.decidiendo ? 'disabled' : ''}>↩ Devolver al trabajador</button><button class="btn" data-act="adm-cancelar">Cancelar</button></div></div>`;
-  else h += `<div class="row adm-dec">${fichaVieja(f) ? '' : p.estado !== 'aprobado' ? `<button class="btn primary" data-act="adm-aprobar" ${ADM.decidiendo ? 'disabled' : ''}>${f.ruta ? '✔ Revisado' : '✔ Aprobar'}</button>` : p.firmaFicha !== '1' ? `<button class="btn primary" data-act="adm-aprobar" ${ADM.decidiendo ? 'disabled' : ''}>✍️ Firmar la aprobación</button>` : ''}${p.estado !== 'devuelto' && (p.estado !== 'aprobado' || esAdminPrincipal()) ? `<button class="btn" data-act="adm-devolver" ${ADM.decidiendo ? 'disabled' : ''}>↩ Devolver</button>` : ''}</div>${p.estado === 'aprobado' && !esAdminPrincipal() ? '<p class="hint">Solo el administrador puede devolver una legalización que ya está aprobada.</p>' : ''}`;
+  if (ADM.devolviendo) h += `<div class="card form adm-dec"><label class="field"><span>Motivo de la devolución</span><textarea id="adm-nota" rows="3" maxlength="${OBS_MAX}" placeholder="Ej.: falta la factura del hotel del 12/11">${esc(admObs(f))}</textarea></label><div class="row"><button class="btn danger" data-act="adm-devolver-ok" ${ADM.decidiendo ? 'disabled' : ''}>↩ Devolver al trabajador</button><button class="btn" data-act="adm-cancelar">Cancelar</button></div></div>`;
+  else h += (p.estado === 'pendiente' && !fichaVieja(f) ? `<div class="card form" id="obs-card"><label class="field"><span>Observación (opcional)</span><textarea id="adm-obs" rows="3" maxlength="${OBS_MAX}" placeholder="Ej.: para la próxima pida el recibo del taxi">${esc(admObs(f))}</textarea></label><p class="hint" style="margin:0">Si la escribe, le llega a la persona con el aviso de ${f.ruta ? 'revisada' : 'aprobada'} y queda en el Excel, debajo de las firmas.</p></div>` : '') + `<div class="row adm-dec">${fichaVieja(f) ? '' : p.estado !== 'aprobado' ? `<button class="btn primary" data-act="adm-aprobar" ${ADM.decidiendo ? 'disabled' : ''}>${f.ruta ? '✔ Revisado' : '✔ Aprobar'}</button>` : p.firmaFicha !== '1' ? `<button class="btn primary" data-act="adm-aprobar" ${ADM.decidiendo ? 'disabled' : ''}>✍️ Firmar la aprobación</button>` : ''}${p.estado !== 'devuelto' && (p.estado !== 'aprobado' || esAdminPrincipal()) ? `<button class="btn" data-act="adm-devolver" ${ADM.decidiendo ? 'disabled' : ''}>↩ Devolver</button>` : ''}</div>${p.estado === 'aprobado' && !esAdminPrincipal() ? '<p class="hint">Solo el administrador puede devolver una legalización que ya está aprobada.</p>' : ''}`;
   if (ADM.decidiendo) h += `<div class="note ia-busy"><span class="spin"></span> <span class="txt">Guardando la decisión…</span></div>`;
   return h;
 }
@@ -6762,14 +6781,13 @@ function vLegRecorrido(f) {
   const p = f.p, a = f.aprobFs || (f.d && f.d.aprobacion) || {}, rv = nombresO(legRevisoresDe(f)) || 'el administrador', st = (c, t, sub) => `<div class="sr-st ${c ? 'sr-' + c : ''}"><b>${t}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
   let h = '';
   h += st('ok', 'Enviada', `${fmtFH(p.enviado)} · ${esc(RUTA_LEG[f.ruta])}`);
-  if (p.estado === 'aprobado') h += st('ok', `Revisada${f.cons ? ' · ' + esc(f.cons) : ''}`, `${esc(a.nombre || nombreCorto(p.decididoPor))} · ${fmtFH(p.decididoEn)} · 🔒 bloqueada`);
+  if (p.estado === 'aprobado') h += st('ok', `Revisada${f.cons ? ' · ' + esc(f.cons) : ''}`, `${esc(a.nombre || nombreCorto(p.decididoPor))} · ${fmtFH(p.decididoEn)} · 🔒 bloqueada${p.nota ? '<br>📝 Observación: ' + escBr(p.nota) : ''}`);
   else if (p.estado === 'devuelto') h += st('no', 'Devuelta al trabajador', `${esc(nombreCorto(p.decididoPor))} · ${fmtFH(p.decididoEn)}${p.nota ? ' · Motivo: ' + esc(p.nota) : ''}`);
   else h += st('now', 'Revisión', `Pendiente · ${esc(rv)}`);
   h += legCerrada(f) ? st('ok', 'Cerrada con nota contable', `NC ${esc(f.nc.num)} · ${esc(f.nc.nombre || nombreCorto(f.nc.por))} · ${fmtFH(f.nc.fecha)}`)
     : st(p.estado === 'aprobado' ? 'now' : '', 'Nota contable (Administración)', p.estado === 'aprobado' ? 'Pendiente: con la nota queda cerrada' : 'Después de revisada');
   return `<div class="card sol-rec"><div class="sr-h">RECORRIDO</div><div class="sr-tl">${h}</div></div>`;
 }
-async function firmarExcelAprobado(id, texto) { await editarExcelDrive(id, zip => firmaAprobadoEnExcel(zip, S.firma, texto)); }
 // Abre un Excel FO-AD-03 de Drive, lo cambia con fn(zip) y lo vuelve a subir (quita y vuelve a poner el bloqueo de solo lectura)
 // 1.67: de a un cambio por archivo: si se firma o se pone la nota contable mientras se corrige, no se pisan
 const EXCEL_COLA = new Map();
@@ -6949,6 +6967,17 @@ async function ncGuardar() {
   } catch (e) { toast(e && e.code === 'permission-denied' ? 'El servidor no dejó guardar la nota (faltan las reglas nuevas o su perfil no es Contabilidad)' : (e.message || 'No se pudo guardar la nota')); }
   ADM.ncGuardando = false; render();
 }
+// 1.89: lo que se va escribiendo (observación o motivo) se guarda por legalización: la pantalla se vuelve a pintar cuando llega algo nuevo
+const admObs = f => ADM.obs && ADM.obs.id === f.id ? ADM.obs.t : '';
+document.addEventListener('input', e => { if (/^adm-(obs|nota)$/.test(e.target.id) && ADM.abierta) ADM.obs = { id: ADM.abierta, t: e.target.value }; });
+// Repinta el panel sin quitarle el cursor a quien está escribiendo la observación
+function pintarPanel(html) {
+  const a = document.activeElement, id = a && /^adm-(obs|nota)$/.test(a.id) ? a.id : '', i = id && a.selectionStart, j = id && a.selectionEnd;
+  $('#main').innerHTML = html;
+  const n = id && $('#' + id); if (n) { n.focus({ preventScroll: true }); try { n.setSelectionRange(i, j); } catch {} }
+}
+// Drive guarda máximo 124 bytes por propiedad: allá va cortada; la completa queda en la base central
+const notaDrive = t => { let o = ''; for (const c of t) { if (new Blob([o + c]).size > 118) break; o += c; } return o; };
 async function admDecidir(estado, nota) {
   const f = ADM.fichas.find(x => x.id === ADM.abierta); if (!f || ADM.decidiendo) return;
   if (!puede('apL') || duenoFicha(f) === correoActual()) { toast(NADIE_PROPIO.slice(3)); return; }
@@ -6966,14 +6995,14 @@ async function admDecidir(estado, nota) {
       const sn = await FBX.M.getDocFromServer(FBX.M.doc(FBX.db, 'legalizaciones', f.fs)), y = (sn.exists() && sn.data()) || {};
       if (y.estado && y.estado !== 'pendiente') { ADM.decidiendo = false; ADM.devolviendo = false; toast(`${nombreCorto(y.decididoPor) || 'Otra persona'} ya la ${y.estado === 'aprobado' ? 'revisó' + (y.cons ? ' (' + y.cons + ')' : '') : 'devolvió'}`, 4500); await admCargar(); render(); return; }
     }
-    const ahora = new Date().toISOString(), props = { estado, nota: (nota || '').slice(0, 100), decididoPor: correoActual(), decididoEn: ahora };
+    const ahora = new Date().toISOString(), props = { estado, nota: (nota || '').slice(0, OBS_MAX), decididoPor: correoActual(), decididoEn: ahora };
     const pf0 = perfil(), yoNombre = (pf0 && pf0.nombre) || nombreCorto(correoActual()) || correoActual();
     // v1.20: primero se toma el consecutivo en la base central (uno distinto aunque otra persona revise al mismo tiempo)
     if (nueva && estado === 'aprobado') { const r = await legTomarConsecutivo(f, { ...props, firmado: '', aprob: { por: correoActual(), nombre: yoNombre, fecha: ahora, firma: S.firma || '' } }); f.num = r.num; f.cons = r.cons; }
     if (estado === 'aprobado') { // firma de quien aprueba (o revisa) en el Excel de la legalización
       const xs = (f.d.archivos || []).filter(a => a.id && !a.pdf && /\.xlsx$/i.test(a.nombre || '') && !/^Resumen de cortes/i.test(a.nombre || ''));
       const texto = `${nueva ? 'Revisó' : 'Aprobó'}: ${yoNombre} · ${fmtFecha(ahora.slice(0, 10))}`;
-      let ok = 0; for (const a of xs) { try { if (nueva) await editarExcelDrive(a.id, zip => firmaRevisadoEnExcel(zip, S.firma, texto, f.cons)); else await firmarExcelAprobado(a.id, texto); ok++; } catch (e) { console.warn('firma', e); } }
+      let ok = 0; for (const a of xs) { try { await editarExcelDrive(a.id, async zip => { if (nueva) await firmaRevisadoEnExcel(zip, S.firma, texto, f.cons); else await firmaAprobadoEnExcel(zip, S.firma, texto); await obsRevisionEnExcel(zip, props.nota); }); ok++; } catch (e) { console.warn('firma', e); } }
       props.firmado = xs.length ? (ok === xs.length ? 'si' : ok ? 'parcial' : 'no') : 'no';
     }
     if (estado === 'aprobado') { // la firma viaja en la ficha para que la app del trabajador la muestre
@@ -6981,16 +7010,17 @@ async function admDecidir(estado, nota) {
       await GW.api('PATCH', `https://www.googleapis.com/upload/drive/v3/files/${f.id}?uploadType=media&fields=id`, new Blob([JSON.stringify(f.d)], { type: 'application/json' }), 'application/json');
       props.firmaFicha = '1';
     }
-    await GW.api('PATCH', `${DRIVE}/${f.id}?fields=id`, JSON.stringify({ appProperties: props }), 'application/json; charset=UTF-8');
+    await GW.api('PATCH', `${DRIVE}/${f.id}?fields=id`, JSON.stringify({ appProperties: { ...props, nota: notaDrive(props.nota) } }), 'application/json; charset=UTF-8');
     await fsDecidirLeg(f, props, estado === 'aprobado' ? f.d.aprobacion : null);
-    Object.assign(f.p, props); ADM.devolviendo = false; ADM.decidiendo = false;
+    Object.assign(f.p, props); ADM.obs = null; ADM.devolviendo = false; ADM.decidiendo = false;
     toast(estado === 'aprobado' ? (nueva ? `Legalización revisada · ${f.cons}` : 'Legalización aprobada') : 'Legalización devuelta al trabajador');
     const d = f.d, para = d.email || f.dueño.emailAddress;
     if (para) {
       const ap = estado === 'aprobado', asunto = `${d.tipoLeg} ${ap ? (nueva ? 'REVISADA ' + f.cons : 'APROBADA') : 'DEVUELTA'}: ${tituloFicha(d).replace('🧰 ', '')}`;
       const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#1a1a1a;max-width:560px"><p>Hola${d.trabajador ? ' ' + esc(d.trabajador.split(' ')[0]) : ''},</p>
 <p>Su <b>${esc(d.tipoLeg.toLowerCase())}</b> de <b>${esc(tituloFicha(d).replace('🧰 ', ''))}</b> (${fechaCorta(d.inicio)} a ${fechaCorta(d.fin)}, total ${fmtCOP(d.total)}) fue <b style="color:${ap ? '#1a7f37' : '#b42318'}">${ap ? (nueva ? 'revisada con el consecutivo ' + esc(f.cons) : 'aprobada') : 'devuelta'}</b>.</p>
-${!ap && nota ? `<p><b>Motivo:</b> ${esc(nota)}</p><p>Corrija los gastos en la app y vuelva a tocar <b>Enviar a revisión</b>.</p>` : ''}
+${ap && props.nota ? `<p><b>Observación de quien revisó:</b> ${escBr(props.nota)}</p>` : ''}
+${!ap && nota ? `<p><b>Motivo:</b> ${escBr(props.nota)}</p><p>Corrija los gastos en la app y vuelva a tocar <b>Enviar a revisión</b>.</p>` : ''}
 <p style="color:#777;font-size:12px">Enviado desde el panel de aprobación de la app Viáticos Sistronic por ${esc(correoActual())}.</p></div>`;
       GW.mail([para], asunto, html).catch(() => toast('La decisión quedó guardada, pero no se pudo enviar el correo al trabajador'));
     }
@@ -7005,7 +7035,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.87 (25/12/2026)';
+const APP_VERSION = '1.89 (25/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -10897,7 +10927,7 @@ document.addEventListener('click', async e => {
     case 'adm-volver': ADM.abierta = ''; ADM.devolviendo = false; ADM.ncEditando = false; ADM.ncMsg = ''; render(); window.scrollTo(0, 0); break;
     case 'corte-xl': { const f = ADM.fichas.find(x => x.id === ADM.abierta); if (f) corteArreglarDrive(f, true); break; }
     case 'adm-link': { const f = ADM.fichas.find(x => x.id === ADM.abierta); if (!f) break; const u = t.dataset.i === 'carpeta' ? f.d.carpetaLink : (f.d.archivos[Number(t.dataset.i)] || {}).link; if (u) Android.openUrl(u); break; }
-    case 'adm-aprobar': admDecidir('aprobado', ''); break;
+    case 'adm-aprobar': { const f = ADM.fichas.find(x => x.id === ADM.abierta); if (f) admDecidir('aprobado', (f.p.estado === 'aprobado' ? f.p.nota || '' : $('#adm-obs')?.value ?? admObs(f)).trim()); break; }
     case 'adm-devolver': ADM.devolviendo = true; render(); setTimeout(() => { const x = $('#adm-nota'); if (x) { x.focus(); x.scrollIntoView({ block: 'center' }); } }, 50); break;
     case 'adm-devolver-ok': { const nota = ($('#adm-nota')?.value || '').trim(); if (!nota) { toast('Escriba el motivo para que el trabajador sepa qué corregir'); break; } admDecidir('devuelto', nota); break; }
     case 'adm-cancelar': ADM.devolviendo = false; render(); break;
