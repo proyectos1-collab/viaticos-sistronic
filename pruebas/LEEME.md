@@ -5,7 +5,7 @@ Revisan, antes de publicar, lo que no puede fallar:
 - `reglas.test.mjs`: las reglas de Firebase (`../firebase/reglas-firestore.txt`): quién puede ver, cambiar, aprobar y devolver cada cosa.
 - `colaboradores.test.mjs`: v114, otra persona registra gastos en el viaje de un responsable; el bloqueo al enviar y que quien colaboró no apruebe.
 - `app.test.mjs`: la app en un navegador contra una base de prueba: estado de cada gasto, saldos, el Excel FO-AD-03, Reportes, la copia de seguridad y la recuperación.
-- `drive.test.mjs`: la carpeta común de Drive (v112) con un Drive simulado: que todo pase a la carpeta del año (viajes de todos juntos) con los mismos enlaces y que sin permiso siga subiendo a su Drive.
+- `drive.test.mjs`: la carpeta común de Drive (v112) con un Drive simulado: que todo pase a la carpeta del año (viajes de todos juntos) con los mismos enlaces y que sin permiso siga subiendo a su Drive. Desde la 1.85, dentro del año cada viaje va a Proyectos, Servicios diarios o Visitas comerciales, y lo que estaba suelto en el año se mueve ahí.
 - `por-dia.test.mjs`: v1.42, la tabla "Gastos por día" del Excel lleva solo los días con gastos, y los Excel que ya están en Drive se arreglan sin tocar nada más.
 - `datos-personales.test.mjs`: v1.44, cada persona cambia en Configuración su nombre, cédula y ciudad; se actualizan sus viajes en curso y no las legalizaciones enviadas.
 - `anticipos-saldos.test.mjs`: v1.45 y 1.57, Anticipos por persona toma las legalizaciones ya revisadas aunque la persona no haya abierto la app; el saldo a favor ya no se cruza solo con un anticipo nuevo (caso Sebastián): Administración lo cruza a mano con "Cruzar con un anticipo", no deja cruzar más de lo que falta legalizar y al anular el cruce vuelve el saldo.
@@ -41,3 +41,4 @@ Revisan, antes de publicar, lo que no puede fallar:
 Corren solas en GitHub en cada cambio que se propone para publicar (pestaña "Actions"). Para correrlas a mano: `cd pruebas && npm install && npm run todo` (necesita Java).
 
 Si se cambian las reglas, se cambia `firebase/reglas-firestore.txt` y se pega ese mismo texto en Firebase.
+- `tipos-perfil.test.mjs`: 1.85, en cada perfil se marca si puede registrar proyectos, servicios diarios y visitas comerciales; Nuevo viaje solo muestra esos.

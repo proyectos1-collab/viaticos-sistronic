@@ -1616,18 +1616,26 @@ function render0() {
 
 
 /* ---------- Navegación (v71): Inicio, menú lateral, avisos en la campana y vistas deslizables ---------- */
+// 1.85 (pedido de Andres): el perfil decide qué tipos de viaje puede registrar la persona. Los viajes que ya tiene se terminan igual
+const TIPOS_VIAJE = [['proyecto', 'tpy', '📁 Un proyecto', 'Un cliente, una COT y una OS. Como siempre.'],
+  ['servicios', 'tsv', '🧰 Servicios diarios', 'Varias órdenes de servicio en la misma legalización. Cada gasto lleva su OS y su cliente.'],
+  ['visita', 'tvc', '🤝 ' + VISITA, 'Visita a una o varias empresas. Sin COT ni OS.']];
+const tiposNuevos = () => TIPOS_VIAJE.filter(x => puede(x[1]) || !correoActual()); // sin sesión todavía no hay perfil
+const puedeTipo = tipo => tiposNuevos().some(x => x[0] === tipo);
+const MSG_SIN_TIPO = 'Su perfil no puede registrar este tipo de viaje. Pídaselo al administrador.';
 function hojaNuevoViaje() {
+  const l = tiposNuevos();
+  if (!l.length) { toast('Su perfil no puede crear viajes. Pídaselo al administrador.'); return; }
+  if (l.length === 1) { abrirFormViaje(l[0][0]); return; }
   $('#sheet').innerHTML = `<div class="sheet-back" data-close="1"><div class="sheet anim"><div class="sheet-head"><h3>¿Qué va a legalizar?</h3><button class="x" data-close="1" aria-label="Cerrar">×</button></div>
-        <div class="tipo-opc"><button class="item" data-act="new-trip-tipo" data-v="proyecto"><span class="t">📁 Un proyecto</span><span class="s">Un cliente, una COT y una OS. Como siempre.</span></button>
-        <button class="item" data-act="new-trip-tipo" data-v="servicios"><span class="t">🧰 Servicios diarios</span><span class="s">Varias órdenes de servicio en la misma legalización. Cada gasto lleva su OS y su cliente.</span></button>
-        <button class="item" data-act="new-trip-tipo" data-v="visita"><span class="t">🤝 ${VISITA}</span><span class="s">Visita a una o varias empresas. Sin COT ni OS.</span></button></div></div></div>`;
+        <div class="tipo-opc">${l.map(([v, , t, d]) => `<button class="item" data-act="new-trip-tipo" data-v="${v}"><span class="t">${t}</span><span class="s">${d}</span></button>`).join('')}</div></div></div>`;
 }
 function vSinViaje() {
   const p = perfil();
   return `${vMigCard()}<div class="hola">${p ? `Hola, ${esc(p.corto)} 👋` : 'Hola 👋'}<span id="sync-dot">${puede('sync') ? syncDotHTML() : ''}</span></div>
   ${vEncuestaCard()}${vTqBanner()}${vCcBanner()}${vColabInicio()}
-  <div class="empty sin-viaje"><div style="font-size:34px">🧳</div><b>Todavía no tiene viajes</b><p>Cree un viaje nuevo para empezar a registrar sus gastos.</p>
-  <button class="btn primary" data-act="new-trip">${ICON.plus}<span>Nuevo viaje</span></button></div>`;
+  <div class="empty sin-viaje"><div style="font-size:34px">🧳</div><b>Todavía no tiene viajes</b>${tiposNuevos().length ? `<p>Cree un viaje nuevo para empezar a registrar sus gastos.</p>
+  <button class="btn primary" data-act="new-trip">${ICON.plus}<span>Nuevo viaje</span></button>` : '<p>Cuando le aprueben una solicitud de viáticos o lo agreguen a un viaje, aparece aquí.</p>'}</div>`;
 }
 function vVistasG() {
   return `<div class="vistas-g no-print" role="tablist">${vistasG().map(([k, l]) => `<button role="tab" data-tab="${k}" aria-selected="${tab === k}">${l}</button>`).join('')}</div>`;
@@ -1918,7 +1926,7 @@ function vDriveComunCfg() {
     return `<div class="row" style="justify-content:space-between;flex-wrap:nowrap;font-size:13px;padding:4px 0;border-bottom:1px solid #eee"><span>${ic} ${esc(u.nombre || u.email)}</span><span class="hint" style="margin:0;text-align:right">${esc(t)}</span></div>`; };
   return `<h2>Carpeta común de Drive</h2>
   <div class="card form" id="comun-cfg">
-    <p class="hint" style="margin:0">Todas las cuentas, las de hoy y las nuevas, suben sus viajes a esta carpeta, en una carpeta por año (ej. 2026) con los viajes de todas las personas. Al abrir la app, a cada persona se le pasan ahí todas las carpetas de viajes que tenía en su Drive (en curso y aprobadas), con los mismos enlaces. Si dos personas tienen el mismo proyecto, quedan en la misma carpeta.</p>
+    <p class="hint" style="margin:0">Todas las cuentas, las de hoy y las nuevas, suben sus viajes a esta carpeta, en una carpeta por año (ej. 2026) y, dentro de ella, Proyectos, Servicios diarios y Visitas comerciales, con los viajes de todas las personas. Al abrir la app, a cada persona se le pasan ahí todas las carpetas de viajes que tenía en su Drive (en curso y aprobadas), con los mismos enlaces. Si dos personas tienen el mismo proyecto, quedan en la misma carpeta.</p>
     <label class="field"><span>Enlace de la carpeta</span><input id="comun-url" inputmode="url" autocapitalize="off" value="${cm ? 'https://drive.google.com/drive/folders/' + esc(cm.id) : ''}" placeholder="https://drive.google.com/drive/folders/..."></label>
     ${cm ? `<div class="note ok" style="margin:0">📁 <b>${esc(cm.nombre)}</b> · activa${cm.desde ? ' desde ' + esc(fechaCorta(cm.desde)) : ''}</div>` : ''}
     <div class="row"><button class="btn primary" data-act="comun-guardar" ${ocup ? 'disabled' : ''}>Guardar para todas las cuentas</button>${cm ? `<button class="btn" data-act="comun-quitar" ${ocup ? 'disabled' : ''}>Quitar</button>` : ''}</div>
@@ -2039,7 +2047,7 @@ function pintarMenu() {
       ${it('data-act="admin-usr"', '👥', 'Usuarios y perfiles', nAct ? `<span class="tg"><span class="sdot ok"><i></i>${nAct} en línea</span></span>` : '', tab === 'admin' && admVista === 'usuarios')}
     </div>` : ''}
     ${haceViaticos() ? `<div class="dg"><div class="gt">Mis viáticos</div>
-      ${it('data-act="new-trip"', '➕', 'Nuevo viaje')}
+      ${tiposNuevos().length ? it('data-act="new-trip"', '➕', 'Nuevo viaje') : ''}
       ${it('data-act="menu-viajes" data-v="curso"', '🧳', 'Viajes en curso')}
       ${colabLista().length ? it('data-act="co-lista"', '👥', 'Viajes donde colaboro', `<span class="tg">${colabLista().length}</span>`) : ''}
       ${it('data-act="menu-viajes" data-v="aprob"', '✔️', 'Legalizaciones aprobadas', S.viajes.some(legAprobada) ? `<span class="tg">${S.viajes.filter(legAprobada).length}</span>` : '')}
@@ -4645,6 +4653,7 @@ function faltanDatos(v, sv = esServ(v), form = false) {
 }
 let NV = null;
 function abrirFormViaje(tipo, v) { // 1.71: sin fecha de fin
+  if (!v && !puedeTipo(tipo)) { toast(MSG_SIN_TIPO); return; }
   const P = S.perfil || {}, ult = [...S.viajes].reverse().find(x => x.trabajador) || {};
   NV = v ? { editar: v.id, tipo: esServ(v) ? 'servicios' : esVisita(v) ? 'visita' : 'proyecto', ...Object.fromEntries(Object.keys(NV_CAMPOS).map(k => [k, v[k] || ''])), os: esServ(v) ? '' : v.os || '' }
     : { editar: '', tipo, trabajador: P.trabajador || ult.trabajador || (perfil() || {}).nombre || '', cedula: P.cedula || ult.cedula || '', cliente: '', servicio: '', cot: '', os: '', ciudad: '', inicio: todayISO(), fin: todayISO(), centroCosto: '', antValor: '', antDestino: 'empleado', antFecha: todayISO() };
@@ -4723,7 +4732,7 @@ function abrirViajes(vista) {
     <div class="seg vj-seg" role="group"><button type="button" data-act="vj-vista" data-v="curso" aria-pressed="${!ap}">🧳 En curso (${curso.length})</button><button type="button" data-act="vj-vista" data-v="aprob" aria-pressed="${ap}">✔ Aprobadas (${aprob.length})</button></div>
     ${ap ? '<p class="hint" style="margin:8px 0 0">Ya aprobadas: se pueden abrir para consultar, descargar el Excel o el PDF, pero no se pueden modificar ni eliminar.</p>' : ''}
     <div class="list trip-list">${l.map(filaViaje).join('') || `<p class="hint" style="padding:14px 4px">${ap ? 'Todavía no tiene legalizaciones aprobadas.' : 'No tiene viajes en curso. Toque <b>Nuevo viaje</b> para empezar.'}</p>`}</div>
-    ${ap ? '' : '<div class="row" style="margin-top:14px"><button class="btn primary" data-act="new-trip">Nuevo viaje</button></div>'}
+    ${ap || !tiposNuevos().length ? '' : '<div class="row" style="margin-top:14px"><button class="btn primary" data-act="new-trip">Nuevo viaje</button></div>'}
   </div></div>`;
 }
 
@@ -5092,6 +5101,7 @@ const cellISO = c => {
   const m = String(c).match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/); return m ? `${m[3]}-${pad(m[2])}-${pad(m[1])}` : '';
 };
 async function importarExcel() {
+  if (!puedeTipo('proyecto')) { toast(MSG_SIN_TIPO); return; }
   const f = await pedirArchivo('.xlsx,.xlsm,.xls');
   if (!f) return;
   try {
@@ -5879,23 +5889,35 @@ async function carpetaAnio(v) {
   if (comunOk !== cm.id) { await GW.verificar(cm.id); comunOk = cm.id; } // da un mensaje claro si no la tiene compartida como Editor
   return GW.carpeta(anioViaje(v), cm.id);
 }
+/* 1.85: dentro de cada año, una carpeta por tipo de viaje (pedido de Andres). El tipo sale del viaje; si no se conoce, del nombre de la carpeta o archivo. */
+const CARPETA_PROY = 'Proyectos', CARPETA_VIS = 'Visitas comerciales';
+const tipoPorNombre = n => /^Servicios diarios /.test(n || '') ? SERV : /^Visita comercial /.test(n || '') ? CARPETA_VIS : CARPETA_PROY;
+const tipoCarpeta = (v, nombre) => !v || (nombre && !v.tipo) ? tipoPorNombre(nombre) : esServ(v) ? SERV : esVisita(v) ? CARPETA_VIS : CARPETA_PROY;
+/* Carpeta (año o año/tipo) donde va la carpeta del viaje. Si la del proyecto es de otra persona y sigue suelta en el año, se usa esa hasta que
+   la app de su dueño la mueva completa: así los archivos de un mismo proyecto no quedan partidos en dos carpetas. */
+async function lugarComun(v, nombre = v ? carpetaProyecto(v) : '') {
+  const anio = await carpetaAnio(v), tipo = tipoCarpeta(v, nombre);
+  const suelta = nombre && (await listarHijos(anio, ` and name = '${GW.q(nombre)}' and mimeType = '${FOLDER_MIME}'`)).some(f => !f.ownedByMe);
+  return suelta ? { id: anio, ruta: anioViaje(v) } : { id: await GW.carpeta(tipo, anio), ruta: anioViaje(v) + ' / ' + tipo };
+}
 // Carpeta donde se suben los viajes: [nombre para mostrar, id] ('' = carpeta propia por nombre en Mi unidad)
 async function destinoDrive(v) {
-  if (comunCfg()) { try { await migrarComun(); return [comunNombre() + ' / ' + anioViaje(v), await carpetaAnio(v)]; } catch (e) { if (!esSinPermiso(e)) throw e; drvError(e); } }
+  if (comunCfg()) { try { await migrarComun(); const l = await lugarComun(v); return [comunNombre() + ' / ' + l.ruta, l.id]; } catch (e) { if (!esSinPermiso(e)) throw e; drvError(e); } }
   const c = driveCfg(); return [c.carpetaId ? c.carpetaNombre || 'Carpeta compartida' : c.carpeta || 'Viáticos Sistronic', c.carpetaId || ''];
 }
 const esSinPermiso = e => !!e && (e.status === 403 || e.status === 404 || /Editor|No se encontró|compartid/.test(e.message || ''));
-async function vivoRaiz(v) {
+async function vivoRaiz(v, nombre) {
   if (comunCfg()) {
-    try { await migrarComun(); return await carpetaAnio(v); }
+    try { await migrarComun(); return (await lugarComun(v, nombre)).id; }
     catch (e) { if (!esSinPermiso(e)) throw e; drvError(e); } // sin permiso de Editor: sigue en su Drive y se pasa cuando se lo den
   }
   const c = driveCfg(); return c.carpetaId ? (await GW.verificar(c.carpetaId)).id : GW.carpeta(c.carpeta || 'Viáticos Sistronic', 'root');
 }
-const vivoRuta = v => { const c = driveCfg(), st = drvEstado(); return (comunCfg() && !(st && st.estado === 'sinpermiso') ? comunNombre() + ' / ' + anioViaje(v) : c.carpetaId ? c.carpetaNombre || 'Carpeta compartida' : c.carpeta || 'Viáticos Sistronic') + ' / ' + carpetaProyecto(v); };
+const vivoRuta = v => { const c = driveCfg(), st = drvEstado(); return (comunCfg() && !(st && st.estado === 'sinpermiso') ? comunNombre() + ' / ' + anioViaje(v) + ' / ' + tipoCarpeta(v) : c.carpetaId ? c.carpetaNombre || 'Carpeta compartida' : c.carpeta || 'Viáticos Sistronic') + ' / ' + carpetaProyecto(v); };
 /* Migración a la carpeta común (una vez por cuenta y carpeta en cada equipo; si otro equipo ya movió todo, aquí solo se pone al día driveVivo) */
 const MIGC = { estado: '', hechos: 0, total: 0, omitidos: 0, msg: '', visto: false };
-const migcKey = () => 'drive:comun:mig:' + correoActual() + ':' + ((comunCfg() || {}).id || '');
+// 1.85: clave nueva (mig185), para que cada cuenta vuelva a pasar una vez y separe por tipo lo que ya estaba en el año
+const migcKey = () => 'drive:comun:mig185:' + correoActual() + ':' + ((comunCfg() || {}).id || '');
 const NO_MOVER = () => new Set([SISTEMA_CARPETA, FICHAS_CARPETA, 'Copias de seguridad', COPIA_CARPETA]);
 let migcProm = null;
 function migrarComun() {
@@ -5923,7 +5945,7 @@ async function listarHijos(id, extra = '') {
 async function migrarComunAhora() {
   const cm = comunCfg(); if (!cm || !navigator.onLine || !GW.valido()) return;
   await GW.verificar(cm.id); comunOk = cm.id;
-  const c = driveCfg(), cambiosId = {}, anios = {};
+  const c = driveCfg(), cambiosId = {}, destinos = {};
   // Carpetas de origen: la carpeta de viáticos de Mi unidad, la carpeta compartida que había elegido y las de cada viaje
   const origenes = new Set();
   for (const nom of new Set([carpetaPropia(), 'Viáticos Sistronic'])) {
@@ -5937,21 +5959,28 @@ async function migrarComunAhora() {
     let hijos = []; try { hijos = await listarHijos(o); } catch (e) { console.error(e); continue; }
     for (const f of hijos) if (!NO_MOVER().has(f.name)) items.push({ ...f, de: o });
   }
+  // 1.85: lo que ya está en la carpeta común, suelto en el año (carpetas y archivos propios de la app), pasa a la carpeta de su tipo
+  const suyos = new Set(S.viajes.flatMap(v => v.driveVivo ? [v.driveVivo.carpetaId, v.driveVivo.xlsxId, v.driveVivo.pdfId] : []).filter(Boolean));
+  for (const an of (await listarHijos(cm.id, ` and mimeType = '${FOLDER_MIME}'`)).filter(f => /^\d{4}$/.test(f.name)))
+    for (const f of await listarHijos(an.id))
+      if (f.ownedByMe && (suyos.has(f.id) || (f.mimeType === FOLDER_MIME ? esCarpetaApp(f.name) : /^(COT_|Servicios diarios |Visita comercial )/.test(f.name)))) items.push({ ...f, de: an.id, anio: an.name });
   // Carpetas de viajes que estén en otra parte (p. ej. una carpeta compartida vieja), si no están ya en la carpeta común
-  const enComun = async id => { const f = await vivoGet(id, 'id,parents'); const p = f && (f.parents || [])[0]; if (!p) return false; if (p === cm.id) return true; const pp = await vivoGet(p, 'id,parents'); return !!pp && (pp.parents || []).includes(cm.id); };
+  const padres = new Map(), padreDe = async id => { if (!padres.has(id)) { const f = await vivoGet(id, 'id,parents'); padres.set(id, f && (f.parents || [])[0] || ''); } return padres.get(id); };
+  const enComun = async id => { for (let i = 0; id && i < 4; i++) { if (id === cm.id) return true; id = await padreDe(id); } return false; }; // común / año / tipo / viaje
   for (const v of S.viajes) {
     const id = v.driveVivo && v.driveVivo.carpetaId; if (!id || items.some(x => x.id === id)) continue;
     const f = await vivoGet(id, 'id,name,mimeType,ownedByMe,parents,trashed'); if (!f || await enComun(id)) continue;
     const p = (f.parents || [])[0]; if (p) items.push({ ...f, de: p });
   }
-  // Año de cada carpeta: el del viaje que la usa (por id o por nombre); si no se sabe, el año en curso
-  const anioDe = f => { const v = S.viajes.find(x => x.driveVivo && x.driveVivo.carpetaId === f.id) || S.viajes.find(x => carpetaProyecto(x) === f.name) || S.viajes.find(x => x.driveVivo && (x.driveVivo.xlsxId === f.id || x.driveVivo.pdfId === f.id)); return anioViaje(v); };
+  // Año y tipo de cada carpeta: los del viaje que la usa (por id o por nombre); si no se sabe, el año en curso y el tipo que diga el nombre
+  const viajeDe = f => S.viajes.find(x => x.driveVivo && x.driveVivo.carpetaId === f.id) || S.viajes.find(x => carpetaProyecto(x) === f.name) || S.viajes.find(x => x.driveVivo && (x.driveVivo.xlsxId === f.id || x.driveVivo.pdfId === f.id));
   MIGC.estado = items.length ? 'moviendo' : ''; MIGC.total = items.length; MIGC.hechos = 0; MIGC.omitidos = 0; if (items.length) render();
   const enDest = async (dest, nom) => (await listarHijos(dest, ` and name = '${GW.q(nom)}' and mimeType = '${FOLDER_MIME}'`))[0];
   for (const f of items) {
     try {
       if (!f.ownedByMe) { MIGC.omitidos++; continue; } // de otra persona: Google no deja moverlo
-      const a = anioDe(f), dest = anios[a] || (anios[a] = await GW.carpeta(a, cm.id));
+      const v = viajeDe(f), a = f.anio || anioViaje(v), tp = tipoCarpeta(v, f.name), k = a + '/' + tp;
+      const dest = destinos[k] || (destinos[k] = await GW.carpeta(tp, await GW.carpeta(a, cm.id)));
       const ya = f.mimeType === FOLDER_MIME ? await enDest(dest, f.name) : null;
       if (!ya) await moverA(f.id, f.de, dest);
       else { // ya existe una carpeta con ese nombre (de otro equipo o de otra persona del mismo proyecto): se pasan los archivos y la vieja vacía va a la papelera
@@ -5962,12 +5991,12 @@ async function migrarComunAhora() {
       MIGC.hechos++; pintarMigc();
     } catch (e) { console.error(e); MIGC.omitidos++; }
   }
-  // driveVivo de cada viaje queda apuntando a la carpeta nueva (raiz = carpeta del año), para que no se vuelva a crear
-  let cambio = false;
+  // driveVivo de cada viaje queda apuntando a la carpeta nueva (raiz = carpeta del tipo), para que no se vuelva a crear
+  padres.clear(); let cambio = false;
   for (const v of S.viajes) {
     const dv = v.driveVivo; if (!dv || !dv.carpetaId) continue;
     const nuevo = cambiosId[dv.carpetaId] || dv.carpetaId, f = await vivoGet(nuevo, 'id,parents,trashed').catch(() => null), p = f && (f.parents || [])[0];
-    if (!p || !(await vivoGet(p, 'id,parents').catch(() => null) || {}).parents?.includes(cm.id)) continue;
+    if (!p || !(await enComun(p).catch(() => false))) continue;
     if (dv.raiz !== p || dv.carpetaId !== nuevo) { v.driveVivo = { ...dv, raiz: p, carpetaId: nuevo }; cambio = true; }
   }
   if (cambio) await guardar();
@@ -5987,8 +6016,8 @@ function drvEstado() {
 function drvError(e) { const cm = comunCfg(); if (!cm) return; const sin = esSinPermiso(e); DRVST = { estado: sin ? 'sinpermiso' : 'error', comun: cm.id, msg: String(e && e.message || '').slice(0, 160), fecha: new Date().toISOString() }; fbProgramar(); }
 function pintarMigc() { const el = document.getElementById('migc-card'); if (el) el.outerHTML = vMigcCard() || '<span id="migc-card"></span>'; }
 function vMigcCard() {
-  if (MIGC.estado === 'moviendo') return `<div class="note" id="migc-card">📦 <b>Pasando sus viajes a la carpeta común</b><div class="vbar" style="height:8px;background:#eee;border-radius:5px;overflow:hidden;margin:6px 0"><i style="display:block;height:100%;width:${MIGC.total ? Math.round(100 * MIGC.hechos / MIGC.total) : 0}%;background:var(--red,#e20214)"></i></div><small>${MIGC.hechos} de ${MIGC.total} · no cierre la app. Se mueven las carpetas completas: los enlaces que ya se enviaron siguen funcionando.</small></div>`;
-  if (MIGC.estado === 'hecho' && !MIGC.visto) return `<div class="note ok" id="migc-card">✔ <b>Listo:</b> ${MIGC.hechos} ${MIGC.hechos === 1 ? 'carpeta pasó' : 'carpetas pasaron'} a "${esc(comunNombre())}" (una carpeta por año).${MIGC.omitidos ? ` ${MIGC.omitidos} no se pudieron mover (son de otra persona o Google no lo permitió) y se quedaron donde estaban.` : ''}<div class="row" style="margin-top:8px"><button class="btn" data-act="migc-ok">Entendido</button></div></div>`;
+  if (MIGC.estado === 'moviendo') return `<div class="note" id="migc-card">📦 <b>Ordenando sus viajes en la carpeta común</b><div class="vbar" style="height:8px;background:#eee;border-radius:5px;overflow:hidden;margin:6px 0"><i style="display:block;height:100%;width:${MIGC.total ? Math.round(100 * MIGC.hechos / MIGC.total) : 0}%;background:var(--red,#e20214)"></i></div><small>${MIGC.hechos} de ${MIGC.total} · no cierre la app. Se mueven las carpetas completas: los enlaces que ya se enviaron siguen funcionando.</small></div>`;
+  if (MIGC.estado === 'hecho' && !MIGC.visto) return `<div class="note ok" id="migc-card">✔ <b>Listo:</b> ${MIGC.hechos} ${MIGC.hechos === 1 ? 'carpeta quedó' : 'carpetas quedaron'} en "${esc(comunNombre())}", por año y por tipo de viaje.${MIGC.omitidos ? ` ${MIGC.omitidos} no se pudieron mover (son de otra persona o Google no lo permitió) y se quedaron donde estaban.` : ''}<div class="row" style="margin-top:8px"><button class="btn" data-act="migc-ok">Entendido</button></div></div>`;
   return '';
 }
 async function vivoGet(id, campos) { if (!id) return null; try { const f = await GW.api('GET', `${DRIVE}/${id}?supportsAllDrives=true&fields=${campos}`); return f.trashed ? null : f; } catch (e) { if (e.status === 404) return null; throw e; } }
@@ -6002,7 +6031,7 @@ const papeleraLeer = () => { try { return JSON.parse(localStorage.getItem(papele
 const papeleraGuardar = l => { try { localStorage.setItem(papeleraKey(), JSON.stringify(l)); } catch {} };
 function papeleraAgregar(v) {
   const dv = v.driveVivo || {}, otros = S.viajes.filter(x => x.id !== v.id);
-  papeleraGuardar([...papeleraLeer(), { id: v.id, nombre: carpetaProyecto(v), anio: anioViaje(v), carpetaId: dv.carpetaId || '', archivos: [dv.xlsxId, dv.pdfId].filter(Boolean),
+  papeleraGuardar([...papeleraLeer(), { id: v.id, nombre: carpetaProyecto(v), anio: anioViaje(v), tipo: v.tipo || '', carpetaId: dv.carpetaId || '', archivos: [dv.xlsxId, dv.pdfId].filter(Boolean),
     compartida: otros.some(x => carpetaProyecto(x) === carpetaProyecto(v) || (dv.carpetaId && x.driveVivo && x.driveVivo.carpetaId === dv.carpetaId)), fecha: Date.now() }]);
 }
 let papeleraCorriendo = false;
@@ -6010,10 +6039,9 @@ async function papeleraProcesar(conToque) {
   const l = papeleraLeer(); if (!l.length || papeleraCorriendo || !navigator.onLine || (!conToque && !GW.valido())) return;
   papeleraCorriendo = true; const quedan = [];
   try {
-    const raices = {};
     for (const x of l) {
       try {
-        const raiz = raices[x.anio || ''] || (raices[x.anio || ''] = await vivoRaiz(x.anio ? { anio: x.anio } : null));
+        const raiz = await vivoRaiz(x.anio ? { anio: x.anio, tipo: x.tipo } : null, x.nombre);
         const carpetas = new Set(x.carpetaId ? [x.carpetaId] : []);
         for (const f of await hijosDe(raiz, ` and name = '${GW.q(x.nombre)}' and mimeType = 'application/vnd.google-apps.folder'`)) carpetas.add(f.id);
         if (x.compartida) { for (const id of x.archivos) await aPapelera(id); continue; }
@@ -6139,6 +6167,7 @@ async function correrVivo(soloId, forzar) {
   if (!navigator.onLine || !GW.valido()) { pintarVivo(); if (!soloId) programarVivo(60000); if (soloId) throw new Error(!navigator.onLine ? 'No hay internet.' : 'La sesión de Google venció. Toque el botón otra vez.'); return; }
   let error = null;
   vivoCorriendo = (async () => {
+    await migrarComun().catch(() => {}); // 1.85: también cuando no hay nada por subir (p. ej. quien solo tiene viajes aprobados)
     let cambio = false;
     for (const v of S.viajes.filter(x => soloId ? x.id === soloId : vivoCandidato(x))) {
       try { if (await vivoViaje(v, forzar)) cambio = true; }
@@ -6194,7 +6223,7 @@ const esAdminPrincipal = () => correoActual() === ADMIN_CORREO;
 /* Perfiles personalizables (v85): cada perfil es una lista de permisos que el administrador prende o apaga.
    Los 5 perfiles base se pueden editar (no borrar); los nuevos se guardan en la configuración central (perfilesDef). */
 const PERMS = [
-  ['Mis viáticos', [['via', '🧳', 'Viajes, gastos y legalización propia'], ['sol', '📝', 'Pedir solicitudes de viáticos'], ['tq', '✈️', 'Tiquetes aéreos y cuentas de cobro desde el correo'], ['pdf', '🖨️', 'Imprimir y guardar la legalización en PDF'], ['xls', '📤', 'Exportar la legalización a Excel'], ['fac', '🧾', 'Facturas y proveedores'], ['rod', '🚗', 'Rodamiento: kilómetros desde el mapa y factura de gasolina']]],
+  ['Mis viáticos', [['via', '🧳', 'Viajes, gastos y legalización propia'], ['tpy', '📁', 'Registrar proyectos'], ['tsv', '🧰', 'Registrar servicios diarios'], ['tvc', '🤝', 'Registrar visitas comerciales'], ['sol', '📝', 'Pedir solicitudes de viáticos'], ['tq', '✈️', 'Tiquetes aéreos y cuentas de cobro desde el correo'], ['pdf', '🖨️', 'Imprimir y guardar la legalización en PDF'], ['xls', '📤', 'Exportar la legalización a Excel'], ['fac', '🧾', 'Facturas y proveedores'], ['rod', '🚗', 'Rodamiento: kilómetros desde el mapa y factura de gasolina']]],
   ['Aprobar', [['apS', '✅', 'Aprobar solicitudes de otros'], ['apL', '✅', 'Aprobar legalizaciones de otros']]],
   ['Consultar', [['curso', '🟢', 'Gastos de proyectos en tiempo real'], ['verS', '👁️', 'Ver solicitudes de todos'], ['verL', '👁️', 'Ver legalizaciones de todos'], ['rep', '📈', 'Reportes, gastos por OS y Excel de todos'], ['verA', '💰', 'Ver anticipos de todos (cuánto tiene cada persona)']]],
   ['Pagos', [['pag', '💸', 'Registrar pagos de saldos a favor (reintegros)'], ['verP', '👁️', 'Ver saldos a favor por pagar (solo consulta)']]],
@@ -6202,7 +6231,8 @@ const PERMS = [
   ['Administrar', [['usr', '👥', 'Usuarios y perfiles'], ['emp', '🏢', 'Empresa, conceptos y proyectos'], ['ant', '💰', 'Anticipos y recordatorios']]],
   ['Ajustes', [['sync', '☁️', 'Ver la sincronización']]]];
 const PERM_KEYS = PERMS.flatMap(g => g[1].map(x => x[0]));
-const PERM_VIA = ['sol', 'tq', 'pdf', 'xls', 'fac', 'rod']; // solo sirven con 'via'
+const PERM_TIPOS = ['tpy', 'tsv', 'tvc'];
+const PERM_VIA = [...PERM_TIPOS, 'sol', 'tq', 'pdf', 'xls', 'fac', 'rod']; // solo sirven con 'via'
 const pset = l => Object.fromEntries(l.map(k => [k, true]));
 const PERFILES_BASE = {
   ing: { nombre: 'Ingeniería', desc: 'Legaliza y pide viáticos', p: pset(['via', 'sol', 'tq']) },
@@ -6210,12 +6240,16 @@ const PERFILES_BASE = {
   adm: { nombre: 'Administración', desc: 'Aprueba solicitudes, revisa legalizaciones y pone la nota contable', p: pset(['apS', 'apL', 'curso', 'rep', 'nc', 'sync', 'verA', 'pag']) },
   cont: { nombre: 'Contabilidad', desc: 'Ve gastos de proyectos en tiempo real, solicitudes y legalizaciones, y pone la nota contable', p: pset(['curso', 'verS', 'verL', 'rep', 'nc', 'sync', 'verA']) },
   admin: { nombre: 'Administrador', desc: 'Todas las pantallas', p: pset(PERM_KEYS) } };
+// 1.85 (pedido de Andres): Ingeniería y su líder registran proyectos y servicios diarios; Gerencia, Comercial y Líder comercial, visitas. Los demás, los tres
+const tiposDeFabrica = (id, nombre) => id === 'admin' ? PERM_TIPOS : /gerencia|gerente|comercial/i.test(nombre || '') ? ['tvc'] : ['ing', 'lider'].includes(id) || /ingenier/i.test(String(nombre || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')) ? ['tpy', 'tsv'] : PERM_TIPOS;
 function defsPerfiles() {
   const o = JSON.parse(JSON.stringify(PERFILES_BASE)), d = central().perfilesDef || {};
   for (const [id, x] of Object.entries(d)) o[id] = { ...(o[id] || {}), ...x, base: !!PERFILES_BASE[id] };
   for (const id of Object.keys(PERFILES_BASE)) o[id].base = true;
   // 1.83: Rodamiento se decide en el perfil. En los que no se han vuelto a guardar (sin pr) lo tiene Comercial, como hasta la 1.82
   for (const [id, x] of Object.entries(o)) if (id !== 'admin' && !x.pr && esComercialId(id, o)) x.p = { ...x.p, rod: true };
+  // 1.85: los tipos de viaje también. Los que no se han vuelto a guardar (pr menor que 2) usan los de fábrica (tiposDeFabrica)
+  for (const [id, x] of Object.entries(o)) if (!(x.pr >= 2) && x.p && x.p.via) x.p = { ...x.p, ...pset(tiposDeFabrica(id, x.nombre)) };
   return o;
 }
 const nombrePerfil = id => (defsPerfiles()[id] || {}).nombre || 'Ingeniería';
@@ -6949,7 +6983,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.84 (25/12/2026)';
+const APP_VERSION = '1.85 (25/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -7011,7 +7045,7 @@ function vConfig() {
     <h2>Google Drive</h2>
     <div class="card form">
     ${comunCfg() ? (() => { const st = drvEstado(), sin = st && st.estado === 'sinpermiso'; return `<div class="field"><span>Carpeta de destino en Google Drive</span>
-      <div class="note ${sin ? 'falta' : 'ok'}" style="margin:0">📁 <b>${esc(comunNombre())}</b> › ${esc(anioViaje(viaje()))}<br><small>La fijó el administrador para toda la empresa. Cada año tiene su carpeta con los viajes de todos.</small>${sin ? `<br>⚠️ Su cuenta aún no tiene permiso de Editor en esa carpeta. Mientras tanto sus archivos siguen en "${esc(carpetaPropia())}" de su Drive y se pasan solos cuando se lo den.` : ''}</div></div>
+      <div class="note ${sin ? 'falta' : 'ok'}" style="margin:0">📁 <b>${esc(comunNombre())}</b> › ${esc(anioViaje(viaje()))}${viaje() ? ' › ' + esc(tipoCarpeta(viaje())) : ''}<br><small>La fijó el administrador para toda la empresa. Cada año tiene una carpeta de Proyectos, una de Servicios diarios y una de Visitas comerciales, con los viajes de todos.</small>${sin ? `<br>⚠️ Su cuenta aún no tiene permiso de Editor en esa carpeta. Mientras tanto sus archivos siguen en "${esc(carpetaPropia())}" de su Drive y se pasan solos cuando se lo den.` : ''}</div></div>
       <div class="row"><button class="btn" data-act="comun-abrir">Abrir carpeta</button></div>`; })()
     : c.carpetaId ? `<div class="field"><span>Carpeta de destino en Google Drive</span>
       <div class="note ok" style="margin:0">📁 <b>${esc(c.carpetaNombre || 'Carpeta compartida')}</b> (compartida)</div></div>
@@ -7095,8 +7129,9 @@ async function limpBuscar() {
       if (y.cliente) pref.push(nombreVisita({ inicio: y.inicio, cliente: y.cliente === 'Varios' ? '' : y.cliente }));
       if (y.cot || y.cliente) pref.push(`COT ${y.cot || 'sin COT'} ${y.cliente || ''}`.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim());
     }
-    // v112: con carpeta común se revisan las carpetas de cada año
+    // v112: con carpeta común se revisan las carpetas de cada año (1.85: y las de cada tipo dentro del año)
     const cm = comunCfg(), raices = cm ? (await listarHijos(cm.id, ` and mimeType = '${FOLDER_MIME}'`)).filter(f => /^\d{4}$/.test(f.name)).map(f => f.id) : [await vivoRaiz()], lim = Date.now() - 2 * 864e5, out = [];
+    if (cm) for (const an of raices.slice()) raices.push(...(await listarHijos(an, ` and mimeType = '${FOLDER_MIME}'`)).filter(f => [CARPETA_PROY, SERV, CARPETA_VIS].includes(f.name)).map(f => f.id));
     for (const raiz of raices) {
       let tok = '';
       do {
@@ -7598,7 +7633,7 @@ function limpiarCentral(d) {
   if (d.aviso && typeof d.aviso === 'object') o.aviso = { correos: [...new Set((Array.isArray(d.aviso.correos) ? d.aviso.correos : []).map(x => String(x).trim().toLowerCase()).filter(correoValido))].slice(0, 30), auto: !!d.aviso.auto };
   if (d.driveComun && typeof d.driveComun === 'object' && /^[A-Za-z0-9_-]{10,100}$/.test(String(d.driveComun.id || ''))) o.driveComun = { id: String(d.driveComun.id), nombre: txt(d.driveComun.nombre, 120) || 'Carpeta común', desde: txt(d.driveComun.desde, 40) };
   if (d.encuesta && typeof d.encuesta === 'object' && encValida(d.encuesta.url)) o.encuesta = { url: txt(d.encuesta.url, 400), titulo: txt(d.encuesta.titulo, 120), activa: !!d.encuesta.activa, id: txt(d.encuesta.id, 40) };
-  if (d.perfilesDef && typeof d.perfilesDef === 'object') { o.perfilesDef = {}; for (const [id, x] of Object.entries(d.perfilesDef).slice(0, 40)) { if (!/^[a-z0-9_]{2,24}$/.test(id) || !x || typeof x !== 'object') continue; const p = {}; for (const k of PERM_KEYS) if (x.p && x.p[k] === true) p[k] = true; o.perfilesDef[id] = { nombre: txt(x.nombre, 40) || 'Perfil', desc: txt(x.desc, 120), p, ...(x.pr ? { pr: 1 } : {}) }; } }
+  if (d.perfilesDef && typeof d.perfilesDef === 'object') { o.perfilesDef = {}; for (const [id, x] of Object.entries(d.perfilesDef).slice(0, 40)) { if (!/^[a-z0-9_]{2,24}$/.test(id) || !x || typeof x !== 'object') continue; const p = {}; for (const k of PERM_KEYS) if (x.p && x.p[k] === true) p[k] = true; o.perfilesDef[id] = { nombre: txt(x.nombre, 40) || 'Perfil', desc: txt(x.desc, 120), p, ...(x.pr ? { pr: Number(x.pr) >= 2 ? 2 : 1 } : {}) }; } }
   // v111: áreas con su líder, área de cada persona y quién hace la revisión final de las solicitudes (más liderDe/lideres para las reglas del servidor)
   if (d.areas && typeof d.areas === 'object') { o.areas = {}; for (const [id, a] of Object.entries(d.areas).slice(0, 40)) { if (!/^[a-z0-9_]{2,24}$/.test(id) || !a || typeof a !== 'object') continue; const l = String(a.lider || '').trim().toLowerCase(); o.areas[id] = { nombre: txt(a.nombre, 40) || 'Área', lider: correoValido(l) ? l : '' }; } }
   if (d.areaDe && typeof d.areaDe === 'object') { o.areaDe = {}; for (const [e, a] of Object.entries(d.areaDe).slice(0, 1000)) { const c = String(e).trim().toLowerCase(); if (correoValido(c) && /^[a-z0-9_]{2,24}$/.test(String(a))) o.areaDe[c] = String(a); } }
@@ -9023,7 +9058,7 @@ function vPerfilEditor() {
   <div class="card form perf-ed">
     <label class="field"><span>Nombre</span><input id="perf-nombre" maxlength="40" value="${esc(e.nombre)}" placeholder="Ej. Auditoría"></label>
     <label class="field"><span>Descripción</span><input id="perf-desc" maxlength="120" value="${esc(e.desc)}" placeholder="Ej. Consulta legalizaciones y reportes"></label>
-    ${PERMS.map(([g, l]) => `<div class="perf-g"><div class="perf-gt">${esc(g)}</div>${l.map(([k, ic, t]) => { const dep = PERM_VIA.includes(k) && sinVia; return `<label class="perf-p ${dep ? 'off' : ''}"><span class="e">${ic}</span><span class="l">${esc(t)}${dep ? '<small>Requiere "Viajes, gastos y legalización propia"</small>' : ''}${(k === 'pag' || k === 'verP') && soloSusSaldos(e.id || '') ? '<small>En Ingeniería y Comercial no aplica: cada persona solo ve su propio saldo a favor</small>' : ''}</span><input type="checkbox" data-perm="${k}" ${e.p[k] && !dep ? 'checked' : ''} ${dep ? 'disabled' : ''}></label>`; }).join('')}</div>`).join('')}
+    ${PERMS.map(([g, l]) => `<div class="perf-g"><div class="perf-gt">${esc(g)}</div>${l.map(([k, ic, t]) => { const dep = PERM_VIA.includes(k) && sinVia; return `<label class="perf-p ${dep ? 'off' : ''}"><span class="e">${ic}</span><span class="l">${esc(t)}${dep ? '<small>Requiere "Viajes, gastos y legalización propia"</small>' : ''}${k === 'tvc' && !dep ? '<small>Lo que no marque no sale en Nuevo viaje. Los viajes ya creados y las solicitudes aprobadas siguen igual</small>' : ''}${(k === 'pag' || k === 'verP') && soloSusSaldos(e.id || '') ? '<small>En Ingeniería y Comercial no aplica: cada persona solo ve su propio saldo a favor</small>' : ''}</span><input type="checkbox" data-perm="${k}" ${e.p[k] && !dep ? 'checked' : ''} ${dep ? 'disabled' : ''}></label>`; }).join('')}</div>`).join('')}
     <p class="hint" style="margin:0">Quien aprueba nunca puede aprobar lo suyo. "Usuarios y perfiles" deja cambiar perfiles a otras personas: déselo solo a quien confíe.</p>
     <div class="row"><button class="btn primary" data-act="perf-guardar" ${ocup ? 'disabled' : ''}>${ocup ? '<span class="spin"></span> Guardando…' : 'Guardar perfil'}</button><button class="btn" data-act="perf-cancelar">Cancelar</button></div>
     ${perfMsg && perfMsg.estado === 'error' ? `<div class="note">⚠ ${esc(perfMsg.msg)}</div>` : ''}
@@ -9039,7 +9074,7 @@ async function guardarDefPerfil() {
   if (Object.entries(D).some(([id, x]) => id !== e.id && x.nombre.trim().toLowerCase() === nombre.toLowerCase())) { perfMsg = { estado: 'error', msg: 'Ya hay un perfil con ese nombre' }; render(); return; }
   const id = e.id || 'p_' + Math.random().toString(36).slice(2, 9), p = {};
   for (const k of PERM_KEYS) if (e.p[k] && (!PERM_VIA.includes(k) || e.p.via)) p[k] = true;
-  const defs = { ...(central().perfilesDef || {}), [id]: { nombre, desc: String(e.desc || '').trim().slice(0, 120), p, pr: 1 } };
+  const defs = { ...(central().perfilesDef || {}), [id]: { nombre, desc: String(e.desc || '').trim().slice(0, 120), p, pr: 2 } };
   perfMsg = { estado: 'guardando' }; render();
   try {
     await guardarCentral({ perfilesDef: defs });
@@ -10810,7 +10845,7 @@ document.addEventListener('click', async e => {
     case 'admin-usr': cerrarMenu(); cfgAbierta = true; if (modoAdmin) ponerModoAdmin(false); abrirAdmin('usuarios'); break;
     case 'usr-filtro': USR.filtro = t.dataset.f; render(); break;
     case 'usr-tab': USR.tab = t.dataset.v; PERFED = null; perfMsg = null; perfBorrar = ''; render(); window.scrollTo(0, 0); break;
-    case 'perf-nuevo': PERFED = { id: '', nombre: '', desc: '', p: pset(['via', 'sol', 'tq']) }; perfMsg = null; render(); window.scrollTo(0, 0); break;
+    case 'perf-nuevo': PERFED = { id: '', nombre: '', desc: '', p: pset(['via', 'sol', 'tq', ...PERM_TIPOS]) }; perfMsg = null; render(); window.scrollTo(0, 0); break;
     case 'perf-editar': { const x = defsPerfiles()[t.dataset.id]; if (!x) break; PERFED = { id: t.dataset.id, nombre: x.nombre, desc: x.desc || '', p: { ...(x.p || {}) } }; perfMsg = null; render(); window.scrollTo(0, 0); break; }
     case 'perf-cancelar': PERFED = null; perfMsg = null; render(); window.scrollTo(0, 0); break;
     case 'perf-guardar': guardarDefPerfil(); break;
@@ -11047,7 +11082,7 @@ document.addEventListener('change', async e => {
     if (!l.length && !f.length) { el.checked = true; toast('Deje al menos una persona o un perfil en la revisión final'); return; }
     guardarAreas({ revPerfiles: l, revFijos: f }, el.checked ? `Todas las personas con el perfil ${nombrePerfil(id)} pueden hacer la revisión final.` : `El perfil ${nombrePerfil(id)} ya no hace la revisión final.`); return; }
   if (el.dataset.revAgregar) { if (!el.value) return; { const l = [...revFijosLista(), el.value]; guardarAreas({ revisores: l, revFijos: l }, `${nombreCorto(el.value)} hace la revisión final.`); return; } }
-  if (el.dataset.perm && PERFED) { perfLeerForm(); if (el.dataset.perm === 'via') render(); return; }
+  if (el.dataset.perm && PERFED) { perfLeerForm(); if (el.dataset.perm === 'via') { if (el.checked && !PERM_TIPOS.some(k => PERFED.p[k])) Object.assign(PERFED.p, pset(tiposDeFabrica(PERFED.id, PERFED.nombre))); render(); } return; }
   if (el.dataset.sf === 'viajeId' && SOL.form) { const v = S.viajes.find(x => x.id === el.value); if (v) Object.assign(SOL.form, { cliente: v.cliente || '', cot: v.cot || '', servicio: v.servicio || '', os: v.os || '', ciudad: v.ciudad || SOL.form.ciudad, inicio: v.inicio || SOL.form.inicio, fin: v.fin || SOL.form.fin, centroCosto: v.centroCosto || SOL.form.centroCosto }); const y = window.scrollY; render(); window.scrollTo(0, y); }
   if ((el.dataset.sf === 'inicio' || el.dataset.sf === 'fin') && SOL.form) { const f = SOL.form; if (f.inicio && (!f.fin || f.fin < f.inicio)) f.fin = f.inicio; const n = solDias(f.inicio, f.fin); f.lineas.forEach(a => { if (a.auto) a.n = solDiasDe(a.c, n); }); const y = window.scrollY; render(); window.scrollTo(0, y); }
   if (el.id === 'pv-nit') buscarRUESProveedor(false);
@@ -11782,7 +11817,7 @@ function ccAviso() {
       const cliQ = (q.get('cliente') || '').trim().slice(0, 60), cotQ = (q.get('cot') || '').trim().slice(0, 30), vv = viaje();
       try { sessionStorage.setItem('origenOS', osQ); } catch {}
       if (modoAdmin) { modoAdmin = false; render(); } // quien aprueba también puede registrar gastos: entra a sus viáticos
-      if (!vv) { history.replaceState(history.state, '', location.pathname + location.hash); setTimeout(() => { abrirFormViaje('proyecto'); Object.assign(NV, { os: osQ, cliente: cliQ, cot: cotQ }); pintarFormViaje(false); toast('Primero cree el viaje para la OS ' + osQ, 5000); }, 400); throw 0; } // 1.39: aún no hay viajes
+      if (!vv) { history.replaceState(history.state, '', location.pathname + location.hash); setTimeout(() => { if (!puedeTipo('proyecto')) { toast(MSG_SIN_TIPO); return; } abrirFormViaje('proyecto'); Object.assign(NV, { os: osQ, cliente: cliQ, cot: cotQ }); pintarFormViaje(false); toast('Primero cree el viaje para la OS ' + osQ, 5000); }, 400); throw 0; } // 1.39: aún no hay viajes
       let otraOS = '';
       if (viajeBloqueado(vv)) { history.replaceState(history.state, '', location.pathname + location.hash); setTimeout(() => toast('Este viaje ya se envió a aprobación: cree un viaje nuevo para la OS ' + osQ, 6000), 400); throw 0; }
       if (!esServ(vv)) { // viaje normal: la OS va en la cabecera (solo si está vacía)

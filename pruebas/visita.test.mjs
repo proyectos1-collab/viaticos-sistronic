@@ -13,7 +13,7 @@ await ctx.addInitScript(e => { localStorage.setItem('g:email', e); localStorage.
 const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
 await p.goto('http://localhost:8794/'); await p.waitForFunction(() => typeof S !== 'undefined' && S && typeof hojaNuevoViaje === 'function', null, { timeout: 30000 });
 const foto = async n => { if (!OUT) return; await p.evaluate(() => { const x = document.querySelector('#toast'); if (x) x.hidden = true; }); await p.screenshot({ path: path.join(OUT, n) }); };
-await p.evaluate(() => { S.perfil = Object.assign(S.perfil || {}, { trabajador: 'Carlos Comercial', cedula: '1234567' }); S.listas = Object.assign(S.listas || {}); render(); hojaNuevoViaje(); });
+await p.evaluate(() => { ponerCentral({ ...central(), perfilesDef: { ing: { nombre: 'Ingeniería', desc: '', p: pset(['via', 'sol', 'tq', ...PERM_TIPOS]), pr: 2 } }, actualizado: '2030-01-01T00:00:00.000Z' }); S.perfil = Object.assign(S.perfil || {}, { trabajador: 'Carlos Comercial', cedula: '1234567' }); S.listas = Object.assign(S.listas || {}); render(); hojaNuevoViaje(); });
 await p.waitForTimeout(500);
 t('Nuevo viaje ofrece proyecto, servicios diarios y visita comercial', (await p.locator('[data-act="new-trip-tipo"]').evaluateAll(l => l.map(x => x.dataset.v).join())) === 'proyecto,servicios,visita');
 await foto('1-nuevo-viaje.png');
