@@ -55,6 +55,18 @@ await p.fill('#g-fecha', hoy); await p.dispatchEvent('#g-fecha', 'change'); t('u
 await p.fill('#g-fecha', vieja); await p.dispatchEvent('#g-fecha', 'change'); await p.evaluate(() => guardarGasto()); await p.waitForTimeout(500);
 t('es un aviso: deja guardar', await p.evaluate(() => viaje().gastos.length === 4)); await p.evaluate(async () => { try { cerrarSheet(); } catch {} viaje().gastos.pop(); await guardar(); });
 
+console.log('1.87: advertencia al abrir la app');
+await p.evaluate(async ([v1, v2]) => { const g = (id, fecha, prov) => ({ id, fecha, concepto: 'Alimentación', sub: 'Almuerzo', proveedor: prov, desc: '', valor: 20000, pagadoPor: 'Empleado', factura: id, soporte: 'Sí', obs: '', foto: false });
+  const otro = (id, cliente, est, gs) => nuevoViaje({ id, cliente, cot: '7-7', os: '1', servicio: 'X', ciudad: 'Cali', trabajador: 'Ana Prueba', cedula: '1', inicio: v1, fin: v1, anticipos: [], cortes: [], revision: est ? { estado: est, fecha: new Date().toISOString() } : null, gastos: gs });
+  S.viajes.push(otro('v2', 'Empresa enviada', 'enviado', [g('e1', v2, 'Peaje')]), otro('v3', 'Empresa revisada', 'aprobado', [g('r1', v2, 'Taxi')]), otro('v4', 'Empresa al día', '', [g('d1', todayISO(), 'Pan')])); tab = 'inicio'; render(); }, [vieja, vieja2]);
+const fT = await p.evaluate(() => ($('#main .fuera-todos') || document.querySelector('.fuera-todos') || {}).innerText || '');
+t('Inicio dice cuántas, en todos los viajes', /Tiene 3 facturas fuera del mes: no serán recibidas/.test(fT) && /Sin enviar \(2\)/.test(fT) && /por revisar \(1\)/.test(fT) && /Empresa enviada/.test(fT), fT);
+t('lo ya revisado y lo que está al día no salen', !/revisada|al día/.test(fT), fT); await A.foto('7-inicio');
+t('también en la campana', await p.evaluate(() => listaAvisos().some(x => /fuera-todos/.test(x.h))));
+await p.click('.fuera-todos [data-act="fm-ver"]'); t('el botón de una enviada abre sus gastos', await p.evaluate(() => S.activo === 'v2' && tab === 'gastos' && /Fuera del mes/.test(document.body.innerText)));
+await p.evaluate(() => { tab = 'inicio'; render(); }); await p.click('.fuera-todos [data-act="rec-ir"]'); t('el de una sin enviar abre Legalizar', await p.evaluate(() => S.activo === 'v1' && tab === 'legal'));
+await p.evaluate(() => { S.viajes = S.viajes.filter(v => v.id === 'v1'); });
+
 console.log('Facturas por vencer');
 const vence = (dia, fecha) => p.evaluate(([dia, fecha]) => { const D0 = Date, f = new D0(dia + 'T10:00:00').getTime(); window.Date = class extends D0 { constructor(...a) { a.length ? super(...a) : super(f); } static now() { return f; } };
   const v = viaje(), g0 = v.gastos; v.gastos = [{ ...g0[0], fecha }, { ...g0[1], fecha: dia }]; try { const d = document.createElement('div'); d.innerHTML = vPorVencer(); return d.innerText.trim(); } finally { v.gastos = g0; window.Date = D0; } }, [dia, fecha]);
