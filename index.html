@@ -4215,7 +4215,7 @@ async function firmaRevisadoEnExcel(zip, png, texto, cons) {
   zip.file(wb, (await zip.file(wb).async('string')).replace(/(<definedName name="_xlnm\.Print_Area" localSheetId="3">[^<]*\$)43</, '$144<'));
 }
 // Nota contable (v80): debajo de las firmas del FO-AD-03 (filas 45 y 46) y se extiende el área de impresión
-// 1.89: la observación de quien revisó va en la fila 45 (de B a I, baja de línea si es larga); la nota contable queda debajo
+// 1.92: la observación de quien revisó va en la fila 45 (de B a I, baja de línea si es larga); la nota contable queda debajo
 const OBS_REV = 'Observación de quien revisó:', OBS_MAX = 300, escBr = t => esc(t).replace(/\n/g, '<br>');
 async function obsRevisionEnExcel(zip, obs) {
   if (!obs) return;
@@ -4242,7 +4242,7 @@ async function notaContableEnExcel(zip, nc) {
     if (r1.test(x)) x = x.replace(r1, celda(ref, t)); else if (r2.test(x)) x = x.replace(r2, celda(ref, t));
     else { const fila = ref.replace(/\D/g, ''); x = x.replace(new RegExp(`(<row r="${fila}"[^>]*>)`), `$1${celda(ref, t)}`); }
   };
-  const f0 = x.includes(OBS_REV) ? 46 : 45; // 1.89: si hay observación de quien revisó, la nota contable va debajo
+  const f0 = x.includes(OBS_REV) ? 46 : 45; // 1.92: si hay observación de quien revisó, la nota contable va debajo
   poner('B' + f0, `NOTA CONTABLE: ${nc.num}   ·   Registrada por ${nc.nombre || nc.por || ''} (Contabilidad) el ${fmtFH(nc.fecha).slice(0, 10)}`);
   poner('B' + (f0 + 1), nc.obs ? 'Observación contable: ' + nc.obs : '');
   zip.file(hs, x);
@@ -6282,7 +6282,8 @@ const PERFILES_BASE = {
   cont: { nombre: 'Contabilidad', desc: 'Ve gastos de proyectos en tiempo real, solicitudes y legalizaciones, y pone la nota contable', p: pset(['curso', 'verS', 'verL', 'rep', 'nc', 'sync', 'verA']) },
   admin: { nombre: 'Administrador', desc: 'Todas las pantallas', p: pset(PERM_KEYS) } };
 // 1.85 (pedido de Andres): Ingeniería y su líder registran proyectos y servicios diarios; Gerencia, Comercial y Líder comercial, visitas. Los demás, los tres
-const tiposDeFabrica = (id, nombre) => id === 'admin' ? PERM_TIPOS : /gerencia|gerente|comercial/i.test(nombre || '') ? ['tvc'] : ['ing', 'lider'].includes(id) || /ingenier/i.test(String(nombre || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')) ? ['tpy', 'tsv'] : PERM_TIPOS;
+const ES_VISITAS = /gerencia|gerente|comercial/i;
+const tiposDeFabrica = (id, nombre) => id === 'admin' ? PERM_TIPOS : ES_VISITAS.test(nombre || '') ? ['tvc'] : ['ing', 'lider'].includes(id) || /ingenier/i.test(String(nombre || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')) ? ['tpy', 'tsv'] : PERM_TIPOS;
 function defsPerfiles() {
   const o = JSON.parse(JSON.stringify(PERFILES_BASE)), d = central().perfilesDef || {};
   for (const [id, x] of Object.entries(d)) o[id] = { ...(o[id] || {}), ...x, base: !!PERFILES_BASE[id] };
@@ -6551,7 +6552,7 @@ async function aplicarDecisiones(l) {
       const v = S.viajes.find(x => x.id === p.viajeId); if (!v) continue;
       const k = p.corteId ? cortesDe(v).find(x => x.id === p.corteId) : null;
       const quien = (p.decididoPor || '').split('@')[0];
-      const aplicar = (obj, setter) => { const r = obj.revision; if (r && r.estado === p.estado && ((r.nota || '') === (p.nota || '') || (p.nota && r.fecha === p.decididoEn && String(r.nota || '').startsWith(p.nota)))) return false; /* 1.89: por Drive la nota llega cortada */ if (r && r.fecha && r.fecha > p.decididoEn) return false; setter(); return true; };
+      const aplicar = (obj, setter) => { const r = obj.revision; if (r && r.estado === p.estado && ((r.nota || '') === (p.nota || '') || (p.nota && r.fecha === p.decididoEn && String(r.nota || '').startsWith(p.nota)))) return false; /* 1.92: por Drive la nota llega cortada */ if (r && r.fecha && r.fecha > p.decididoEn) return false; setter(); return true; };
       let hubo = false;
       if (p.clase === 'final' || !k) hubo = aplicar(v, () => { marcarRevision(v, p.estado, p.nota || ''); v.revision.fecha = p.decididoEn; v.revision.por = p.decididoPor || ''; }) || hubo;
       if (k) hubo = aplicar(k, () => { k.revision = { estado: p.estado, nota: p.nota || '', fecha: p.decididoEn, por: p.decididoPor || '' }; }) || hubo;
@@ -6967,7 +6968,7 @@ async function ncGuardar() {
   } catch (e) { toast(e && e.code === 'permission-denied' ? 'El servidor no dejó guardar la nota (faltan las reglas nuevas o su perfil no es Contabilidad)' : (e.message || 'No se pudo guardar la nota')); }
   ADM.ncGuardando = false; render();
 }
-// 1.89: lo que se va escribiendo (observación o motivo) se guarda por legalización: la pantalla se vuelve a pintar cuando llega algo nuevo
+// 1.92: lo que se va escribiendo (observación o motivo) se guarda por legalización: la pantalla se vuelve a pintar cuando llega algo nuevo
 const admObs = f => ADM.obs && ADM.obs.id === f.id ? ADM.obs.t : '';
 document.addEventListener('input', e => { if (/^adm-(obs|nota)$/.test(e.target.id) && ADM.abierta) ADM.obs = { id: ADM.abierta, t: e.target.value }; });
 // Repinta el panel sin quitarle el cursor a quien está escribiendo la observación
@@ -7035,7 +7036,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.89 (25/12/2026)';
+const APP_VERSION = '1.92 (25/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -10227,6 +10228,7 @@ async function solSubirDrive(x) {
 }
 
 /* ---------- Formulario del trabajador ---------- */
+const solCorta = () => miRol() !== 'admin' && ES_VISITAS.test(nombrePerfil(miRol()));
 function solNuevoForm(base) {
   const v = viaje(), p = perfil(), usarViaje = v && !viajeBloqueado(v) && !esServ(v) && !esVisita(v) && !v.solicitud && !v.gastos.length && (v.cliente || v.cot);
   const ini = usarViaje ? v.inicio : todayISO(), fin = usarViaje ? v.fin : todayISO(), dias = solDias(ini, fin);
@@ -10235,7 +10237,9 @@ function solNuevoForm(base) {
     destino: 'empleado', viajeId: usarViaje ? v.id : '', motivo: '', contacto: '', com: false, conAnt: false,
     lineas: ['Alimentación', 'Alojamiento', 'Transporte'].filter(c => solConceptos().includes(c)).map(c => ({ c, det: '', v: 0, n: solDiasDe(c, dias), auto: true })) }, base || {});
   // 1.49: Comercial solo llena cliente, motivo, contacto, ciudad y fechas; el anticipo es opcional
-  if (esComercialId(miRol())) { f.com = true; if (!base && usarViaje) Object.assign(f, { cliente: '', cot: '', servicio: '', os: '', ciudad: '', inicio: todayISO(), fin: todayISO(), centroCosto: '', lineas: solLineasBase(1) }); f.viajeId = ''; if (!f.lineas.length) f.lineas = solLineasBase(dias); if (f.lineas.some(a => Number(a.v) > 0)) f.conAnt = true; f.visitas = solVisitas(f).map(x => ({ id: uid(), ...x })); f.visAb = f.visitas.length > 1 ? -1 : 0; }
+  // 1.88 (pedido de Andres): también Gerencia y Líder comercial. Una solicitud completa que ya habían hecho se corrige con el formulario completo
+  if (solCorta() && !(base && base.id && !base.com)) { f.com = true; if (!base && usarViaje) Object.assign(f, { cliente: '', cot: '', servicio: '', os: '', ciudad: '', inicio: todayISO(), fin: todayISO(), centroCosto: '', lineas: solLineasBase(1) }); f.viajeId = ''; if (!f.lineas.length) f.lineas = solLineasBase(dias); if (f.lineas.some(a => Number(a.v) > 0)) f.conAnt = true; f.visitas = solVisitas(f).map(x => ({ id: uid(), ...x })); f.visAb = f.visitas.length > 1 ? -1 : 0; }
+  else f.com = false;
   return f;
 }
 const solLineasBase = dias => ['Alimentación', 'Alojamiento', 'Transporte'].filter(c => solConceptos().includes(c)).map(c => ({ c, det: '', v: 0, n: solDiasDe(c, dias), auto: true }));
@@ -10247,7 +10251,7 @@ function solFormDe(x) {
   const d = solDatos(x);
   return solNuevoForm({ id: x.id, ciudad: d.ciudad || '', fecha: d.fecha || todayISO(), responsable: d.responsable || '', cedula: d.cedula || '', cliente: d.cliente || '', cot: d.cot || '', servicio: d.servicio || '', os: d.os || '',
     inicio: d.inicio || todayISO(), fin: d.fin || d.inicio || todayISO(), centroCosto: d.centroCosto || '', destino: d.destino || 'empleado', viajeId: d.viajeId || '', lineas: (d.lineas || []).map(a => ({ ...a })),
-    motivo: d.motivo != null ? d.motivo : d.servicio || '', contacto: d.contacto || '', visitas: d.visitas });
+    motivo: d.motivo != null ? d.motivo : d.servicio || '', contacto: d.contacto || '', visitas: d.visitas, com: !!d.com });
 }
 // Días sugeridos: el alojamiento son las noches (un día menos); lo demás, todos los días del viaje
 const solDiasDe = (c, dias) => /alojamiento|hotel|hosped/i.test(c) ? Math.max(1, dias - 1) : dias;

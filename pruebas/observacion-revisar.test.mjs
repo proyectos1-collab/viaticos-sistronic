@@ -1,4 +1,4 @@
-// 1.89 (pedido de Andres): al marcar Revisado, Administración puede dejar una observación opcional. Le llega al trabajador (app, aviso y correo)
+// 1.92 (pedido de Andres): al marcar Revisado, Administración puede dejar una observación opcional. Le llega al trabajador (app, aviso y correo)
 // y queda en el Excel debajo de las firmas; la nota contable va debajo. Al devolver, el motivo sigue siendo obligatorio.
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import { doc, setDoc, getDoc } from 'firebase/firestore';
