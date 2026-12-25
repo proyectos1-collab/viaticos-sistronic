@@ -43,4 +43,5 @@ Corren solas en GitHub en cada cambio que se propone para publicar (pestaña "Ac
 
 Si se cambian las reglas, se cambia `firebase/reglas-firestore.txt` y se pega ese mismo texto en Firebase.
 - `tipos-perfil.test.mjs`: 1.85, en cada perfil se marca si puede registrar proyectos, servicios diarios y visitas comerciales; Nuevo viaje solo muestra esos.
+- `actualizar.test.mjs`: 1.89, una versión nueva entra solo cuando la app no está a la vista y no hay nada a medias, sin logo y volviendo a la misma pantalla; al llegar datos o subir a Drive cambia solo lo distinto, sin borrar lo que se está escribiendo.
 - En `comercial.test.mjs`, desde la 1.88: Gerencia y Líder comercial también usan la solicitud corta.

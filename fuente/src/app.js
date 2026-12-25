@@ -529,6 +529,56 @@ function menuFijo() {
   pintarMenu();
 }
 (() => { let t = null, ant = esPC(); addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => { const pc = esPC(); if (pc !== ant) { ant = pc; cerrarMenu(); try { render(); } catch (e) { console.error(e); } } }, 150); }); })();
+/* 1.89 (pedido de Andres): que las actualizaciones no se noten. Al llegar un dato o avanzar una subida a Drive, la misma pantalla
+   ya no se rehace toda: solo cambia lo que quedó distinto, y se conserva lo que la persona está escribiendo, el cursor y lo que tenía abierto.
+   Al pasar a otra pantalla se pinta completa, como siempre. */
+let pantallaAnt = '', pintadas = 0;
+const ESCRITO = new WeakSet(), ABIERTO = new WeakSet(); // campos con algo escrito sin guardar y desplegables que abrió la persona
+const hayEscrito = () => [...document.querySelectorAll('#main input, #main textarea, #main select')].some(x => ESCRITO.has(x));
+const olvidarEscrito = () => document.querySelectorAll('#main input, #main textarea, #main select').forEach(x => ESCRITO.delete(x));
+const campoTexto = x => x.tagName === 'TEXTAREA' || (x.tagName === 'INPUT' && !/^(checkbox|radio|file|button|submit|range|color)$/.test(x.type));
+document.addEventListener('input', e => { const x = e.target; if (x.closest && x.closest('#main') && campoTexto(x)) ESCRITO.add(x); }, true);
+// al terminar un campo, si la app lo usa vuelve a pintar enseguida (y manda ella); si no pinta, es parte de un formulario sin guardar
+document.addEventListener('change', e => { const x = e.target; if (!x.closest || !x.closest('#main') || x.type === 'file') return; ESCRITO.delete(x); const n = pintadas; setTimeout(() => { if (n === pintadas && x.isConnected) ESCRITO.add(x); }, 700); }, true);
+// un botón o Enter usa lo escrito: desde ahí manda lo que decida la app (guardar, limpiar, cancelar)
+document.addEventListener('click', e => { const c = e.target.closest && e.target.closest('#main'); if (!c) return; const s = e.target.closest('summary'); if (s) { if (s.parentNode.tagName === 'DETAILS') ABIERTO.add(s.parentNode); return; } if (e.target.closest('button, a, [data-act], [data-tab]')) olvidarEscrito(); }, true);
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') olvidarEscrito(); }, true);
+const pantallaClave = () => JSON.stringify([navEstado(), S && S.activo, correoActual(), esPC()]);
+function ponerMain(html) {
+  const m = $('#main'), k = pantallaClave(), misma = k === pantallaAnt; pantallaAnt = k; pintadas++;
+  if (!misma) { m.innerHTML = html; return; }
+  const n = document.createElement('template'); n.innerHTML = html;
+  cambiarHijos(m, n.content);
+  // Lo que no está escribiendo la persona queda como lo dice la app, igual que si se hubiera pintado de nuevo
+  m.querySelectorAll('input, textarea, select').forEach(x => {
+    if (ESCRITO.has(x) || x.type === 'file') return;
+    if (x.tagName === 'SELECT') { const o = [...x.options], i = o.findIndex(y => y.defaultSelected), j = i < 0 ? (x.multiple ? -1 : o.findIndex(y => !y.disabled)) : i; if (x.multiple) o.forEach(y => { y.selected = y.defaultSelected; }); else if (x.selectedIndex !== j) x.selectedIndex = j; return; }
+    if (/^(checkbox|radio)$/.test(x.type)) { if (x.checked !== x.defaultChecked) x.checked = x.defaultChecked; return; }
+    if (x.value !== x.defaultValue) x.value = x.defaultValue;
+  });
+}
+const mismoNodo = (a, b) => a.nodeType === b.nodeType && a.nodeName === b.nodeName && (a.nodeType !== 1 || (['id', 'type', 'name', 'data-id', 'data-k'].every(x => a.getAttribute(x) === b.getAttribute(x))));
+function cambiarHijos(v, n) { // v: lo que está en pantalla; n: lo nuevo
+  const A = [...v.childNodes], B = [...n.childNodes]; let i = 0, a = A.length, b = B.length;
+  while (i < a && i < b && A[i].isEqualNode(B[i])) i++;
+  while (a > i && b > i && A[a - 1].isEqualNode(B[b - 1])) { a--; b--; }
+  const ref = A[a] || null;
+  for (; i < b; i++) {
+    const x = i < a ? A[i] : null, y = B[i];
+    if (!x) v.insertBefore(y, ref); else if (!mismoNodo(x, y)) x.replaceWith(y); else if (!x.isEqualNode(y)) cambiarNodo(x, y);
+  }
+  for (; i < a; i++) A[i].remove();
+}
+function cambiarNodo(x, y) {
+  if (x.nodeType !== 1) { x.data = y.data; return; }
+  const abierto = ABIERTO.has(x), texto = campoTexto(x), antes = texto ? x.defaultValue : '';
+  for (const t of [...x.attributes]) if (!y.hasAttribute(t.name) && !(abierto && t.name === 'open')) x.removeAttribute(t.name);
+  for (const t of [...y.attributes]) if (x.getAttribute(t.name) !== t.value && !(abierto && t.name === 'open')) x.setAttributeNode(t.cloneNode());
+  cambiarHijos(x, y);
+  if (texto && x.defaultValue !== antes && document.activeElement !== x) ESCRITO.delete(x); // llegó un valor nuevo de la app
+}
+const enfocarMain = () => { const m = $('#main'), a = document.activeElement; if (a && a !== m && m.contains(a) && ESCRITO.has(a)) return; m.focus({ preventScroll: true }); }; // no le quita el cursor a quien está escribiendo
+function ponerTabs(html) { const n = document.createElement('template'); n.innerHTML = html; cambiarHijos($('#tabs'), n.content); }
 function render() { CRU_MEMO = null; render0(); try { menuFijo(); } catch (e) { console.error(e); } if (navListo && !navPend) { navPend = true; setTimeout(() => { navPend = false; try { navRegistrar(); } catch (e) { console.error(e); } }, 0); } } // un solo paso de historial por toque
 function render0() {
   try { if (S) S.viajes.forEach(finEnCurso); } catch (e) { console.error(e); }
@@ -549,7 +599,7 @@ function render0() {
     $('#trip-name').textContent = tab === 'admin' ? (admVista === 'anticipos' ? '💰 Anticipos por persona' : admVista === 'pagos' ? (vePagos() ? '💸 Saldos a favor por pagar' : '💸 Mi saldo a favor') : '🛡️ Administración') : '⚙️ Configuración';
     $('#trip-sub').textContent = 'Perfil: ' + nombrePerfil(miRol());
     $('#fab').hidden = true;
-    $('#main').innerHTML = vVolverOS() + ({ config: vConfig, conceptos: vConceptos, admin: vAdmin })[tab](viaje());
+    ponerMain(vVolverOS() + ({ config: vConfig, conceptos: vConceptos, admin: vAdmin })[tab](viaje()));
     pintarAvatar(); pintarAvisosBtn(); return;
   }
   if (enPanel) {
@@ -557,28 +607,28 @@ function render0() {
     $('#trip-name').textContent = t1;
     $('#trip-sub').textContent = t2;
     $('#fab').hidden = true;
-    pintarPanel(vVolverOS() + vAprobaciones());
+    ponerMain(vVolverOS() + vAprobaciones());
     pintarAvatar(); pintarAvisosBtn(); return;
   }
   const VIAJE_TABS = ['inicio', 'gastos', 'resumen', 'facturas', 'legal', 'viaje'];
   if (!v && VIAJE_TABS.includes(tab)) { // 1.39: aún no hay viajes: no se muestra ninguno hasta que la persona cree uno
     $('#trip-name').textContent = 'Mis viáticos'; $('#trip-sub').textContent = 'Todavía no tiene viajes';
     const bt0 = ([k, l, i]) => `<button role="tab" aria-selected="${tab === k}" data-tab="${k}">${i}<span>${l}</span></button>`;
-    $('#tabs').innerHTML = TABS.slice(0, 2).map(bt0).join('') + `<button class="tab-nuevo" data-act="new-trip" aria-label="Nuevo viaje"><i>${ICON.plus}</i><span>Nuevo viaje</span></button>` + TABS.slice(2).map(bt0).join('');
+    ponerTabs(TABS.slice(0, 2).map(bt0).join('') + `<button class="tab-nuevo" data-act="new-trip" aria-label="Nuevo viaje"><i>${ICON.plus}</i><span>Nuevo viaje</span></button>` + TABS.slice(2).map(bt0).join(''));
     $('#fab').hidden = true;
-    $('#main').innerHTML = vVolverOS() + vSinViaje();
-    pintarAvatar(); pintarAvisosBtn(); $('#main').focus({ preventScroll: true }); return;
+    ponerMain(vVolverOS() + vSinViaje());
+    pintarAvatar(); pintarAvisosBtn(); enfocarMain(); return;
   }
   $('#trip-name').textContent = tab === 'admin' && admVista === 'usuarios' ? '👥 Usuarios y perfiles' : tab === 'admin' && admVista === 'anticipos' ? '💰 Anticipos por persona' : tab === 'admin' && admVista === 'pagos' ? (vePagos() ? '💸 Saldos a favor por pagar' : '💸 Mi saldo a favor') : tituloViaje(v);
   $('#trip-sub').textContent = tab === 'admin' && admVista === 'usuarios' ? `${USR.lista.filter(u => usrActivo(u, 10)).length} en línea · ${USR.lista.length} personas` : tab === 'admin' && admVista === 'anticipos' ? 'Cuánto tiene cada persona sin legalizar' : tab === 'admin' && admVista === 'pagos' ? (vePagos() ? 'Reintegros de las legalizaciones' : 'Lo que la empresa le debe') : subViaje(v);
   const tb = tabBarra(tab), bt = ([k, l, i]) => `<button role="tab" aria-selected="${tb === k}" data-tab="${k}">${i}<span>${l}</span></button>`;
-  $('#tabs').innerHTML = TABS.slice(0, 2).map(bt).join('') + `<button class="tab-nuevo" data-act="nuevo-gasto" aria-label="Registrar gasto" ${viajeBloqueado(v) ? 'aria-disabled="true"' : ''}><i>${ICON.plus}</i><span>Registrar</span></button>` + TABS.slice(2).map(bt).join('');
+  ponerTabs(TABS.slice(0, 2).map(bt).join('') + `<button class="tab-nuevo" data-act="nuevo-gasto" aria-label="Registrar gasto" ${viajeBloqueado(v) ? 'aria-disabled="true"' : ''}><i>${ICON.plus}</i><span>Registrar</span></button>` + TABS.slice(2).map(bt).join(''));
   $('#fab').hidden = true; // el botón de registrar ahora va en el centro de la barra inferior
   const main = $('#main');
-  main.innerHTML = vVolverOS() + (tb === 'gastos' ? vVistasG() : '') + (tab === 'legal' && !viajeBloqueado(v) ? vFaltanDatos(v) + vFaltaRod(v) + vFechasMalas(v) + vFacturasFuera(v) + vPorVencer() : '') + ({ inicio: vInicio, gastos: vGastos, resumen: vResumen, facturas: vFacturas, legal: vLegal, viaje: vViaje, rodamiento: vRodamiento, config: vConfig, conceptos: vConceptos, admin: vAdmin, tiquetes: vTiquetes, cuentas: vCuentas, solicitudes: vSolicitudes })[tab](v);
+  ponerMain(vVolverOS() + (tb === 'gastos' ? vVistasG() : '') + (tab === 'legal' && !viajeBloqueado(v) ? vFaltanDatos(v) + vFaltaRod(v) + vFechasMalas(v) + vFacturasFuera(v) + vPorVencer() : '') + ({ inicio: vInicio, gastos: vGastos, resumen: vResumen, facturas: vFacturas, legal: vLegal, viaje: vViaje, rodamiento: vRodamiento, config: vConfig, conceptos: vConceptos, admin: vAdmin, tiquetes: vTiquetes, cuentas: vCuentas, solicitudes: vSolicitudes })[tab](v));
   if (tab === 'legal' && viajeBloqueado(v)) main.querySelectorAll('[data-vf]').forEach(x => { x.disabled = true; });
   pintarAvatar(); pintarAvisosBtn(); if (tab === 'inicio') activarCarrusel();
-  main.focus({ preventScroll: true });
+  enfocarMain();
 }
 
 
@@ -5530,14 +5580,14 @@ async function aplicarDecisiones(l) {
 /* Lado de administración */
 let ADM = { fichas: [], cargando: false, error: '', fecha: 0, filtro: 'pendiente', abierta: '', devolviendo: false, decidiendo: false };
 const admCache = new Map();
-async function admCargar() {
+async function admCargar(manual) {
   if (!tienePanel() || ADM.cargando) return;
   if (!GW.valido()) {
     // 1.29: sin permiso de Drive la lista sale igual de la base central (no se vence); el aviso solo sale si tampoco hay base central
     if (fbListo()) { admUnir(); ADM.error = ''; ADM.fecha = Date.now(); } else ADM.error = 'auth';
     if (modoAdmin) render(); else pintarAdmSwitch(); return;
   }
-  ADM.cargando = true; ADM.error = ''; if (modoAdmin) render();
+  const primera = !ADM.fecha; ADM.cargando = true; ADM.error = ''; if (modoAdmin && (manual || primera)) render(); // 1.89: la revisión automática no muestra "Actualizando…"
   try {
     const q = "appProperties has { key='viaticosFicha' and value='1' } and trashed = false";
     let fs = [], tok = '';
@@ -5935,12 +5985,6 @@ async function ncGuardar() {
 // 1.92: lo que se va escribiendo (observación o motivo) se guarda por legalización: la pantalla se vuelve a pintar cuando llega algo nuevo
 const admObs = f => ADM.obs && ADM.obs.id === f.id ? ADM.obs.t : '';
 document.addEventListener('input', e => { if (/^adm-(obs|nota)$/.test(e.target.id) && ADM.abierta) ADM.obs = { id: ADM.abierta, t: e.target.value }; });
-// Repinta el panel sin quitarle el cursor a quien está escribiendo la observación
-function pintarPanel(html) {
-  const a = document.activeElement, id = a && /^adm-(obs|nota)$/.test(a.id) ? a.id : '', i = id && a.selectionStart, j = id && a.selectionEnd;
-  $('#main').innerHTML = html;
-  const n = id && $('#' + id); if (n) { n.focus({ preventScroll: true }); try { n.setSelectionRange(i, j); } catch {} }
-}
 // Drive guarda máximo 124 bytes por propiedad: allá va cortada; la completa queda en la base central
 const notaDrive = t => { let o = ''; for (const c of t) { if (new Blob([o + c]).size > 118) break; o += c; } return o; };
 async function admDecidir(estado, nota) {
@@ -9889,7 +9933,7 @@ document.addEventListener('click', async e => {
     case 'os-volver': OSV.abierta = ''; render(); window.scrollTo(0, 0); break;
     case 'os-excel': osExcel().catch(e => toast(e.message || 'No se pudo crear el Excel')); break;
     case 'rp-excel': repExcel().catch(e => toast(e.message || 'No se pudo crear el Excel')); break;
-    case 'adm-recargar': admCargar(); break;
+    case 'adm-recargar': admCargar(true); break;
     case 'adm-login': GW.pedir().then(() => { ADM.error = ''; admCargar(); }).catch(e => toast(e.message)); break;
     case 'adm-abrir': ADM.abierta = t.dataset.id; ADM.devolviendo = false; ADM.ncEditando = false; ADM.ncMsg = ''; render(); window.scrollTo(0, 0); break;
     case 'adm-volver': ADM.abierta = ''; ADM.devolviendo = false; ADM.ncEditando = false; ADM.ncMsg = ''; render(); window.scrollTo(0, 0); break;
@@ -10810,9 +10854,35 @@ function ccAviso() {
   return { h: `<div class="note">🧾 <b>${n === 1 ? '1 cuenta de cobro por asignar' : n + ' cuentas de cobro por asignar'}</b> a un viaje.<div class="row" style="margin-top:8px"><button class="btn" data-act="cc-ir">Asignar al viaje</button></div></div>` };
 }
 
+/* ---------- 1.89: versión nueva sin que se note ----------
+   Antes la app se recargaba frente a la persona apenas llegaba una versión. Ahora espera a que no esté a la vista (otra pestaña, otra app
+   o el celular bloqueado) y a que no haya nada a medias; al volver sigue en la misma pantalla y sin el logo. Si nunca hay un buen momento, entra al abrir la app. */
+const ACT = { lista: false, t: 0, archivo: 0 };
+document.addEventListener('click', e => { if (e.target.type === 'file') ACT.archivo = Date.now(); }, true); // al escoger un archivo o tomar una foto la app queda "oculta"
+function actOcupada() {
+  if (document.visibilityState !== 'hidden') return 'a la vista';
+  if (hojaAbierta() || editando || menuAbierto() || document.querySelector('.scan-back, .ia-guia-back') || ROD.f) return 'algo abierto';
+  if (hayEscrito() || EMPED || PRYED || revDevolviendo || corteDevolviendo || cpAgregando) return 'algo sin guardar';
+  if (Date.now() - ACT.archivo < 180000 || GW.pendiente) return 'archivo o permiso';
+  if (driveSubiendo || syncCorriendo || TQ.corriendo || CC.corriendo || PAGV.guardando || ADM.decidiendo || SOL.enviando || SOL.decidiendo || SOL.form || admGuardando || (areaEstado && areaEstado.estado === 'guardando') || Object.values(VIVO).some(x => x && x.estado === 'subiendo') || Object.keys(SOL.subiendo).length || Object.keys(SOL.aplicando).length) return 'trabajando';
+  const n = navEstado(); if (n.ab || n.sa || n.so || n.cu || n.os || (n.m && n.v !== 'leg')) return 'viendo un detalle'; // eso no se recupera igual al recargar
+  return '';
+}
+function actProgramar(ms = 5000) { clearTimeout(ACT.t); if (ACT.lista && document.visibilityState === 'hidden') ACT.t = setTimeout(() => actAplicar().catch(console.error), ms); }
+async function actAplicar() {
+  if (!ACT.lista) return;
+  if (actOcupada()) { actProgramar(30000); return; }
+  await guardarYa(); if (actOcupada()) { actProgramar(30000); return; }
+  navRegistrar(); try { sessionStorage.setItem('act:volver', JSON.stringify({ y: Math.round(scrollY), ts: Date.now() })); } catch {}
+  ACT.lista = false; location.reload();
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') actProgramar(); else clearTimeout(ACT.t); });
+
 /* ---------- Inicio ---------- */
 (async function init() {
   const t0 = Date.now();
+  let volver = null; try { volver = JSON.parse(sessionStorage.getItem('act:volver') || 'null'); sessionStorage.removeItem('act:volver'); } catch {}
+  if (volver) { const sp = $('#splash'); if (sp) sp.remove(); } // 1.89: recarga por versión nueva: sin logo
   try { $('#splash-logo').src = LOGO; $('#hdr-logo').src = LOGO; } catch {}
   await cargar(); await cargarIA(); try { await metaSync(); } catch {} iaCodigoCalc().catch(() => {});
   try { aplicarCentral(); } catch (e) { console.error(e); }
@@ -10827,7 +10897,7 @@ function ccAviso() {
   try { const hs = location.hash.slice(1); if (hs && (TABS.some(t => t[0] === hs) || VISTAS_G.some(t => t[0] === hs) || hs === 'tiquetes' || hs === 'cuentas' || hs === 'rodamiento')) tab = hs; } catch {}
   render();
   // Guía de la clave de IA: no depende de que la sincronización termine (puede quedar esperando un toque)
-  leerModoAdmin(); navRestaurar(); if (tienePanel()) setTimeout(admCargar, 1500);
+  leerModoAdmin(); navRestaurar(); if (volver) window.scrollTo(0, volver.y || 0); if (tienePanel()) setTimeout(admCargar, 1500);
   try { const q = new URLSearchParams(location.search), sq = (q.get('sol') || '').slice(0, 200); if (sq) { q.delete('sol'); history.replaceState(history.state, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash); try { sessionStorage.setItem('solCorreo', sq); } catch {} } SOL.correo = sq || (() => { try { return sessionStorage.getItem('solCorreo') || ''; } catch { return ''; } })(); if (SOL.correo) setTimeout(solDesdeCorreo, 300); } catch {}
   try { const q = new URLSearchParams(location.search), n = q.get('noti'); if (n) { q.delete('noti'); history.replaceState(history.state, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash); setTimeout(() => notiAbrirPush(n), 2500); } } catch {}
   setTimeout(cargarAprobadores, 2000); setTimeout(() => { reverificarExterno(); cargarExternosAdmin(); }, 3000); setInterval(() => { if (document.visibilityState === 'visible') cargarAprobadores(); }, 600000);
@@ -10874,9 +10944,9 @@ function ccAviso() {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') programarSync(500); else if (syncActivo() && SM && SM.pendiente) guardarYa(); });
   setInterval(() => { if (document.visibilityState === 'visible' && !syncCorriendo) sincronizar(false); }, 90000);
   if ('serviceWorker' in navigator && !inIframe && (!window.Android || Android.web) && location.protocol === 'https:') {
-    // Actualización automática: busca versión nueva al abrir y al volver a la app, y recarga cuando el service worker nuevo toma control
-    const habia = !!navigator.serviceWorker.controller; let recargado = false;
-    navigator.serviceWorker.addEventListener('controllerchange', () => { if (habia && !recargado) { recargado = true; location.reload(); } });
+    // Actualización automática: busca versión nueva al abrir y al volver a la app; entra cuando la app no está a la vista (actAplicar)
+    let habia = !!navigator.serviceWorker.controller; // la primera vez que se abre no es una versión nueva
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (habia) { ACT.lista = true; actProgramar(); } habia = true; });
     navigator.serviceWorker.addEventListener('message', e => { const d = e.data || {}; if (d.noti) notiAbrirPush(d.noti); }); // toque en una notificación del celular
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
       reg.update().catch(() => {});
