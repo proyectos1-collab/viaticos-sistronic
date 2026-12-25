@@ -6264,7 +6264,8 @@ const PERFILES_BASE = {
   cont: { nombre: 'Contabilidad', desc: 'Ve gastos de proyectos en tiempo real, solicitudes y legalizaciones, y pone la nota contable', p: pset(['curso', 'verS', 'verL', 'rep', 'nc', 'sync', 'verA']) },
   admin: { nombre: 'Administrador', desc: 'Todas las pantallas', p: pset(PERM_KEYS) } };
 // 1.85 (pedido de Andres): Ingeniería y su líder registran proyectos y servicios diarios; Gerencia, Comercial y Líder comercial, visitas. Los demás, los tres
-const tiposDeFabrica = (id, nombre) => id === 'admin' ? PERM_TIPOS : /gerencia|gerente|comercial/i.test(nombre || '') ? ['tvc'] : ['ing', 'lider'].includes(id) || /ingenier/i.test(String(nombre || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')) ? ['tpy', 'tsv'] : PERM_TIPOS;
+const ES_VISITAS = /gerencia|gerente|comercial/i;
+const tiposDeFabrica = (id, nombre) => id === 'admin' ? PERM_TIPOS : ES_VISITAS.test(nombre || '') ? ['tvc'] : ['ing', 'lider'].includes(id) || /ingenier/i.test(String(nombre || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')) ? ['tpy', 'tsv'] : PERM_TIPOS;
 function defsPerfiles() {
   const o = JSON.parse(JSON.stringify(PERFILES_BASE)), d = central().perfilesDef || {};
   for (const [id, x] of Object.entries(d)) o[id] = { ...(o[id] || {}), ...x, base: !!PERFILES_BASE[id] };
@@ -10198,6 +10199,7 @@ async function solSubirDrive(x) {
 }
 
 /* ---------- Formulario del trabajador ---------- */
+const solCorta = () => miRol() !== 'admin' && ES_VISITAS.test(nombrePerfil(miRol()));
 function solNuevoForm(base) {
   const v = viaje(), p = perfil(), usarViaje = v && !viajeBloqueado(v) && !esServ(v) && !esVisita(v) && !v.solicitud && !v.gastos.length && (v.cliente || v.cot);
   const ini = usarViaje ? v.inicio : todayISO(), fin = usarViaje ? v.fin : todayISO(), dias = solDias(ini, fin);
@@ -10206,7 +10208,9 @@ function solNuevoForm(base) {
     destino: 'empleado', viajeId: usarViaje ? v.id : '', motivo: '', contacto: '', com: false, conAnt: false,
     lineas: ['Alimentación', 'Alojamiento', 'Transporte'].filter(c => solConceptos().includes(c)).map(c => ({ c, det: '', v: 0, n: solDiasDe(c, dias), auto: true })) }, base || {});
   // 1.49: Comercial solo llena cliente, motivo, contacto, ciudad y fechas; el anticipo es opcional
-  if (esComercialId(miRol())) { f.com = true; if (!base && usarViaje) Object.assign(f, { cliente: '', cot: '', servicio: '', os: '', ciudad: '', inicio: todayISO(), fin: todayISO(), centroCosto: '', lineas: solLineasBase(1) }); f.viajeId = ''; if (!f.lineas.length) f.lineas = solLineasBase(dias); if (f.lineas.some(a => Number(a.v) > 0)) f.conAnt = true; f.visitas = solVisitas(f).map(x => ({ id: uid(), ...x })); f.visAb = f.visitas.length > 1 ? -1 : 0; }
+  // 1.88 (pedido de Andres): también Gerencia y Líder comercial. Una solicitud completa que ya habían hecho se corrige con el formulario completo
+  if (solCorta() && !(base && base.id && !base.com)) { f.com = true; if (!base && usarViaje) Object.assign(f, { cliente: '', cot: '', servicio: '', os: '', ciudad: '', inicio: todayISO(), fin: todayISO(), centroCosto: '', lineas: solLineasBase(1) }); f.viajeId = ''; if (!f.lineas.length) f.lineas = solLineasBase(dias); if (f.lineas.some(a => Number(a.v) > 0)) f.conAnt = true; f.visitas = solVisitas(f).map(x => ({ id: uid(), ...x })); f.visAb = f.visitas.length > 1 ? -1 : 0; }
+  else f.com = false;
   return f;
 }
 const solLineasBase = dias => ['Alimentación', 'Alojamiento', 'Transporte'].filter(c => solConceptos().includes(c)).map(c => ({ c, det: '', v: 0, n: solDiasDe(c, dias), auto: true }));
@@ -10218,7 +10222,7 @@ function solFormDe(x) {
   const d = solDatos(x);
   return solNuevoForm({ id: x.id, ciudad: d.ciudad || '', fecha: d.fecha || todayISO(), responsable: d.responsable || '', cedula: d.cedula || '', cliente: d.cliente || '', cot: d.cot || '', servicio: d.servicio || '', os: d.os || '',
     inicio: d.inicio || todayISO(), fin: d.fin || d.inicio || todayISO(), centroCosto: d.centroCosto || '', destino: d.destino || 'empleado', viajeId: d.viajeId || '', lineas: (d.lineas || []).map(a => ({ ...a })),
-    motivo: d.motivo != null ? d.motivo : d.servicio || '', contacto: d.contacto || '', visitas: d.visitas });
+    motivo: d.motivo != null ? d.motivo : d.servicio || '', contacto: d.contacto || '', visitas: d.visitas, com: !!d.com });
 }
 // Días sugeridos: el alojamiento son las noches (un día menos); lo demás, todos los días del viaje
 const solDiasDe = (c, dias) => /alojamiento|hotel|hosped/i.test(c) ? Math.max(1, dias - 1) : dias;
