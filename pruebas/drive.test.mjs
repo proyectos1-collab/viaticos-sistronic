@@ -144,7 +144,7 @@ t('quien solo tiene viajes aprobados también los pasa', R5.activo && R5.soloApr
 t('hay una sola carpeta de cada tipo', R5.tipos === 3, JSON.stringify(R5));
 t('al eliminar una visita se encuentra su carpeta dentro del tipo', R5.papelera, JSON.stringify(R5));
 
-console.log('1.91: nombre nuevo de las visitas, también en las ya enviadas');
+console.log('1.93: nombre nuevo de las visitas, también en las ya enviadas');
 const R6 = await p.evaluate(async () => {
   const D = DRV, F = 'application/vnd.google-apps.folder', x = { mime: 'x', ro: true }, comun = D.add('Comun 3', null, { owner: 'andres' }), a = D.add('2026', comun, { owner: 'andres' }), pr = D.add('Proyectos', a, { owner: 'andres' }), vi = D.add('Visitas comerciales', a, { owner: 'andres' });
   ponerCentral({ ...central(), driveComun: { id: comun, nombre: 'Comun 3' }, actualizado: new Date(Date.now() + 9000).toISOString() }); localStorage.setItem(migcKey(), 'x');
