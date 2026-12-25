@@ -1001,3 +1001,6 @@ button.rs-row { cursor: pointer; }
 .vis-emp .hint { margin: 0; }
 .vis-cab { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .vis-cab b { min-width: 0; overflow-wrap: anywhere; }
+
+/* 1.87: facturas fuera del mes en todos los viajes */
+.fuera-todos{margin-bottom:12px}.fuera-todos .fm-g{margin-top:10px;padding-top:10px;border-top:1px solid rgba(198,40,40,.25)}.fuera-todos .row{margin-top:8px}
