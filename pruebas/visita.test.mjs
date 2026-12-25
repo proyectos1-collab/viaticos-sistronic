@@ -1,4 +1,4 @@
-// 1.84: viaje tipo "Visita comercial": pide empresa, motivo, contacto, ciudad y fecha (sin dirección, COT ni OS) y llena el mismo FO-AD-03.
+// 1.84: viaje tipo "Visita comercial", a una o varias empresas: pide empresa, motivo, contacto, ciudad y fecha (sin dirección, COT ni OS) y llena el mismo FO-AD-03.
 // Correr: node visita.test.mjs (no necesita Firebase ni Google). Con OUT=carpeta guarda las imágenes y el Excel.
 import { chromium } from 'playwright';
 import fs from 'fs'; import http from 'http'; import path from 'path'; import { fileURLToPath } from 'url';
@@ -12,19 +12,19 @@ await ctx.route(/^https:\/\/[^/]*(googleapis|google\.com|gstatic)/, r => r.abort
 await ctx.addInitScript(e => { localStorage.setItem('g:email', e); localStorage.setItem('g:tok', JSON.stringify(['falso', Date.now() + 3600e3])); localStorage.setItem('g:scope', 'drive'); localStorage.setItem('ia:posponer:' + e, String(Date.now() + 864e5)); }, 'carlos@sistronic.com.co');
 const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
 await p.goto('http://localhost:8794/'); await p.waitForFunction(() => typeof S !== 'undefined' && S && typeof hojaNuevoViaje === 'function', null, { timeout: 30000 });
-const foto = n => OUT ? p.screenshot({ path: path.join(OUT, n) }) : null;
+const foto = async n => { if (!OUT) return; await p.evaluate(() => { const x = document.querySelector('#toast'); if (x) x.hidden = true; }); await p.screenshot({ path: path.join(OUT, n) }); };
 await p.evaluate(() => { S.perfil = Object.assign(S.perfil || {}, { trabajador: 'Carlos Comercial', cedula: '1234567' }); S.listas = Object.assign(S.listas || {}); render(); hojaNuevoViaje(); });
 await p.waitForTimeout(500);
 t('Nuevo viaje ofrece proyecto, servicios diarios y visita comercial', (await p.locator('[data-act="new-trip-tipo"]').evaluateAll(l => l.map(x => x.dataset.v).join())) === 'proyecto,servicios,visita');
 await foto('1-nuevo-viaje.png');
 await p.click('[data-act="new-trip-tipo"][data-v="visita"]'); await p.waitForTimeout(400);
-const campos = await p.locator('#nv-form [data-nv]').evaluateAll(l => l.map(x => x.dataset.nv).join());
-t('pide empresa, motivo, contacto, ciudad y fecha; sin dirección, COT ni OS', campos.startsWith('cliente,motivo,contacto,ciudad,inicio,ant') && !/cot|os\b|direccion|centroCosto/.test(campos), campos);
+const campos = await p.locator('#nv-form input').evaluateAll(l => l.map(x => x.dataset.k || x.dataset.nv).join());
+const poner = (i, o) => (async () => { for (const [k, v] of Object.entries(o)) await p.fill(`#nv-form [data-vs="nv"][data-i="${i}"][data-k="${k}"]`, v); })();
+t('pide empresa, motivo, contacto, ciudad y fecha; sin dirección, COT ni OS', campos.startsWith('cliente,motivo,contacto,ciudad,fecha,ant') && !/cot|os\b|direccion|centroCosto/.test(campos), campos);
 t('no deja crear sin los datos', await p.locator('#nv-ok').isDisabled());
-for (const [k, v] of [['cliente', 'Colombina'], ['motivo', 'Ampliación planta de blandos'], ['ciudad', 'La Paila']]) await p.fill(`[data-nv="${k}"]`, v);
-await p.fill('[data-nv="inicio"]', '2026-12-16');
+await poner(0, { cliente: 'Colombina', motivo: 'Ampliación planta de blandos', ciudad: 'La Paila', fecha: '2026-12-16' });
 t('el contacto es opcional', !(await p.locator('#nv-ok').isDisabled()), await p.locator('#nv-falta').textContent());
-await p.fill('[data-nv="contacto"]', 'Leandro Muñoz'); await p.locator('#nv-form .sheet-head').click();
+await poner(0, { contacto: 'Leandro Muñoz' }); await p.locator('#nv-form .sheet-head').click();
 await foto('2-formulario.png');
 await p.click('#nv-ok'); await p.waitForTimeout(600);
 let v = await p.evaluate(() => { const v = viaje(); return { tipo: v.tipo, cot: v.cot, os: v.os, servicio: v.servicio, cliente: v.cliente, ciudad: v.ciudad, inicio: v.inicio, titulo: tituloViaje(v), falta: faltanDatos(v), carpeta: carpetaProyecto(v), arch: nombreArchivoViaje(v) }; });
@@ -43,7 +43,7 @@ const X = await p.evaluate(async () => {
     const o = { nombre: r.nombre }; for (const k of ['C4', 'C5', 'C6', 'C7', 'C8']) o[k] = await ce(1, k); for (const k of ['B13', 'F13', 'B15', 'C16']) o[k] = await ce(4, k);
     o.fila15 = +((await z.file('xl/worksheets/sheet4.xml').async('string')).match(/<row [^>]*r="15"[^>]*>/)[0].match(/ ht="([\d.]+)"/) || [])[1]; let s = ''; for (const x of u) s += String.fromCharCode(x); o.b64 = btoa(s); return o; };
   const v = viaje(), largo = 'Revisión de la propuesta de automatización de la línea de empaque y definición del alcance con el equipo de mantenimiento';
-  return { a: await leer(v), l: await leer({ ...v, motivo: largo, servicio: visServicio({ motivo: largo, contacto: v.contacto }) }), p: await leer({ ...v, tipo: undefined, cot: '1-234', os: '55', servicio: 'Montaje' }) };
+  return { a: await leer(v), l: await leer({ ...v, servicio: visServicio([{ motivo: largo, contacto: 'Leandro Muñoz' }]) }), p: await leer({ ...v, tipo: undefined, cot: '1-234', os: '55', servicio: 'Montaje' }) };
 });
 const a = X.a;
 t('Excel, Control de Gastos', a.C4 === 'Colombina' && a.C5.endsWith('Visita comercial: Ampliación planta de blandos - Leandro Muñoz') && a.C6.endsWith('Visita comercial') && a.C7 === '' && a.C8 === 'La Paila', JSON.stringify([a.C4, a.C5, a.C6, a.C7, a.C8]));
@@ -51,9 +51,38 @@ t('Excel, FO-AD-03: cliente, COT y descripción', a.B13.endsWith('Colombina') &&
 t('con un motivo largo la fila crece para que no se corte; si no, queda igual', a.fila15 === 25.5 && X.l.fila15 > 50, [a.fila15, X.l.fila15].join());
 t('un proyecto sigue igual', X.p.F13.endsWith('1-234') && X.p.fila15 === 25.5 && X.p.nombre.startsWith('COT_'), JSON.stringify([X.p.F13, X.p.nombre]));
 if (OUT) for (const k of ['a', 'l']) fs.writeFileSync(path.join(OUT, `visita-${k}.xlsx`), Buffer.from(X[k].b64, 'base64'));
-await p.evaluate(() => abrirFormViaje(null, viaje())); await p.fill('[data-nv="motivo"]', 'Entrega de propuesta'); await p.click('#nv-ok'); await p.waitForTimeout(400);
+await p.evaluate(() => abrirFormViaje(null, viaje())); await poner(0, { motivo: 'Entrega de propuesta' }); await p.click('#nv-ok'); await p.waitForTimeout(400);
 v = await p.evaluate(() => ({ s: viaje().servicio, t: viaje().tipo })); t('al editar el motivo cambia la descripción y sigue siendo visita', v.t === 'visita' && v.s === 'Visita comercial: Entrega de propuesta - Leandro Muñoz', JSON.stringify(v));
-await p.evaluate(() => { abrirFormViaje('proyecto'); }); t('un proyecto sigue pidiendo COT, OS y servicio', await p.evaluate(() => ['cot', 'os', 'servicio'].every(k => document.querySelector(`[data-nv="${k}"]`)) && !document.querySelector('[data-nv="motivo"]')));
+await p.evaluate(() => { abrirFormViaje('proyecto'); }); t('un proyecto sigue pidiendo COT, OS y servicio', await p.evaluate(() => ['cot', 'os', 'servicio'].every(k => document.querySelector(`[data-nv="${k}"]`)) && !document.querySelector('[data-vs]')));
+// Varias empresas: se agregan después, con el viaje ya empezado (pregunta de Andres)
+await p.evaluate(() => abrirViajes('curso')); await p.waitForTimeout(300); await p.click('[data-act="vj-editar"]');
+await poner(0, { motivo: 'Ampliación planta de blandos' }); await p.click('[data-act="vs-mas"]');
+await p.click('#nv-form [data-act="vs-mas"]'); t('no agrega otra sin completar la anterior', await p.evaluate(() => NV.visitas.length === 2));
+await poner(1, { cliente: 'Fanalca', motivo: 'Entrega de propuesta', ciudad: 'Yumbo', fecha: '2026-12-16' }); await p.click('#nv-form .sheet-head'); await p.waitForTimeout(200); await foto('4-varias-empresas.png'); await p.click('#nv-ok'); await p.waitForTimeout(400);
+const est = () => p.evaluate(() => { const v = viaje(); return { cliente: v.cliente, servicio: v.servicio, ciudad: v.ciudad, inicio: v.inicio, g: v.gastos.map(g => g.empresa || '').join(), carpeta: carpetaProyecto(v), titulo: tituloViaje(v) }; });
+let e = await est();
+t('con dos empresas: cliente, ciudad y descripción', e.cliente === 'Colombina, Fanalca' && e.ciudad === 'La Paila, Yumbo' && e.servicio === 'Visita comercial: Colombina, Ampliación planta de blandos - Leandro Muñoz · Fanalca, Entrega de propuesta', JSON.stringify(e));
+t('el gasto que ya estaba queda en la primera empresa', e.g === 'Colombina', e.g);
+t('carpeta con las dos empresas', e.carpeta === 'Visita comercial 2026-12-16 Colombina, Fanalca', e.carpeta);
+await p.evaluate(() => { abrirGasto(); }); await p.waitForSelector('#g-form'); await p.fill('#g-valor', '28000'); await p.fill('#g-prov', 'Taxi Yumbo'); await p.fill('#g-fecha', '2026-12-16');
+await p.evaluate(() => guardarGasto()); await p.waitForTimeout(300);
+t('no guarda un gasto sin escoger la empresa', (await est()).g === 'Colombina');
+await p.click('#g-emp [data-val="Fanalca"]'); await p.locator('#g-emp').scrollIntoViewIfNeeded(); await foto('5-gasto.png');
+t('al tocar la empresa no se pierde lo escrito', (await p.inputValue('#g-prov')) === 'Taxi Yumbo' && (await p.getAttribute('#g-emp [data-val="Fanalca"]', 'aria-pressed')) === 'true');
+await p.evaluate(() => guardarGasto(false, true)); await p.waitForTimeout(500);
+await p.evaluate(async () => { viaje().gastos.push({ id: 'g3', fecha: '2026-12-17', valor: 160000, pagadoPor: 'Empleado', soporte: 'Sí', concepto: 'Alojamiento', sub: 'Hotel', proveedor: 'Hotel Yumbo', factura: 'H-9', empresa: 'Todas' }); await guardar(); });
+await p.evaluate(() => { cerrarSheet(); abrirFormViaje(null, viaje()); }); await p.click('#nv-form [data-act="vs-mas"]'); await poner(2, { cliente: 'Amcor', motivo: 'Reunión de seguimiento', ciudad: 'Cali', fecha: '2026-12-17' }); await p.click('#nv-ok'); await p.waitForTimeout(400);
+e = await est(); t('con el viaje iniciado se agrega una tercera y los gastos conservan su empresa', e.cliente === 'Colombina, Fanalca, Amcor' && e.g === 'Colombina,Fanalca,Todas', JSON.stringify(e));
+await p.evaluate(() => { tab = 'gastos'; render(); window.scrollTo(0, 0); }); const lg = await p.locator('#main').innerText(); t('la lista de gastos dice la empresa', lg.includes('Fanalca') && lg.includes('Todas las empresas') && !lg.includes('Sin empresa'), lg.slice(0, 500)); await foto('6-gastos.png');
+const m = await p.evaluate(async () => { const JSZip = await cargarScript('vendor/jszip.min.js', 'JSZip'), u = new Uint8Array(await (await exportarExcel(true, viaje())).blob.arrayBuffer()), z = await JSZip.loadAsync(u);
+  const c = async (h, ref) => { const d = new DOMParser().parseFromString(await z.file(`xl/worksheets/sheet${h}.xml`).async('string'), 'application/xml'), x = [...d.getElementsByTagName('c')].find(y => y.getAttribute('r') === ref); return x ? x.textContent : ''; };
+  let s = ''; for (const x of u) s += String.fromCharCode(x); return { m: [await c(1, 'M14'), await c(1, 'M15'), await c(1, 'M16')].join('|'), b13: await c(4, 'B13'), b15: await c(4, 'B15'), b64: btoa(s) }; });
+t('Excel: Observaciones dice la empresa de cada gasto', m.m === 'Colombina|Fanalca|Todas las empresas', m.m);
+t('Excel: el FO-AD-03 lleva las tres empresas', m.b13.endsWith('Colombina, Fanalca, Amcor') && m.b15.includes('Amcor, Reunión de seguimiento'), m.b13 + ' ' + m.b15);
+if (OUT) fs.writeFileSync(path.join(OUT, 'visita-varias.xlsx'), Buffer.from(m.b64, 'base64'));
+const x = await p.evaluate(() => { const v = structuredClone(viaje()), a = structuredClone(v.visitas); v.visitas[1].cliente = 'Fanalca Yumbo'; visActualizarGastos(v, a); const r1 = v.gastos.map(g => g.empresa || '').join(); const w = structuredClone(viaje()); w.visitas.splice(1, 1); visActualizarGastos(w, a); return { r1, r2: w.gastos.map(g => g.empresa || '').join(), varios: visCabecera([...a, { cliente: 'Cartonera Nacional' }, { cliente: 'Abbott' }]).cliente, rep: cliDeGasto(viaje(), viaje().gastos[1]) }; });
+t('si una empresa cambia de nombre sus gastos la siguen; si se quita, quedan por escoger', x.r1 === 'Colombina,Fanalca Yumbo,Todas' && x.r2 === 'Colombina,,Todas', JSON.stringify(x));
+t('si los nombres no caben, Cliente dice Varios; los reportes usan la empresa del gasto', x.varios === 'Varios' && x.rep === 'Fanalca', JSON.stringify(x));
 t('el filtro por tipo separa visitas, proyectos y servicios', await p.evaluate(() => cuPasaTipo({ tipo: 'visita' }, 'vis') && !cuPasaTipo({ tipo: 'visita' }, 'pro') && cuPasaTipo({}, 'pro') && cuPasaTipo({ tipo: 'servicios' }, 'serv')));
 t('sin errores en la página', !errs.length, errs.join(' | '));
 console.log(`\n${ok} bien, ${mal} mal`); await b.close(); srv.close(); process.exit(mal ? 1 : 0);
