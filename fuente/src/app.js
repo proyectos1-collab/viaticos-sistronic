@@ -77,9 +77,16 @@ let filtroFact = 'Todos';
 /* ---------- Servicios diarios: legalización con varias órdenes de servicio ---------- */
 const SERV = 'Servicios diarios';
 const esServ = v => !!v && v.tipo === 'servicios';
+/* 1.84 (pedido de Andres): visita comercial. Pide empresa, motivo, contacto, ciudad y fecha; sin COT ni OS. Llena el mismo FO-AD-03:
+   la empresa en Cliente, "Visita comercial: motivo - contacto" en la descripción y "Visita comercial" en la casilla de la COT. */
+const VISITA = 'Visita comercial';
+const esVisita = v => !!v && v.tipo === 'visita';
+const visDetalle = v => [v.motivo, v.contacto].map(x => String(x || '').trim()).filter(Boolean).join(' - ');
+const visServicio = v => VISITA + (visDetalle(v) ? ': ' + visDetalle(v) : '');
+const cotFormato = v => v.cot || (esVisita(v) ? VISITA : ''); // solo para el formato: en los datos la COT queda vacía
 const osClientes = () => (S.osClientes = S.osClientes || {});
 const osTxt = g => g.os ? `OS ${g.os}${g.osCliente ? ' (' + g.osCliente + ')' : ''}` : 'Sin OS';
-function tituloViaje(v) { if (!v) return 'Mis viáticos'; return esServ(v) ? `🧰 ${SERV}${v.trabajador ? ' · ' + v.trabajador.split(' ')[0] : ''}` : [v.cliente || 'Viaje sin nombre', v.cot ? 'COT ' + v.cot : ''].filter(Boolean).join(' · '); }
+function tituloViaje(v) { if (!v) return 'Mis viáticos'; return esServ(v) ? `🧰 ${SERV}${v.trabajador ? ' · ' + v.trabajador.split(' ')[0] : ''}` : [v.cliente || 'Viaje sin nombre', v.cot ? 'COT ' + v.cot : esVisita(v) ? VISITA : ''].filter(Boolean).join(' · '); }
 /* 1.71 (pedido de Andres): la fecha de fin no se escribe; la pone la app el día en que se hace el corte o se envía a revisión.
    Mientras el viaje está en curso solo crece hasta el último gasto, para que ningún gasto quede "fuera del rango". */
 function finEnCurso(v) {
@@ -94,7 +101,7 @@ function finAlEnviar(v) {
 }
 // Al hacer un corte: hasta donde llega el corte; si ya hay gastos posteriores, hasta el último
 function finAlCortar(v, hasta) { v.fin = [hasta, v.inicio].filter(Boolean).sort().pop(); finEnCurso(v); }
-function subViaje(v) { if (!v) return 'Todavía no tiene viajes'; return esServ(v) ? `${v.servicio && v.servicio !== SERV ? v.servicio + ' · ' : ''}${fmtFecha(v.inicio)} a ${fmtFecha(v.fin)}` : `${v.servicio || ''}${v.ciudad ? ' — ' + v.ciudad : ''} · ${fmtFecha(v.inicio)} a ${fmtFecha(v.fin)}`; }
+function subViaje(v) { if (!v) return 'Todavía no tiene viajes'; return esServ(v) ? `${v.servicio && v.servicio !== SERV ? v.servicio + ' · ' : ''}${fmtFecha(v.inicio)} a ${fmtFecha(v.fin)}` : `${(esVisita(v) && visDetalle(v)) || v.servicio || ''}${v.ciudad ? ' — ' + v.ciudad : ''} · ${fmtFecha(v.inicio)} a ${fmtFecha(v.fin)}`; }
 function hacerServicios(v, si) {
   if (si) { v.tipo = 'servicios'; v.cot = SERV; v.os = SERV; if (!v.cliente) v.cliente = 'Varios (ver OS)'; if (!v.servicio) v.servicio = SERV; }
   else { delete v.tipo; if (v.cot === SERV) v.cot = ''; if (v.os === SERV) v.os = ''; if (v.cliente === 'Varios (ver OS)') v.cliente = ''; if (v.servicio === SERV) v.servicio = ''; }
@@ -525,7 +532,8 @@ function render0() {
 function hojaNuevoViaje() {
   $('#sheet').innerHTML = `<div class="sheet-back" data-close="1"><div class="sheet anim"><div class="sheet-head"><h3>¿Qué va a legalizar?</h3><button class="x" data-close="1" aria-label="Cerrar">×</button></div>
         <div class="tipo-opc"><button class="item" data-act="new-trip-tipo" data-v="proyecto"><span class="t">📁 Un proyecto</span><span class="s">Un cliente, una COT y una OS. Como siempre.</span></button>
-        <button class="item" data-act="new-trip-tipo" data-v="servicios"><span class="t">🧰 Servicios diarios</span><span class="s">Varias órdenes de servicio en la misma legalización. Cada gasto lleva su OS y su cliente.</span></button></div></div></div>`;
+        <button class="item" data-act="new-trip-tipo" data-v="servicios"><span class="t">🧰 Servicios diarios</span><span class="s">Varias órdenes de servicio en la misma legalización. Cada gasto lleva su OS y su cliente.</span></button>
+        <button class="item" data-act="new-trip-tipo" data-v="visita"><span class="t">🤝 ${VISITA}</span><span class="s">Visita a una empresa. Sin COT ni OS.</span></button></div></div></div>`;
 }
 function vSinViaje() {
   const p = perfil();
@@ -1196,7 +1204,7 @@ function foHTML(v) {
       <tr><td class="lbl">Lugar</td><td class="lbl">Fecha legalización</td><td class="lbl">Colaborador</td><td class="lbl">Cédula</td></tr>
       <tr><td>${esc(v.lugar)}</td><td>${fmtFecha(v.fechaLeg)}</td><td>${esc(v.trabajador)}</td><td>${esc(v.cedula)}</td></tr>
       <tr><td class="lbl" colspan="2">Cliente</td><td class="lbl" colspan="2">COT / Orden de compra</td></tr>
-      <tr><td colspan="2">${esc(v.cliente)}</td><td colspan="2">${esc(v.cot)}</td></tr>
+      <tr><td colspan="2">${esc(v.cliente)}</td><td colspan="2">${esc(cotFormato(v))}</td></tr>
       <tr><td class="lbl" colspan="2">Descripción del proyecto</td><td class="lbl">Fecha salida</td><td class="lbl">Fecha regreso</td></tr>
       <tr><td colspan="2">${esc(v.servicio)}</td><td>${fmtFecha(v.inicio)}</td><td>${fmtFecha(v.fin)}</td></tr>
       <tr><td class="lbl">OS No.</td><td>${esc(v.os)}</td><td class="lbl">${L.descuentos.length ? 'Anticipo para este viaje' : 'Total anticipos'}</td><td class="lbl">Total viáticos</td></tr>
@@ -1379,7 +1387,9 @@ async function agregarHojaCortes(zip, v) {
 // (caso Sebastián: inicio 26/10 por una factura de octubre que ya borró; sus facturas son de noviembre). Sin facturas, la fecha de inicio.
 const fechaMes = v => (v.gastos || []).map(g => g && g.fecha).filter(f => /^\d{4}-\d{2}-\d{2}/.test(f || '') && (!v.inicio || f >= v.inicio) && (!v.fin || f <= v.fin)).sort()[0]?.slice(0, 10) || v.inicio;
 const mesDe = v => { const d = parseISO(fechaMes(v)); return d ? MESES_L[d.getMonth()] + ' ' + d.getFullYear() : ''; };
-const nombreArchivoViaje = v => esServ(v) ? `Servicios diarios ${v.trabajador || ''} ${mesDe(v)}`.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() : `COT_${(v.cot || 'sin-cot').replace(/[^\w.-]+/g, '_')} ${v.cliente || ''} - ${v.servicio || 'viaticos'}`.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
+// 1.84: la visita no tiene COT; la fecha en el nombre evita que dos visitas a la misma empresa queden en la misma carpeta
+const nombreVisita = v => `${VISITA} ${v.inicio || ''} ${v.cliente || ''}${visDetalle(v) ? ' - ' + visDetalle(v) : ''}`.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+const nombreArchivoViaje = v => esServ(v) ? `Servicios diarios ${v.trabajador || ''} ${mesDe(v)}`.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() : esVisita(v) ? nombreVisita(v) : `COT_${(v.cot || 'sin-cot').replace(/[^\w.-]+/g, '_')} ${v.cliente || ''} - ${v.servicio || 'viaticos'}`.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
 /* Libro aparte, solo con el resumen de todos los cortes y el total del proyecto */
 async function excelResumenCortes(v, soloGenerar) {
   const JSZip = await cargarScript('vendor/jszip.min.js', 'JSZip'), z = new JSZip();
@@ -1399,7 +1409,7 @@ async function excelResumenCortes(v, soloGenerar) {
   await entregarArchivo(blob, nombre);
 }
 /* Carpeta del proyecto en Drive: siempre se usa cuando el viaje tiene cortes (sin subcarpetas) */
-const carpetaProyecto = v => esServ(v) ? `Servicios diarios - ${v.trabajador || 'sin nombre'} - ${mesDe(v)}`.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) : `COT ${v.cot || 'sin COT'} ${v.cliente || ''}${v.servicio ? ' - ' + v.servicio : ''}`.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+const carpetaProyecto = v => esServ(v) ? `Servicios diarios - ${v.trabajador || 'sin nombre'} - ${mesDe(v)}`.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) : esVisita(v) ? nombreVisita(v) : `COT ${v.cot || 'sin COT'} ${v.cliente || ''}${v.servicio ? ' - ' + v.servicio : ''}`.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
 /* Legalización final con cortes: lo que falta se vuelve el último corte, y se sube un Excel aparte con el resumen */
 async function enviarFinalCortes() {
   if (!enAndroidGoogle()) { toast('Subir a Drive requiere iniciar sesión con Google'); return; }
@@ -3531,41 +3541,42 @@ function comprimirFoto(file) {
 /* ---------- Viajes ---------- */
 
 /* ---------- Datos del viaje: se piden al crear un viaje y se avisa si faltan ---------- */
-const NV_CAMPOS = { trabajador: 'Trabajador', cedula: 'Cédula', cliente: 'Cliente', servicio: 'Proyecto / servicio', cot: 'COT', os: 'OS', ciudad: 'Ciudad', inicio: 'Fecha de inicio', fin: 'Fecha de fin', centroCosto: 'Centro de costo' };
-function camposObligatorios(sv, form) { const l = sv ? ['trabajador', 'cedula', 'inicio'] : ['trabajador', 'cedula', 'cliente', 'servicio', ...(form && !esComercialId(miRol()) ? ['cot', 'os'] : []), 'ciudad', 'inicio']; if (centrosCosto().length) l.push('centroCosto'); return l; }
+const NV_CAMPOS = { trabajador: 'Trabajador', cedula: 'Cédula', cliente: 'Cliente', servicio: 'Proyecto / servicio', cot: 'COT', os: 'OS', ciudad: 'Ciudad', inicio: 'Fecha de inicio', fin: 'Fecha de fin', centroCosto: 'Centro de costo', motivo: 'Motivo de la visita', contacto: 'Persona de contacto' };
+const NV_VISITA = ['trabajador', 'cedula', 'cliente', 'motivo', 'ciudad', 'inicio'];
+function camposObligatorios(sv, form, vis) { if (vis) return [...NV_VISITA]; const l = sv ? ['trabajador', 'cedula', 'inicio'] : ['trabajador', 'cedula', 'cliente', 'servicio', ...(form && !esComercialId(miRol()) ? ['cot', 'os'] : []), 'ciudad', 'inicio']; if (centrosCosto().length) l.push('centroCosto'); return l; }
 function faltanDatos(v, sv = esServ(v), form = false) {
-  const f = camposObligatorios(sv, form).filter(k => !String(v[k] || '').trim()).map(k => NV_CAMPOS[k]);
+  const f = camposObligatorios(sv, form, esVisita(v)).filter(k => !String(v[k] || '').trim()).map(k => NV_CAMPOS[k]);
   if (!form && v.inicio && v.fin && v.fin < v.inicio) f.push('la fecha de fin es antes del inicio');
   return f;
 }
 let NV = null;
 function abrirFormViaje(tipo, v) { // 1.71: sin fecha de fin
   const P = S.perfil || {}, ult = [...S.viajes].reverse().find(x => x.trabajador) || {};
-  NV = v ? { editar: v.id, tipo: esServ(v) ? 'servicios' : 'proyecto', ...Object.fromEntries(Object.keys(NV_CAMPOS).map(k => [k, v[k] || ''])), os: esServ(v) ? '' : v.os || '' }
-    : { editar: '', tipo, trabajador: P.trabajador || ult.trabajador || (perfil() || {}).nombre || '', cedula: P.cedula || ult.cedula || '', cliente: '', servicio: '', cot: '', os: '', ciudad: '', inicio: todayISO(), fin: todayISO(), centroCosto: '', antValor: '', antDestino: 'empleado', antFecha: todayISO() };
+  NV = v ? { editar: v.id, tipo: esServ(v) ? 'servicios' : esVisita(v) ? 'visita' : 'proyecto', ...Object.fromEntries(Object.keys(NV_CAMPOS).map(k => [k, v[k] || ''])), os: esServ(v) ? '' : v.os || '' }
+    : { editar: '', tipo, trabajador: P.trabajador || ult.trabajador || (perfil() || {}).nombre || '', cedula: P.cedula || ult.cedula || '', cliente: '', servicio: '', cot: '', os: '', ciudad: '', inicio: todayISO(), fin: todayISO(), centroCosto: '', motivo: '', contacto: '', antValor: '', antDestino: 'empleado', antFecha: todayISO() };
   NV.pideFijos = ['trabajador', 'cedula'].filter(k => !String(NV[k] || '').trim()); // 1.39: nombre y cédula son fijos (del perfil); solo se piden si faltan
   pintarFormViaje(true);
 }
 function pintarFormViaje(anim) {
-  const n = NV, sv = n.tipo === 'servicios', req = camposObligatorios(sv, true), pf = n.pideFijos || [];
+  const n = NV, sv = n.tipo === 'servicios', vis = esVisita(n), req = camposObligatorios(sv, true, vis), pf = n.pideFijos || [];
   const f = (k, l, t = 'text', extra = '') => `<label class="field"><span>${l}${req.includes(k) ? ' *' : ''}</span><input type="${t}" data-nv="${k}" value="${esc(n[k] || '')}" ${extra}></label>`;
   $('#sheet').innerHTML = `<div class="sheet-back" data-close="1"><form class="sheet ${anim ? 'anim' : ''}" id="nv-form" autocomplete="off">
-    <div class="sheet-head"><h3>${n.editar ? 'Datos del viaje' : sv ? 'Nueva legalización de servicios' : 'Nuevo viaje'}</h3><button type="button" class="x" data-close="1" aria-label="Cerrar">×</button></div>
+    <div class="sheet-head"><h3>${n.editar ? vis ? 'Datos de la visita' : 'Datos del viaje' : vis ? 'Nueva visita comercial' : sv ? 'Nueva legalización de servicios' : 'Nuevo viaje'}</h3><button type="button" class="x" data-close="1" aria-label="Cerrar">×</button></div>
     <div class="form">
       <p class="hint" style="margin:0">${n.editar ? 'Cambie los datos del viaje. Los campos con * son obligatorios.' : 'Llene los datos antes de registrar gastos. Los campos con * son obligatorios.'}</p>
       ${pf.length ? `<div class="grid2">${pf.includes('trabajador') ? f('trabajador', 'Su nombre') : ''}${pf.includes('cedula') ? f('cedula', 'Su cédula', 'text', 'inputmode="numeric"') : ''}</div>` : `<div class="hint" style="margin:0">👤 ${esc(n.trabajador)} · C.C. ${esc(n.cedula)}</div>`}
-      ${sv ? '' : cliCampo('Cliente / Empresa' + (req.includes('cliente') ? ' *' : ''), `<input type="text" data-nv="cliente" data-cli value="${esc(n.cliente || '')}">`) + f('servicio', 'Proyecto / servicio', 'text', 'list="dl-proyectos"')}
-      ${sv ? '' : `<div class="grid2">${f('cot', 'COT / Orden de compra')}${f('os', 'OS No.')}</div>`}
+      ${sv ? '' : cliCampo((vis ? 'Empresa que visita' : 'Cliente / Empresa') + (req.includes('cliente') ? ' *' : ''), `<input type="text" data-nv="cliente" data-cli value="${esc(n.cliente || '')}">`) + (vis ? f('motivo', 'Motivo de la visita') + f('contacto', 'Persona de contacto (opcional)') : f('servicio', 'Proyecto / servicio', 'text', 'list="dl-proyectos"'))}
+      ${sv || vis ? '' : `<div class="grid2">${f('cot', 'COT / Orden de compra')}${f('os', 'OS No.')}</div>`}
       ${f('ciudad', 'Ciudad')}
-      ${f('inicio', 'Fecha inicio', 'date')}
+      ${f('inicio', vis ? 'Fecha de la visita' : 'Fecha inicio', 'date')}
       <p class="hint" style="margin:0">📅 La fecha de fin la pone la app el día en que haga un corte de mes o envíe la legalización a revisión.</p>
-      ${centrosCosto().length ? `<label class="field"><span>Centro de costo *</span><select data-nv="centroCosto"><option value="">— Elija el centro de costo —</option>${[...new Set([...centrosCosto(), ...(n.centroCosto ? [n.centroCosto] : [])])].map(c => `<option ${c === n.centroCosto ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>` : ''}
+      ${!vis && centrosCosto().length ? `<label class="field"><span>Centro de costo *</span><select data-nv="centroCosto"><option value="">— Elija el centro de costo —</option>${[...new Set([...centrosCosto(), ...(n.centroCosto ? [n.centroCosto] : [])])].map(c => `<option ${c === n.centroCosto ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>` : ''}
       ${n.editar ? '' : `<div class="field ant-box"><span>Anticipo (opcional, puede agregar más después en Viaje)</span>
         <div class="grid2"><label class="field"><span>Valor</span><input inputmode="numeric" data-money data-nv="antValor" value="${n.antValor ? Number(n.antValor).toLocaleString('es-CO') : ''}" placeholder="$ 0"></label><label class="field"><span>Fecha</span><input type="date" data-nv="antFecha" value="${esc(n.antFecha)}"></label></div>
         <div class="seg" role="group">${Object.entries(DEST_ANT).map(([k, [ic, tx]]) => `<button type="button" data-act="nv-destino" data-d="${k}" aria-pressed="${n.antDestino === k}">${ic} ${tx}</button>`).join('')}</div></div>`}
       ${vListasSug()}
       <div class="note" id="nv-falta" ${faltanDatos(n, sv, true).length ? '' : 'hidden'}>Falta: ${esc(faltanDatos(n, sv, true).join(', '))}</div>
-      <button class="btn primary block" type="submit" id="nv-ok" ${faltanDatos(n, sv, true).length ? 'disabled' : ''}>${n.editar ? 'Guardar datos' : sv ? 'Crear legalización' : 'Crear viaje'}</button>
+      <button class="btn primary block" type="submit" id="nv-ok" ${faltanDatos(n, sv, true).length ? 'disabled' : ''}>${n.editar ? 'Guardar datos' : sv ? 'Crear legalización' : vis ? 'Crear visita' : 'Crear viaje'}</button>
     </div></form></div>`;
 }
 function nvRevisar() { const l = faltanDatos(NV, NV.tipo === 'servicios', true), b = $('#nv-ok'), m = $('#nv-falta'); if (b) b.disabled = !!l.length; if (m) { m.hidden = !l.length; m.textContent = 'Falta: ' + l.join(', '); } }
@@ -3573,6 +3584,7 @@ async function guardarFormViaje() {
   const n = NV; if (!n || faltanDatos(n, n.tipo === 'servicios', true).length) return;
   const datos = {}; for (const k of [...Object.keys(NV_CAMPOS), 'os']) if (k in n) datos[k] = String(n[k] || '').trim();
   if (n.tipo === 'servicios') { delete datos.cliente; delete datos.servicio; delete datos.cot; delete datos.os; }
+  if (n.tipo === 'visita') { datos.servicio = visServicio(datos); if (!n.editar) datos.tipo = 'visita'; } else { delete datos.motivo; delete datos.contacto; }
   { const ant = n.editar && (S.viajes.find(x => x.id === n.editar) || {}).cliente; if (datos.cliente && datos.cliente !== ant) datos.cliente = cliNombre(datos.cliente); } // 1.77: sin repetidos; si no lo cambió, queda como estaba
   let v;
   delete datos.fin; if (!n.editar) datos.fin = datos.inicio;
@@ -3600,7 +3612,7 @@ function vjAcciones(x) {
   if (!ed && !bo) return '';
   return `<div class="vj-acc">${ed ? `<button class="btn" data-act="vj-editar" data-id="${x.id}">✏️ Editar</button>` : ''}${bo ? `<button class="btn danger" data-act="vj-borrar" data-id="${x.id}">🗑 Eliminar</button>` : ''}</div>`;
 }
-function filaViajeBtn(x, I, ap) { return `<button class="item ${x.id === S.activo ? 'on' : ''}" data-trip="${x.id}"><span class="t">${esServ(x) ? '🧰 ' + SERV + (x.trabajador ? ' · ' + esc(x.trabajador.split(' ')[0]) : '') + ' · ' + fmtFecha(x.inicio) + '</span><span hidden>' : ''}${esc(x.cliente || 'Sin nombre')}${x.cot ? ' · COT ' + esc(x.cot) : ''}</span><span class="a num">${fmtCOP(I.gastado)}</span><span class="s">${esc(x.servicio)} · ${fmtFecha(x.inicio)}–${fmtFecha(x.fin)}</span><span class="s" style="text-align:right">${x.gastos.length} gastos</span><span class="s" style="grid-column:1/-1;margin-top:3px">${ap ? `<span class="chip ${REV.aprobado[1]}">✔ APROBADA</span> <span style="margin-left:4px">el ${fmtFH(fechaAprob(x)).slice(0, 10)}</span>${x.revision && x.revision.nc && x.revision.nc.num ? ' · 🧾 Nota contable ' + esc(x.revision.nc.num) : ''}${(x.cortes || []).length ? ` · ${x.cortes.length} cortes` : ''}` : chipRev(x) + (x.revision ? ' <span style="margin-left:4px">' + fmtFH(x.revision.fecha) + '</span>' : '')}</span></button>`; }
+function filaViajeBtn(x, I, ap) { return `<button class="item ${x.id === S.activo ? 'on' : ''}" data-trip="${x.id}"><span class="t">${esServ(x) ? '🧰 ' + SERV + (x.trabajador ? ' · ' + esc(x.trabajador.split(' ')[0]) : '') + ' · ' + fmtFecha(x.inicio) + '</span><span hidden>' : ''}${esVisita(x) ? '🤝 ' : ''}${esc(x.cliente || 'Sin nombre')}${x.cot ? ' · COT ' + esc(x.cot) : ''}</span><span class="a num">${fmtCOP(I.gastado)}</span><span class="s">${esc(x.servicio)} · ${fmtFecha(x.inicio)}–${fmtFecha(x.fin)}</span><span class="s" style="text-align:right">${x.gastos.length} gastos</span><span class="s" style="grid-column:1/-1;margin-top:3px">${ap ? `<span class="chip ${REV.aprobado[1]}">✔ APROBADA</span> <span style="margin-left:4px">el ${fmtFH(fechaAprob(x)).slice(0, 10)}</span>${x.revision && x.revision.nc && x.revision.nc.num ? ' · 🧾 Nota contable ' + esc(x.revision.nc.num) : ''}${(x.cortes || []).length ? ` · ${x.cortes.length} cortes` : ''}` : chipRev(x) + (x.revision ? ' <span style="margin-left:4px">' + fmtFH(x.revision.fecha) + '</span>' : '')}</span></button>`; }
 function abrirViajes(vista) {
   if (vista) vjBorrando = '';
   if (modoAdmin) { ponerModoAdmin(false); render(); return; }
@@ -3703,7 +3715,7 @@ async function agregarHojaSoportes(zip, gs, vv) {
   const c = (ref, s, v) => typeof v === 'number' ? `<c r="${ref}" s="${s}"><v>${v}</v></c>` : `<c r="${ref}" s="${s}" t="inlineStr"><is><t xml:space="preserve">${xesc(v)}</t></is></c>`;
   let rows = `<row r="1" ht="40" customHeight="1">${c('B1', 168, 'SOPORTES FOTOGRÁFICOS DE FACTURAS')}${['C', 'D', 'E', 'F', 'G', 'H'].map(x => `<c r="${x}1" s="168"/>`).join('')}</row>`;
   const v = vv || viaje();
-  rows += `<row r="2">${c('B2', 171, `${v.cliente || ''} · COT ${v.cot || ''} · ${v.servicio || ''} · ${v.trabajador || ''}`)}</row>`;
+  rows += `<row r="2">${c('B2', 171, `${v.cliente || ''} · ${esVisita(v) && !v.cot ? VISITA : 'COT ' + (v.cot || '')} · ${v.servicio || ''} · ${v.trabajador || ''}`)}</row>`;
   const heads = ['Fila en Control de Gastos', 'Fecha', 'Concepto / Subconcepto', 'Proveedor', 'Valor COP', 'N° Factura', 'Foto de la factura'];
   rows += `<row r="3" ht="30" customHeight="1">${heads.map((h, i) => c('BCDEFGH'[i] + '3', 23, h)).join('')}</row>`;
   let anchors = '', rels = '', ct = '';
@@ -3781,7 +3793,7 @@ async function exportarExcel(soloGenerar, vx) {
   const p1 = 'xl/worksheets/sheet1.xml', h1 = hojaXML(await zip.file(p1).async('string'));
   const num = x => (x === '' || x == null || isNaN(Number(x))) ? x : Number(x);
   h1.set('C2', v.trabajador); h1.set('C3', v.cedula); h1.set('C4', v.cliente); h1.set('C5', v.servicio);
-  h1.set('C6', v.cot); h1.set('C7', v.os); h1.set('C8', v.ciudad);
+  h1.set('C6', cotFormato(v)); h1.set('C7', v.os); h1.set('C8', v.ciudad);
   h1.set('I2', serial(v.inicio)); h1.set('I3', serial(v.fin)); h1.set('I4', Number(v.anticipo) || 0);
   { // Anticipos por destino (del proyecto; en un corte el total de I4 es el anticipo del corte)
     const ta = totalesAnticipo(S.viajes.find(x => x.id === v.id) || v), pr = v._corte || v._final ? ' (proyecto)' : '';
@@ -3888,12 +3900,16 @@ async function exportarExcel(soloGenerar, vx) {
     const l = L.lineas[i], r = 23 + i;
     h4.set('B' + r, l ? l.d : '', true); h4.set('F' + r, l ? l.f : '', true); h4.set('G' + r, l ? l.n : '', true); h4.set('I' + r, l ? l.t : '', true);
   }
-  [['F10', v.trabajador], ['H10', v.cedula], ['B13', v.cliente], ['F13', v.cot], ['B15', v.servicio], ['F15', serial(v.inicio)], ['H15', serial(v.fin)], ['C16', v.os], ['F17', L.anticipo], ['H17', L.total], ['K42', [L.aviso, ...movimientosAnt(S.viajes.find(x => x.id === v.id) || v).filter(a => a.mov !== 'usado' || v._corte).map(a => a.nota + ': ' + fmtCOP(Math.abs(a.valor)))].join(' · ')]].forEach(([r, x]) => h4.set(r, num(x), true));
+  [['F10', v.trabajador], ['H10', v.cedula], ['B13', v.cliente], ['F13', cotFormato(v)], ['B15', v.servicio], ['F15', serial(v.inicio)], ['H15', serial(v.fin)], ['C16', v.os], ['F17', L.anticipo], ['H17', L.total], ['K42', [L.aviso, ...movimientosAnt(S.viajes.find(x => x.id === v.id) || v).filter(a => a.mov !== 'usado' || v._corte).map(a => a.nota + ': ' + fmtCOP(Math.abs(a.valor)))].join(' · ')]].forEach(([r, x]) => h4.set(r, num(x), true));
   { const f = foEnc(); h4.set('I3', f.codigo); h4.set('I4', 'Versión ' + f.version); /* casilla angosta: la fecha del formato sale en la vista de la app y el PDF */ }
   h4.set('H7', num(v.consecutivo)); h4.set('G7', ''); h4.set('F18', v.efectivo === '' || v.efectivo == null ? '' : Number(v.efectivo));
   if (SOLO_VALORES) { L.lineas.forEach((l, i) => h4.set('K' + (22 + i), l.d)); if (!L.lineas.length) h4.set('K22', ''); h4.aplanar(); }
   if (conDesc) h4.set('B17', 'ANTICIPO PARA ESTE VIAJE');
-  zip.file(p4, h4.xml());
+  { // 1.84: si el motivo de la visita no cabe en las 2 líneas de "Descripción del proyecto", la fila crece
+    let x4 = h4.xml(); const nl = esVisita(v) ? lineasTexto(v.servicio || '', 37) : 1;
+    if (nl > 2) x4 = x4.replace(/<row [^>]*r="15"[^>]*>/, m => m.replace(/ ht="[^"]*"/, ` ht="${nl * 14.25}"`));
+    zip.file(p4, x4);
+  }
   if (conDesc) await descuentosEnExcel(zip, L);
   await firmaEnExcel(zip);
   { const r = v.revision; if (r && r.estado === 'aprobado' && r.firmaAprob) { if (r.rev) await firmaRevisadoEnExcel(zip, r.firmaAprob, `Revisó: ${r.aprobNombre || r.por || ''} · ${fmtFH(r.fecha).slice(0, 10)}`, r.cons); else await firmaAprobadoEnExcel(zip, r.firmaAprob, `Aprobó: ${r.aprobNombre || r.por || ''} · ${fmtFH(r.fecha).slice(0, 10)}`); } if (r && r.estado === 'aprobado' && r.nc && r.nc.num) await notaContableEnExcel(zip, r.nc); }
@@ -4031,7 +4047,7 @@ async function restaurar() {
 }
 
 function imprimir() {
-  const v = viaje(), t = `Legalizacion COT ${v.cot || ''} ${v.cliente || ''}`.trim();
+  const v = viaje(), t = `Legalizacion ${esVisita(v) && !v.cot ? VISITA : 'COT ' + (v.cot || '')} ${v.cliente || ''}`.trim();
   if (window.Android && Android.print) { if (tab !== 'legal') { tab = 'legal'; render(); } setTimeout(() => Android.print(t), 150); return; }
   if (inIframe) { toast('Para imprimir o guardar PDF use la app instalada'); return; }
   window.print();
@@ -4963,7 +4979,7 @@ async function pdfsDelViaje(v, carpetaId) {
   const fs = (await GW.api('GET', `${DRIVE}?${GW.TODAS}&pageSize=100&orderBy=${encodeURIComponent('modifiedTime desc')}&fields=files(id,name,ownedByMe,appProperties)&q=${encodeURIComponent(q)}`)).files || [];
   const marca = f => (f.appProperties || {}).viajeVivoPdf || '', deOtro = f => S.viajes.some(x => x.id !== v.id && x.driveVivo && x.driveVivo.pdfId === f.id);
   const solo = !v.revision && !cortesDe(v).length && !S.viajes.some(x => x.id !== v.id && ((x.driveVivo && x.driveVivo.carpetaId === carpetaId) || carpetaProyecto(x) === carpetaProyecto(v)));
-  const suyos = fs.filter(f => marca(f) === v.id), viejos = fs.filter(f => solo && !marca(f) && f.ownedByMe && !deOtro(f) && /^(COT_|Servicios diarios ).* - Facturas( \(\d+\))?\.pdf$/.test(f.name));
+  const suyos = fs.filter(f => marca(f) === v.id), viejos = fs.filter(f => solo && !marca(f) && f.ownedByMe && !deOtro(f) && /^(COT_|Servicios diarios |Visita comercial ).* - Facturas( \(\d+\))?\.pdf$/.test(f.name));
   return [...suyos, ...viejos];
 }
 // Pone al día la carpeta, el Excel y el PDF de un viaje. Devuelve true si cambió v.driveVivo.
@@ -5835,7 +5851,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.83 (24/12/2026)';
+const APP_VERSION = '1.84 (25/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -5956,7 +5972,7 @@ async function guardarDatosPersonales() {
 /* v97: el administrador busca en la carpeta de viáticos las carpetas de viajes que ya no existen en la app (de nadie)
    y escoge cuáles mandar a la papelera. Nunca se borra nada sin que él lo confirme. */
 const LIMP = { estado: '', lista: [], sel: {}, msg: '', ok: false };
-const esCarpetaApp = n => /^COT /.test(n) || /^Servicios diarios - /.test(n);
+const esCarpetaApp = n => /^COT /.test(n) || /^Servicios diarios - /.test(n) || /^Visita comercial \d{4}-/.test(n);
 async function limpEsperarDatos() {
   cursoIniciar(); const t0 = Date.now();
   while (Date.now() - t0 < 20000) {
@@ -5978,6 +5994,7 @@ async function limpBuscar() {
     // Resúmenes de cada persona (por si alguien aún no ha pasado sus datos a la base central): se protege todo lo que empiece igual
     const pref = [];
     for (const [e, u] of Object.entries(CURSO.usr || {})) for (const y of u.viajes || []) {
+      if (y.cliente) pref.push(nombreVisita({ inicio: y.inicio, cliente: y.cliente }));
       if (y.cot || y.cliente) pref.push(`COT ${y.cot || 'sin COT'} ${y.cliente || ''}`.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim());
     }
     // v112: con carpeta común se revisan las carpetas de cada año
@@ -7397,14 +7414,14 @@ async function cursoArchivar(id, si) {
 }
 const estGasto = (v, g) => { const k = g.corte ? (v.cortes || []).find(c => c.id === g.corte) : null, r = (k && k.revision) || v.revision; return r && r.estado ? r.estado : 'sin'; };
 const EST_TXT = { sin: 'Sin enviar', enviado: 'Enviada', aprobado: 'Aprobada', devuelto: 'Devuelta' };
-/* 1.64 (pedido de Andres): Proyectos en curso se filtra por estado y por tipo (proyecto o servicios diarios).
+/* 1.64 (pedido de Andres): Proyectos en curso se filtra por estado y por tipo (proyecto, servicios diarios o, desde la 1.84, visitas comerciales).
    El estado sale de la legalización de la base central: el viaje de la persona solo cambia cuando ella abre la app. */
 const CU_EST = [['todas', 'Todas'], ['sin', 'Sin enviar'], ['enviado', 'Enviadas'], ['devuelto', 'Devueltas'], ['aprobado', 'Aprobadas'], ['cerrado', 'Cerradas']];
-const CU_TIPO = [['', 'Todos'], ['pro', 'Proyectos'], ['serv', SERV]];
+const CU_TIPO = [['', 'Todos'], ['pro', 'Proyectos'], ['serv', SERV], ['vis', 'Visitas']];
 const CU_CHIP = { sin: ['SIN ENVIAR', ''], enviado: ['ENVIADA', 'st-SIS'], devuelto: ['DEVUELTA', 'st-PENDIENTE'], aprobado: ['APROBADA', 'st-LEGALIZADO'], cerrado: ['CERRADA', 'st-LEGALIZADO'] };
 const cuFiltroEst = () => CURSO.fE || (cursoTodo() ? 'todas' : 'sin');
 const cuPasaEst = (est, f) => f === 'todas' || est === f || (f === 'sin' && est === 'devuelto'); // una devuelta también está sin enviar
-const cuPasaTipo = (v, f) => !f || (f === 'serv') === esServ(v);
+const cuPasaTipo = (v, f) => !f || f === (esServ(v) ? 'serv' : esVisita(v) ? 'vis' : 'pro');
 function cuFichas() { // legalizaciones de cada viaje, de la más nueva a la más vieja
   const m = new Map(); for (const f of ADM.fichas || []) { const k = duenoFicha(f) + '|' + (f.d.viajeId || f.p.viajeId), l = m.get(k); if (l) l.push(f); else m.set(k, [f]); } return m;
 }
@@ -8995,7 +9012,7 @@ async function solAplicarAprobada(x) {
     if (!v) {
       const dest = d.viajeId && S.viajes.find(y => y.id === d.viajeId);
       v = dest && !viajeBloqueado(dest) ? dest : null;
-      if (!v) { v = nuevoViaje({ id: solViajeId(x), trabajador: d.responsable || '', cedula: d.cedula || '', cliente: d.cliente || '', servicio: d.servicio || '', cot: d.cot || '', os: d.os || '', ciudad: d.ciudad || '', inicio: d.inicio || todayISO(), fin: d.fin || d.inicio || todayISO(), centroCosto: d.centroCosto || '', anticipos: [] }); S.viajes.push(v); nuevo = true; }
+      if (!v) { v = nuevoViaje({ id: solViajeId(x), trabajador: d.responsable || '', cedula: d.cedula || '', cliente: d.cliente || '', servicio: d.servicio || '', cot: d.cot || '', os: d.os || '', ciudad: d.ciudad || '', inicio: d.inicio || todayISO(), fin: d.fin || d.inicio || todayISO(), centroCosto: d.centroCosto || '', anticipos: [] }); if (d.com) Object.assign(v, { tipo: 'visita', motivo: d.motivo || d.servicio || '', contacto: d.contacto || '' }, { servicio: visServicio({ motivo: d.motivo || d.servicio, contacto: d.contacto }) }); S.viajes.push(v); nuevo = true; }
       const ants = anticiposDe(v);
       if (total > 0 && !ants.some(a => a.sol === x._id)) ants.push({ id: 'a' + solViajeId(x), fecha: String(x.decididoEn || '').slice(0, 10) || todayISO(), valor: total, destino: d.destino === 'tarjeta' ? 'tarjeta' : 'empleado', nota: 'Solicitud de viáticos ' + (x.consecutivo || ''), sol: x._id });
       v.solicitud = { id: x._id, consecutivo: x.consecutivo || '', lineas: lin.map(a => ({ c: a.c, det: a.det || '', v: Number(a.v) || 0, n: Number(a.n) || 0 })), total, aprobada: x.decididoEn || '', por: x.decididoPor || '' };
@@ -9023,7 +9040,7 @@ async function solSubirDrive(x) {
 
 /* ---------- Formulario del trabajador ---------- */
 function solNuevoForm(base) {
-  const v = viaje(), p = perfil(), usarViaje = v && !viajeBloqueado(v) && !esServ(v) && !v.solicitud && !v.gastos.length && (v.cliente || v.cot);
+  const v = viaje(), p = perfil(), usarViaje = v && !viajeBloqueado(v) && !esServ(v) && !esVisita(v) && !v.solicitud && !v.gastos.length && (v.cliente || v.cot);
   const ini = usarViaje ? v.inicio : todayISO(), fin = usarViaje ? v.fin : todayISO(), dias = solDias(ini, fin);
   const f = Object.assign({ id: '', ciudad: usarViaje ? v.ciudad || '' : '', fecha: todayISO(), responsable: (S.perfil && S.perfil.trabajador) || (p && p.nombre) || '', cedula: (S.perfil && S.perfil.cedula) || '',
     cliente: usarViaje ? v.cliente || '' : '', cot: usarViaje ? v.cot || '' : '', servicio: usarViaje ? v.servicio || '' : '', os: usarViaje ? v.os || '' : '', inicio: ini, fin, centroCosto: usarViaje ? v.centroCosto || '' : '',
@@ -9060,7 +9077,7 @@ function solFalta(f) {
   if (!f.lineas.some(a => a.c && Number(a.v) > 0 && Number(a.n) > 0)) l.push('al menos un concepto con valor y días');
   return l;
 }
-const solViajesElegibles = () => S.viajes.filter(v => !viajeBloqueado(v) && !esServ(v) && !v.solicitud);
+const solViajesElegibles = () => S.viajes.filter(v => !viajeBloqueado(v) && !esServ(v) && !esVisita(v) && !v.solicitud);
 function vSolForm() {
   if (SOL.form.com) return vSolFormCom();
   const f = SOL.form, dias = solDias(f.inicio, f.fin), tot = solTotalLin(f.lineas), falta = solFalta(f), prev = f.id ? SOL.mias[correoActual() + '__' + f.id] : null;
@@ -9123,7 +9140,7 @@ function vSolFormCom() {
     </details>
     <div class="note" id="sf-falta" ${falta.length ? '' : 'hidden'}>Falta: ${esc(falta.join(', '))}</div>
     <button class="btn primary block" data-act="sol-enviar" id="sf-ok" ${falta.length || SOL.enviando ? 'disabled' : ''}>${SOL.enviando ? '<span class="spin"></span> Enviando…' : prev ? 'Reenviar a aprobación' : 'Enviar a aprobación'}</button>
-    <p class="hint" style="margin:0">Cuando la aprueben, se crea el viaje con estos datos${tot ? ' y el anticipo' : ''}. Si no pide anticipo, quien aprueba lo puede poner con <b>Ajustar valores</b>.</p>
+    <p class="hint" style="margin:0">Cuando la aprueben, se crea la visita comercial con estos datos${tot ? ' y el anticipo' : ''}. Si no pide anticipo, quien aprueba lo puede poner con <b>Ajustar valores</b>.</p>
   </div>`;
 }
 function solPintarTotales() {
@@ -9770,7 +9787,7 @@ document.addEventListener('click', async e => {
     case 'restore': restaurar(); break;
     case 'trips': abrirViajes(viaje() && legAprobada(viaje()) ? 'aprob' : 'curso'); break;
     case 'new-trip': cerrarMenu(); hojaNuevoViaje(); break;
-    case 'new-trip-tipo': abrirFormViaje(t.dataset.v === 'servicios' ? 'servicios' : 'proyecto'); break;
+    case 'new-trip-tipo': abrirFormViaje(['servicios', 'visita'].includes(t.dataset.v) ? t.dataset.v : 'proyecto'); break;
     case 'nv-destino': NV.antDestino = t.dataset.d; document.querySelectorAll('[data-act="nv-destino"]').forEach(b => b.setAttribute('aria-pressed', b.dataset.d === NV.antDestino)); break;
     case 'nv-completar': if (viajeBloqueado(viaje())) { toast('La legalización está enviada: no se puede modificar'); break; } abrirFormViaje(null, viaje()); break;
     case 'x-desactivado-tipo-viaje': { const v = viaje(), si = t.dataset.v === 'servicios'; if (si === esServ(v)) break; hacerServicios(v, si); await guardar(); render(); toast(si ? 'Ahora es una legalización de servicios diarios' : 'Ahora es una legalización de proyecto'); break; }

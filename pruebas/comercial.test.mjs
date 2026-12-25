@@ -68,8 +68,8 @@ await pr.evaluate(id => { ponerModoAdmin(true); ADM.vista = 'leg'; ADM.tipo = 's
 await pr.evaluate(() => solDecidir('aprobado')); await pr.waitForTimeout(1500);
 x = await sol(idC); t('aprobada', x.estado === 'aprobado');
 await pc.waitForFunction(id => S.viajes.some(v => v.solicitud && v.solicitud.id === id), idC, { timeout: 15000 }).catch(() => {});
-const vj = await pc.evaluate(id => { const v = S.viajes.find(v => v.solicitud && v.solicitud.id === id); return v && { cliente: v.cliente, servicio: v.servicio, ciudad: v.ciudad, inicio: v.inicio, ant: anticiposDe(v).map(a => a.valor) }; }, idC);
-t('a Carlos se le creó el viaje con sus datos y el anticipo', vj && vj.cliente === 'Colombina La Paila' && vj.servicio === 'Visita Planta Blandos - Leandro Muñoz' && vj.ciudad === 'La Paila' && vj.ant.join() === '80000', JSON.stringify(vj));
+const vj = await pc.evaluate(id => { const v = S.viajes.find(v => v.solicitud && v.solicitud.id === id); return v && { cliente: v.cliente, servicio: v.servicio, ciudad: v.ciudad, inicio: v.inicio, fin: v.fin, tipo: v.tipo, motivo: v.motivo, contacto: v.contacto, ant: anticiposDe(v).map(a => a.valor) }; }, idC);
+t('1.84: a Carlos se le creó la visita comercial con sus datos y el anticipo', vj && vj.cliente === 'Colombina La Paila' && vj.tipo === 'visita' && vj.motivo === 'Visita Planta Blandos' && vj.contacto === 'Leandro Muñoz' && vj.inicio === '2026-12-16' && vj.servicio === 'Visita comercial: Visita Planta Blandos - Leandro Muñoz' && vj.ciudad === 'La Paila' && vj.ant.join() === '80000', JSON.stringify(vj));
 await pc.evaluate(id => { tab = 'solicitudes'; SOL.abierta = id; render(); window.scrollTo(0, 0); }, idC); await shot(pc, '6-aprobada.png');
 t('Comercial: COT y OS no son obligatorias en Nuevo viaje', await pc.evaluate(() => !camposObligatorios(false, true).includes('cot')));
 // 3. Sin anticipo: se aprueba en $0 y el viaje queda sin anticipo
