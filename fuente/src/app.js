@@ -1522,7 +1522,17 @@ async function excelResumenCortes(v, soloGenerar) {
   await entregarArchivo(blob, nombre);
 }
 /* Carpeta del proyecto en Drive: siempre se usa cuando el viaje tiene cortes (sin subcarpetas) */
-const carpetaProyecto = v => esServ(v) ? `Servicios diarios - ${v.trabajador || 'sin nombre'} - ${mesDe(v)}`.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) : esVisita(v) ? nombreVisita(v) : `COT ${v.cot || 'sin COT'} ${v.cliente || ''}${v.servicio ? ' - ' + v.servicio : ''}`.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+/* 1.93 (pedido de Andres): la carpeta de una visita se llama "2026-12-24 Genfar - Hamilton" (fecha, empresa y comercial) y ya no sale "COT sin COT".
+   Las visitas registradas como proyecto antes de la 1.84 (sin COT y con servicio "Visita comercial…") también son visitas para Drive. */
+const nomDrive = s => String(s).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120).trim();
+const visitaVieja = v => !!v && !v.tipo && !v.cot && /^\s*visitas?(\s+comercial(es)?\b|\s*$)/i.test(v.servicio || '');
+const esVisitaDrive = v => esVisita(v) || visitaVieja(v);
+const primerNombre = n => { const x = String(n || '').trim().split(/\s+/)[0].toLowerCase(); return x.charAt(0).toUpperCase() + x.slice(1); };
+const carpetaVisita = v => nomDrive(`${v.inicio || ''} ${(visNombres(v).join(', ') || v.cliente || '').slice(0, 80)}${primerNombre(v.trabajador) ? ' - ' + primerNombre(v.trabajador) : ''}`);
+const carpetaServ = v => nomDrive(`Servicios diarios - ${v.trabajador || 'sin nombre'} - ${mesDe(v)}`);
+// Nombre que tenía hasta la 1.92: para encontrar y renombrar las carpetas que ya existen
+const carpetaVieja = v => esServ(v) ? carpetaServ(v) : esVisita(v) ? nombreVisita(v) : nomDrive(`COT ${v.cot || 'sin COT'} ${v.cliente || ''}${v.servicio ? ' - ' + v.servicio : ''}`);
+const carpetaProyecto = v => esServ(v) ? carpetaServ(v) : (esVisitaDrive(v) ? carpetaVisita(v) : v.cot ? '' : nomDrive([v.cliente, v.servicio].filter(Boolean).join(' - '))) || carpetaVieja(v);
 /* Legalización final con cortes: lo que falta se vuelve el último corte, y se sube un Excel aparte con el resumen */
 async function enviarFinalCortes() {
   if (!enAndroidGoogle()) { toast('Subir a Drive requiere iniciar sesión con Google'); return; }
@@ -2476,9 +2486,9 @@ function rodAbrir(g, v) {
 const rodLetra = i => String.fromCharCode(65 + i);
 function rodPintarPts() {
   const c = $('#rod-pts'), f = ROD.f; if (!c || !f) return; const u = f.pts.length - 1;
-  c.innerHTML = `<div class="card form rod-lista">${f.pts.map((p, i) => `<div class="rod-p"><b class="rod-l">${rodLetra(i)}</b><input data-rod-pt="${i}" autocomplete="off" aria-label="${i === 0 ? 'Salida' : i === u ? 'Destino' : 'Parada'}" placeholder="${i === 0 ? 'Salida: empresa o dirección' : i === u ? 'Destino: empresa o dirección' : 'Parada'}" value="${esc(p ? p.n : '')}">${f.pts.length > 2 ? `<button type="button" class="btn" data-act="rod-quitar" data-i="${i}" aria-label="Quitar ${rodLetra(i)}">×</button>` : ''}<div class="rod-sug" hidden></div></div>`).join('')}
+  c.innerHTML = `<div class="card form rod-lista">${f.pts.map((p, i) => `<div class="rod-p"><b class="rod-l">${rodLetra(i)}</b><input data-rod-pt="${i}" autocomplete="off" aria-label="${i === 0 ? 'Salida' : i === u ? 'Destino' : 'Parada'}" placeholder="${i === 0 ? 'Salida: empresa o dirección' : i === u ? 'Destino: empresa o dirección' : 'Parada'}" value="${esc(p ? p.n : '')}">${i > 1 ? `<button type="button" class="btn" data-act="rod-subir" data-i="${i}" aria-label="Subir ${rodLetra(i)}">↑</button>` : ''}${f.pts.length > 2 ? `<button type="button" class="btn" data-act="rod-quitar" data-i="${i}" aria-label="Quitar ${rodLetra(i)}">×</button>` : ''}<div class="rod-sug" hidden></div></div>`).join('')}
     <div class="row">${f.pts.length < ROD_MAX ? '<button type="button" class="btn" data-act="rod-parada">＋ Agregar parada</button>' : ''}<button type="button" class="btn" data-act="rod-iv" aria-pressed="${f.iv}">${f.iv ? '✔ ' : ''}Ida y vuelta</button></div>
-    <p class="hint" style="margin:0">${f.pts.some(p => !p) ? 'Busque el lugar por su nombre, o toque el mapa para ponerlo.' : 'Si tomó otro camino, agregue una parada por donde pasó.'}</p></div>`;
+    <p class="hint" style="margin:0">${f.pts.some(p => !p) ? 'Busque el lugar por su nombre, o toque el mapa para ponerlo.' : f.pts.length > 2 ? 'Van en el orden en que los visitó. Con ↑ sube un lugar.' : 'Si visitó otro lugar o tomó otro camino, agregue una parada.'}</p></div>`;
 }
 // Lo que cambia con las cuentas: km, valores y el botón
 function rodPintar() {
@@ -2778,7 +2788,8 @@ async function rodClick(t) {
   else if (a === 'rod-nuevo') rodAbrir();
   else if (a === 'rod-editar') { const v = S.viajes.find(x => x.id === t.dataset.v), g = v && v.gastos.find(x => x.id === t.dataset.id); if (g) (bloqueado(g) ? rodVer : rodAbrir)(g, v); }
   else if (a === 'rod-excel') { try { await rodExcel(); } catch (e) { toast('No se pudo hacer el Excel: ' + (e.message || 'error')); } }
-  else if (a === 'rod-parada') { f.pts.splice(f.pts[f.pts.length - 1] ? f.pts.length - 1 : f.pts.length, 0, null); rodCambio(); }
+  else if (a === 'rod-parada') { f.pts.push(null); rodCambio(); } // 1.93 (pedido de Andres): el lugar nuevo va de último, en el orden en que se visita
+  else if (a === 'rod-subir') { const i = Number(t.dataset.i); f.pts.splice(i - 1, 0, ...f.pts.splice(i, 1)); rodCambio(); }
   else if (a === 'rod-quitar') { f.pts.splice(Number(t.dataset.i), 1); rodCambio(); }
   else if (a === 'rod-iv') { f.iv = !f.iv; rodCambio(); }
   else if (a === 'rod-calcular') rodCalcular();
@@ -4946,8 +4957,8 @@ async function carpetaAnio(v) {
 }
 /* 1.85: dentro de cada año, una carpeta por tipo de viaje (pedido de Andres). El tipo sale del viaje; si no se conoce, del nombre de la carpeta o archivo. */
 const CARPETA_PROY = 'Proyectos', CARPETA_VIS = 'Visitas comerciales';
-const tipoPorNombre = n => /^Servicios diarios /.test(n || '') ? SERV : /^Visita comercial /.test(n || '') ? CARPETA_VIS : CARPETA_PROY;
-const tipoCarpeta = (v, nombre) => !v || (nombre && !v.tipo) ? tipoPorNombre(nombre) : esServ(v) ? SERV : esVisita(v) ? CARPETA_VIS : CARPETA_PROY;
+const tipoPorNombre = n => /^Servicios diarios /.test(n || '') ? SERV : /^(Visita comercial |\d{4}-\d{2}-\d{2} .+ - )/.test(n || '') ? CARPETA_VIS : CARPETA_PROY;
+const tipoCarpeta = (v, nombre) => !v || (nombre && !v.tipo) ? tipoPorNombre(nombre) : esServ(v) ? SERV : esVisitaDrive(v) ? CARPETA_VIS : CARPETA_PROY;
 /* Carpeta (año o año/tipo) donde va la carpeta del viaje. Si la del proyecto es de otra persona y sigue suelta en el año, se usa esa hasta que
    la app de su dueño la mueva completa: así los archivos de un mismo proyecto no quedan partidos en dos carpetas. */
 async function lugarComun(v, nombre = v ? carpetaProyecto(v) : '') {
@@ -5028,7 +5039,7 @@ async function migrarComunAhora() {
     const p = (f.parents || [])[0]; if (p) items.push({ ...f, de: p });
   }
   // Año y tipo de cada carpeta: los del viaje que la usa (por id o por nombre); si no se sabe, el año en curso y el tipo que diga el nombre
-  const viajeDe = f => S.viajes.find(x => x.driveVivo && x.driveVivo.carpetaId === f.id) || S.viajes.find(x => carpetaProyecto(x) === f.name) || S.viajes.find(x => x.driveVivo && (x.driveVivo.xlsxId === f.id || x.driveVivo.pdfId === f.id));
+  const viajeDe = f => S.viajes.find(x => x.driveVivo && x.driveVivo.carpetaId === f.id) || S.viajes.find(x => carpetaProyecto(x) === f.name || carpetaVieja(x) === f.name) || S.viajes.find(x => x.driveVivo && (x.driveVivo.xlsxId === f.id || x.driveVivo.pdfId === f.id));
   MIGC.estado = items.length ? 'moviendo' : ''; MIGC.total = items.length; MIGC.hechos = 0; MIGC.omitidos = 0; if (items.length) render();
   const enDest = async (dest, nom) => (await listarHijos(dest, ` and name = '${GW.q(nom)}' and mimeType = '${FOLDER_MIME}'`))[0];
   for (const f of items) {
@@ -5059,6 +5070,50 @@ async function migrarComunAhora() {
   MIGC.estado = items.length ? 'hecho' : ''; MIGC.visto = !items.length;
   DRVST = { estado: MIGC.omitidos ? 'omitidos' : 'ok', comun: cm.id, carpetas: MIGC.hechos, omitidos: MIGC.omitidos, fecha: new Date().toISOString() };
   fbProgramar(); render();
+}
+/* 1.93: las carpetas que ya existen (también las de viajes enviados, revisados o aprobados) toman el nombre nuevo y pasan a la carpeta de su tipo.
+   Cada cuenta lo hace con las suyas, una vez por viaje. Se renombra la misma carpeta: los archivos y los enlaces no cambian. */
+const nomcKey = v => 'drive:nom191:' + v.id;
+async function renombrarCarpetas() {
+  if (!comunCfg() || !navigator.onLine || !GW.valido()) return false;
+  const hecho = v => { try { return localStorage.getItem(nomcKey(v)) === carpetaProyecto(v); } catch { return false; } };
+  let cambio = false;
+  for (const v of S.viajes.filter(x => carpetaVieja(x) !== carpetaProyecto(x) && !hecho(x))) {
+    try { if (await renombrarCarpeta(v)) cambio = true; try { localStorage.setItem(nomcKey(v), carpetaProyecto(v)); } catch {} }
+    catch (e) { console.warn('Nombre de la carpeta', e); } // se intenta otra vez en la próxima subida
+  }
+  return cambio;
+}
+async function renombrarCarpeta(v) {
+  const nom = carpetaProyecto(v), vieja = carpetaVieja(v), dv = v.driveVivo || {}, campos = 'id,name,trashed,parents,ownedByMe';
+  if (!dv.carpetaId && !viajeBloqueado(v)) return false; // en curso y sin subir: se crea ya con el nombre nuevo
+  const raiz = (await lugarComun(v, nom)).id;
+  let car = await vivoGet(dv.carpetaId, campos);
+  if (!car) { // enviado sin carpeta anotada: se busca por el nombre que tenía
+    const anio = await carpetaAnio(v);
+    for (const d of new Set([raiz, await GW.carpeta(CARPETA_PROY, anio), anio])) {
+      const f = (await listarHijos(d, ` and name = '${GW.q(vieja)}' and mimeType = '${FOLDER_MIME}'`)).find(x => x.ownedByMe);
+      if (f) { car = await vivoGet(f.id, campos); break; }
+    }
+  }
+  if (!car || !car.ownedByMe) return false;
+  const antes = (car.parents || [])[0] || '';
+  let id = car.id;
+  if (car.name !== nom || antes !== raiz) {
+    // Otro viaje de esta cuenta con la misma carpeta (dos visitas a la misma empresa): cada uno queda con la suya
+    const otro = S.viajes.some(x => x.id !== v.id && carpetaProyecto(x) !== nom && ((x.driveVivo || {}).carpetaId ? x.driveVivo.carpetaId === car.id : viajeBloqueado(x) && carpetaVieja(x) === car.name));
+    const ya = (await listarHijos(raiz, ` and name = '${GW.q(nom)}' and mimeType = '${FOLDER_MIME}'`))[0];
+    if (!otro && !ya) await GW.api('PATCH', `${DRIVE}/${id}?supportsAllDrives=true&fields=id${antes === raiz ? '' : `&addParents=${raiz}&removeParents=${antes}`}`, JSON.stringify({ name: nom }), JSON_CT);
+    else {
+      id = ya ? ya.id : await GW.carpeta(nom, raiz);
+      const suyos = [dv.xlsxId, dv.pdfId].filter(Boolean);
+      for (const f of await listarHijos(car.id)) if (f.ownedByMe && (!otro || suyos.includes(f.id))) await moverA(f.id, car.id, id);
+      if (!otro && !(await listarHijos(car.id)).length) await aPapelera(car.id);
+    }
+    GW.ls('folder:' + antes + ':' + car.name, null); GW.ls('folder:' + raiz + ':' + nom, id);
+  }
+  if (dv.carpetaId === id && dv.raiz === raiz) return false;
+  v.driveVivo = { ...dv, raiz, carpetaId: id }; return true;
 }
 // Estado para la lista del administrador (va en usuarios/{correo}.drive)
 let DRVST = null;
@@ -5223,7 +5278,7 @@ async function correrVivo(soloId, forzar) {
   let error = null;
   vivoCorriendo = (async () => {
     await migrarComun().catch(() => {}); // 1.85: también cuando no hay nada por subir (p. ej. quien solo tiene viajes aprobados)
-    let cambio = false;
+    let cambio = await renombrarCarpetas().catch(() => false);
     for (const v of S.viajes.filter(x => soloId ? x.id === soloId : vivoCandidato(x))) {
       try { if (await vivoViaje(v, forzar)) cambio = true; }
       catch (e) { console.error(e); VIVO[v.id] = { estado: 'error', msg: e.message || 'No se pudo actualizar Drive' }; error = e; }
@@ -6044,7 +6099,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.92 (25/12/2026)';
+const APP_VERSION = '1.93 (25/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -6183,21 +6238,22 @@ async function limpBuscar() {
     if (!fbListo()) throw new Error('Esta opción necesita la base central. Revise su conexión.');
     await limpEsperarDatos();
     const vs = [...S.viajes, ...cursoTodos(true).map(x => x.v)];
-    const nombres = new Set(vs.map(carpetaProyecto)), ids = new Set(vs.map(v => v.driveVivo && v.driveVivo.carpetaId).filter(Boolean));
+    const nombres = new Set(vs.flatMap(v => [carpetaProyecto(v), carpetaVieja(v)])), ids = new Set(vs.map(v => v.driveVivo && v.driveVivo.carpetaId).filter(Boolean));
     // Resúmenes de cada persona (por si alguien aún no ha pasado sus datos a la base central): se protege todo lo que empiece igual
     const pref = [];
     for (const [e, u] of Object.entries(CURSO.usr || {})) for (const y of u.viajes || []) {
-      if (y.cliente) pref.push(nombreVisita({ inicio: y.inicio, cliente: y.cliente === 'Varios' ? '' : y.cliente }));
+      if (y.cliente) pref.push(nombreVisita({ inicio: y.inicio, cliente: y.cliente === 'Varios' ? '' : y.cliente }), nomDrive(`${y.inicio || ''} ${y.cliente === 'Varios' ? '' : y.cliente}`));
       if (y.cot || y.cliente) pref.push(`COT ${y.cot || 'sin COT'} ${y.cliente || ''}`.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim());
     }
     // v112: con carpeta común se revisan las carpetas de cada año (1.85: y las de cada tipo dentro del año)
+    const deVis = new Set(), deApp = (n, raiz) => esCarpetaApp(n) || (deVis.has(raiz) && /^\d{4}-\d{2}-\d{2} .+ - /.test(n)); // 1.93: la fecha sola solo cuenta dentro de Visitas comerciales
     const cm = comunCfg(), raices = cm ? (await listarHijos(cm.id, ` and mimeType = '${FOLDER_MIME}'`)).filter(f => /^\d{4}$/.test(f.name)).map(f => f.id) : [await vivoRaiz()], lim = Date.now() - 2 * 864e5, out = [];
-    if (cm) for (const an of raices.slice()) raices.push(...(await listarHijos(an, ` and mimeType = '${FOLDER_MIME}'`)).filter(f => [CARPETA_PROY, SERV, CARPETA_VIS].includes(f.name)).map(f => f.id));
+    if (cm) for (const an of raices.slice()) raices.push(...(await listarHijos(an, ` and mimeType = '${FOLDER_MIME}'`)).filter(f => [CARPETA_PROY, SERV, CARPETA_VIS].includes(f.name)).map(f => { if (f.name === CARPETA_VIS) deVis.add(f.id); return f.id; }));
     for (const raiz of raices) {
       let tok = '';
       do {
         const r = await GW.api('GET', `${DRIVE}?${GW.TODAS}&pageSize=200&fields=nextPageToken,files(id,name,modifiedTime)${tok ? '&pageToken=' + tok : ''}&q=${encodeURIComponent(`'${raiz}' in parents and trashed = false and mimeType = 'application/vnd.google-apps.folder'`)}`);
-        for (const f of r.files || []) if (esCarpetaApp(f.name) && !nombres.has(f.name) && !ids.has(f.id) && !pref.some(x => f.name.startsWith(x)) && Date.parse(f.modifiedTime) < lim) out.push(f);
+        for (const f of r.files || []) if (deApp(f.name, raiz) && !nombres.has(f.name) && !ids.has(f.id) && !pref.some(x => f.name.startsWith(x)) && Date.parse(f.modifiedTime) < lim) out.push(f);
         tok = r.nextPageToken || '';
       } while (tok);
     }
