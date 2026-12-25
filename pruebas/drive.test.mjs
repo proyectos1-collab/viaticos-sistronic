@@ -66,21 +66,21 @@ const R = await p.evaluate(async () => {
   const ajena = D.add('Carpeta de otro', mia, { owner: 'otro' });
   const comun = D.add('02 Solicitudes y legalizaciones de viáticos', null, { owner: 'andres' });
   // Otra persona ya tiene el mismo proyecto que el viaje aprobado en la carpeta 2025
-  const a25 = D.add('2025', comun, { owner: 'pedro' }), deOtro = D.add('COT 2-2 Cliente B - Servicio', a25, { owner: 'pedro' }), xlOtro = D.add('de pedro.xlsx', deOtro, { mime: 'x', owner: 'pedro' });
+  const a25 = D.add('2025', comun, { owner: 'pedro' }), t25 = D.add('Proyectos', a25, { owner: 'pedro' }), p25 = D.add('COT 2-2 Cliente B - Servicio', t25, { owner: 'pedro' }), deOtro = p25, xlOtro = D.add('de pedro.xlsx', deOtro, { mime: 'x', owner: 'pedro' });
   S.viajes = [{ id: 'v1', cot: '1-1', cliente: 'Cliente A', servicio: 'Montaje', inicio: '2026-11-20', gastos: [], anticipos: [], driveVivo: { raiz: mia, carpetaId: enCurso, xlsxId: xl } },
     { id: 'v2', cot: '2-2', cliente: 'Cliente B', servicio: 'Servicio', inicio: '2025-12-10', gastos: [], anticipos: [], revision: { estado: 'aprobado' }, driveVivo: { raiz: mia, carpetaId: aprob, xlsxId: xl2 } }];
   ponerCentral({ ...central(), driveComun: { id: comun, nombre: '02 Solicitudes y legalizaciones de viáticos' }, actualizado: new Date(Date.now() + 1000).toISOString() });
   window.guardar = async () => {}; // sin base en esta prueba
-  const raiz = await vivoRaiz(S.viajes[0]), anio = D.f[raiz], hoy = String(new Date().getFullYear());
+  const raiz = await vivoRaiz(S.viajes[0]), tipo = D.f[raiz], anio = D.f[tipo.parents[0]], hoy = String(new Date().getFullYear());
   const anios = Object.values(D.f).filter(f => f.parents[0] === comun && !f.trashed).map(f => f.name).sort();
-  return { raizEs2026: anio.name === '2026' && anio.parents[0] === comun, anios,
-    enCurso: D.f[enCurso].parents[0] === raiz, aprobJunto: D.f[xl2].parents[0] === deOtro && D.f[aprob].trashed, otroIntacto: D.f[xlOtro].parents[0] === deOtro && !D.f[deOtro].trashed,
-    suelto: D.f[D.f[suelto].parents[0]].name === hoy && D.f[suelto].ro,
+  return { raizEs2026: tipo.name === 'Proyectos' && anio.name === '2026' && anio.parents[0] === comun, anios,
+    enCurso: D.f[enCurso].parents[0] === raiz, aprobJunto: D.f[xl2].parents[0] === p25 && D.f[aprob].trashed, otroIntacto: D.f[xlOtro].parents[0] === deOtro && !D.f[deOtro].trashed,
+    suelto: D.f[D.f[D.f[suelto].parents[0]].parents[0]].name === hoy && D.f[suelto].ro,
     sis: D.f[sis].parents[0] === mia, cop: D.f[cop].parents[0] === mia, ajena: D.f[ajena].parents[0] === mia,
-    xlIgual: D.f[xl].parents[0] === enCurso, dv1: S.viajes[0].driveVivo.raiz === raiz && S.viajes[0].driveVivo.carpetaId === enCurso, dv2: S.viajes[1].driveVivo.raiz === a25 && S.viajes[1].driveVivo.carpetaId === deOtro,
-    migc: { ...MIGC }, st: drvEstado(), ruta: vivoRuta(S.viajes[0]), dest: await destinoDrive(S.viajes[1]), otraVez: await vivoRaiz(S.viajes[0]) === raiz, a25 };
+    xlIgual: D.f[xl].parents[0] === enCurso, dv1: S.viajes[0].driveVivo.raiz === raiz && S.viajes[0].driveVivo.carpetaId === enCurso, dv2: S.viajes[1].driveVivo.raiz === t25 && S.viajes[1].driveVivo.carpetaId === deOtro,
+    migc: { ...MIGC }, st: drvEstado(), ruta: vivoRuta(S.viajes[0]), dest: await destinoDrive(S.viajes[1]), otraVez: await vivoRaiz(S.viajes[0]) === raiz, t25 };
 });
-t('la carpeta del viaje va dentro de la carpeta del año (2026)', R.raizEs2026, JSON.stringify(R));
+t('la carpeta del viaje va dentro de 2026 / Proyectos', R.raizEs2026, JSON.stringify(R));
 t('el viaje en curso pasa con su carpeta completa (mismo id)', R.enCurso && R.xlIgual);
 t('el aprobado de 2025 queda junto con la carpeta del mismo proyecto de otra persona', R.aprobJunto);
 t('los archivos de la otra persona no se tocan', R.otroIntacto);
@@ -88,13 +88,13 @@ t('un archivo suelto de solo lectura pasa al año en curso y sigue de solo lectu
 t('"Sistema de la app" y las copias se quedan en su Drive', R.sis && R.cop);
 t('lo que es de otra persona en su carpeta no se toca', R.ajena && R.migc.omitidos === 1, JSON.stringify(R.migc));
 t('cada viaje queda apuntando a su carpeta nueva (no se vuelve a crear)', R.dv1 && R.dv2);
-t('la ruta y el destino son la carpeta común / año', /^02 Solicitudes y legalizaciones de viáticos \/ 2026 \/ COT 1-1/.test(R.ruta) && R.dest[0].endsWith('/ 2025') && R.dest[1] === R.a25 && R.otraVez, JSON.stringify([R.ruta, R.dest]));
+t('la ruta y el destino son la carpeta común / año / tipo', /^02 Solicitudes y legalizaciones de viáticos \/ 2026 \/ Proyectos \/ COT 1-1/.test(R.ruta) && R.dest[0].endsWith('/ 2025 / Proyectos') && R.dest[1] === R.t25 && R.otraVez, JSON.stringify([R.ruta, R.dest]));
 t('no se repiten carpetas de año', new Set(R.anios).size === R.anios.length, JSON.stringify(R.anios));
 t('el estado queda listo para el administrador', R.st && R.st.estado === 'omitidos' && R.st.carpetas === 3, JSON.stringify(R.st));
 
 console.log('Cambio de nombre y de año en una carpeta compartida');
 const R2 = await p.evaluate(async () => {
-  const D = DRV, comun = central().driveComun.id, a26 = await carpetaAnio({ inicio: '2026-01-01' });
+  const D = DRV, comun = central().driveComun.id, a26 = await GW.carpeta('Proyectos', await carpetaAnio({ inicio: '2026-01-01' }));
   // carpeta del proyecto con archivos de otra persona: al cambiar el nombre del viaje no se renombra, se mueven solo sus archivos
   const comp = D.add('COT 5-5 X - Y', a26, { owner: 'pedro' }), suyo = D.add('pedro.xlsx', comp, { mime: 'x', owner: 'pedro' }), mio = D.add('mio.xlsx', comp, { mime: 'x', ro: true });
   const v = { id: 'v5', cot: '5-5', cliente: 'X', servicio: 'Z', inicio: '2026-03-01', gastos: [], anticipos: [], driveVivo: { raiz: a26, carpetaId: comp, xlsxId: mio } };
@@ -104,10 +104,45 @@ const R2 = await p.evaluate(async () => {
   const v6 = { id: 'v6', cot: '6-6', cliente: 'A', servicio: 'B', inicio: '2027-02-01', gastos: [], anticipos: [], driveVivo: { raiz: a26, carpetaId: mia, xlsxId: f6 } };
   const r6 = await vivoRaiz(v6), n6 = await vivoCarpeta(v6, v6.driveVivo, r6);
   return { noRenombra: D.f[comp].name === 'COT 5-5 X - Y' && !D.f[comp].trashed, mioMovido: D.f[mio].parents[0] === nuevo && D.f[nuevo].name === 'COT 5-5 X - Z', suyoQueda: D.f[suyo].parents[0] === comp,
-    anio: n6 === mia && D.f[D.f[mia].parents[0]].name === '2027' };
+    anio: n6 === mia && D.f[D.f[D.f[mia].parents[0]].parents[0]].name === '2027' };
 });
 t('no renombra una carpeta con archivos de otra persona; solo mueve los suyos', R2.noRenombra && R2.mioMovido && R2.suyoQueda, JSON.stringify(R2));
 t('si cambia el año del viaje, su carpeta pasa a la del año nuevo', R2.anio, JSON.stringify(R2));
+
+console.log('1.85: lo que ya estaba suelto en el año pasa a la carpeta de su tipo');
+const R5 = await p.evaluate(async () => {
+  const D = DRV, comun = D.add('Comun 2', null, { owner: 'andres' }), a = D.add('2026', comun, { owner: 'andres' }), x = { mime: 'x' };
+  ponerCentral({ ...central(), driveComun: { id: comun, nombre: 'Comun 2' }, actualizado: new Date(Date.now() + 5000).toISOString() });
+  const vs = [{ id: 'p', cot: '7-7', cliente: 'P', servicio: 'Q' }, { id: 's', tipo: 'servicios', trabajador: 'Ana' }, { id: 'c', tipo: 'visita', cliente: 'V', motivo: 'M' }, { id: 'o', cot: '9-9', cliente: 'O', servicio: 'R', revision: { estado: 'aprobado' } }]
+    .map(v => ({ inicio: '2026-05-04', gastos: [], anticipos: [], ...v }));
+  const [vp, vs2, vc, vo] = vs, car = {};
+  for (const v of [vp, vs2, vc]) { car[v.id] = D.add(carpetaProyecto(v), a); v.driveVivo = { raiz: a, carpetaId: car[v.id], xlsxId: D.add(v.id + '.xlsx', car[v.id], { ...x, ro: true }) }; }
+  const dePedro = D.add('pedro.xlsx', car.p, { ...x, owner: 'pedro' }); // archivo de otra persona dentro de la carpeta propia: viaja con ella
+  car.o = D.add(carpetaProyecto(vo), a, { owner: 'pedro' }); const mio = D.add('mio.xlsx', car.o, { ...x, ro: true }); vo.driveVivo = { raiz: a, carpetaId: car.o, xlsxId: mio };
+  const borrado = D.add('COT 8-8 Viaje que ya no esta', a), aMano = D.add('Notas de Andres', a);
+  S.viajes = vs;
+  const lug = f => { let n = [], q = D.f[f].parents[0]; while (q && q !== comun) { n.unshift(D.f[q].name); q = D.f[q].parents[0]; } return n.join('/'); };
+  await vivoRaiz(vp);
+  const r = { p: lug(car.p), s: lug(car.s), c: lug(car.c), pedroViaja: D.f[dePedro].parents[0] === car.p, borrado: lug(borrado), aMano: lug(aMano), apunta: [vp, vs2, vc].every(v => v.driveVivo.carpetaId === car[v.id] && v.driveVivo.raiz === D.f[car[v.id]].parents[0]) };
+  // La carpeta es de Pedro y él no ha abierto la versión nueva: Ana la sigue usando ahí, sin partir el proyecto
+  const ro = await vivoRaiz(vo); r.espera = ro === a && await vivoCarpeta(vo, vo.driveVivo, ro) === car.o && D.f[mio].parents[0] === car.o;
+  D.f[car.o].parents = [D.f[car.p].parents[0]]; // Pedro la abre y su app la mueve completa
+  const ro2 = await vivoRaiz(vo); r.despues = D.f[ro2].name === 'Proyectos' && await vivoCarpeta(vo, vo.driveVivo, ro2) === car.o;
+  r.tipos = Object.values(D.f).filter(f => f.parents[0] === a && ['Proyectos', 'Servicios diarios', 'Visitas comerciales'].includes(f.name)).length;
+  // Quien solo tiene viajes aprobados (nada por subir) también los pasa
+  const suelta = D.add('COT 4-4 Solo aprobada', a); S.viajes = [{ id: 'q', cot: '4-4', cliente: 'Solo', servicio: 'aprobada', inicio: '2026-05-04', gastos: [], anticipos: [], revision: { estado: 'aprobado' }, driveVivo: { raiz: a, carpetaId: suelta } }];
+  localStorage.removeItem(migcKey()); window.Android = window.Android || {}; r.activo = vivoActivo(); await correrVivo(); r.soloAprob = lug(suelta);
+  // Papelera: encuentra la carpeta de la visita dentro de su tipo
+  S.viajes = vs.filter(v => v !== vc); papeleraAgregar({ ...vc, driveVivo: null }); await papeleraProcesar(); r.papelera = D.f[car.c].trashed;
+  return r;
+});
+t('cada carpeta pasa a Proyectos, Servicios diarios o Visitas comerciales (mismo id)', R5.p === '2026/Proyectos' && R5.s === '2026/Servicios diarios' && R5.c === '2026/Visitas comerciales' && R5.apunta, JSON.stringify(R5));
+t('los archivos de otra persona viajan con la carpeta', R5.pedroViaja);
+t('una carpeta de la app sin viaje se separa por su nombre; lo creado a mano no se toca', R5.borrado === '2026/Proyectos' && R5.aMano === '2026', JSON.stringify(R5));
+t('la carpeta de otra persona se usa donde está hasta que su dueño la mueva', R5.espera && R5.despues, JSON.stringify(R5));
+t('quien solo tiene viajes aprobados también los pasa', R5.activo && R5.soloAprob === '2026/Proyectos', JSON.stringify(R5));
+t('hay una sola carpeta de cada tipo', R5.tipos === 3, JSON.stringify(R5));
+t('al eliminar una visita se encuentra su carpeta dentro del tipo', R5.papelera, JSON.stringify(R5));
 
 console.log('Sin permiso de Editor');
 const R3 = await p.evaluate(async () => {
