@@ -34,10 +34,10 @@ const shot = (p, n) => SHOT ? p.screenshot({ path: path.join(SHOT, n), fullPage:
 const pc = await abrir(CARLOS, { trabajador: 'Carlos Comercial', cedula: '1234567' });
 t('Carlos tiene el perfil Comercial', await pc.evaluate(() => esComercialId(miRol())));
 await pc.evaluate(() => { tab = 'solicitudes'; SOL.form = solNuevoForm(); render(); window.scrollTo(0, 0); });
-t('formulario corto: sin COT, OS, centro de costo ni elegir viaje', await pc.evaluate(() => SOL.form.com && !document.querySelector('[data-sf="cot"]') && !document.querySelector('[data-sf="os"]') && !document.querySelector('[data-sf="viajeId"]') && !!document.querySelector('[data-sf="motivo"]') && !!document.querySelector('[data-sf="contacto"]')));
+t('formulario corto: sin COT, OS, centro de costo ni elegir viaje', await pc.evaluate(() => SOL.form.com && !document.querySelector('[data-sf="cot"]') && !document.querySelector('[data-sf="os"]') && !document.querySelector('[data-sf="viajeId"]') && !!document.querySelector('[data-vs="sol"][data-k="motivo"]') && !!document.querySelector('[data-vs="sol"][data-k="contacto"]')));
 t('los conceptos están plegados', await pc.evaluate(() => !document.querySelector('details.sol-ant').open));
 // llena los datos del ejemplo de Andres
-for (const [k, v] of [['cliente', 'Colombina La Paila'], ['motivo', 'Visita Planta Blandos'], ['contacto', 'Leandro Muñoz'], ['ciudad', 'La Paila']]) await pc.fill(`[data-sf="${k}"]`, v);
+for (const [k, v] of [['cliente', 'Colombina La Paila'], ['motivo', 'Visita Planta Blandos'], ['contacto', 'Leandro Muñoz'], ['ciudad', 'La Paila']]) await pc.fill(`[data-vs="sol"][data-k="${k}"]`, v);
 for (const k of ['inicio', 'fin']) { await pc.fill(`[data-sf="${k}"]`, '2026-12-16'); await pc.dispatchEvent(`[data-sf="${k}"]`, 'change'); }
 await shot(pc, '1-formulario-comercial.png');
 t('con esos datos ya se puede enviar', await pc.evaluate(() => !solFalta(SOL.form).length && !document.querySelector('#sf-ok').disabled), await pc.evaluate(() => solFalta(SOL.form).join()));
@@ -68,12 +68,15 @@ await pr.evaluate(id => { ponerModoAdmin(true); ADM.vista = 'leg'; ADM.tipo = 's
 await pr.evaluate(() => solDecidir('aprobado')); await pr.waitForTimeout(1500);
 x = await sol(idC); t('aprobada', x.estado === 'aprobado');
 await pc.waitForFunction(id => S.viajes.some(v => v.solicitud && v.solicitud.id === id), idC, { timeout: 15000 }).catch(() => {});
-const vj = await pc.evaluate(id => { const v = S.viajes.find(v => v.solicitud && v.solicitud.id === id); return v && { cliente: v.cliente, servicio: v.servicio, ciudad: v.ciudad, inicio: v.inicio, ant: anticiposDe(v).map(a => a.valor) }; }, idC);
-t('a Carlos se le creó el viaje con sus datos y el anticipo', vj && vj.cliente === 'Colombina La Paila' && vj.servicio === 'Visita Planta Blandos - Leandro Muñoz' && vj.ciudad === 'La Paila' && vj.ant.join() === '80000', JSON.stringify(vj));
+const vj = await pc.evaluate(id => { const v = S.viajes.find(v => v.solicitud && v.solicitud.id === id); return v && { cliente: v.cliente, servicio: v.servicio, ciudad: v.ciudad, inicio: v.inicio, fin: v.fin, tipo: v.tipo, visitas: v.visitas, ant: anticiposDe(v).map(a => a.valor) }; }, idC);
+t('1.84: a Carlos se le creó la visita comercial con sus datos y el anticipo', vj && vj.cliente === 'Colombina La Paila' && vj.tipo === 'visita' && vj.visitas.length === 1 && vj.visitas[0].motivo === 'Visita Planta Blandos' && vj.visitas[0].contacto === 'Leandro Muñoz' && vj.visitas[0].fecha === '2026-12-16' && vj.inicio === '2026-12-16' && vj.servicio === 'Visita comercial: Visita Planta Blandos - Leandro Muñoz' && vj.ciudad === 'La Paila' && vj.ant.join() === '80000', JSON.stringify(vj));
 await pc.evaluate(id => { tab = 'solicitudes'; SOL.abierta = id; render(); window.scrollTo(0, 0); }, idC); await shot(pc, '6-aprobada.png');
 t('Comercial: COT y OS no son obligatorias en Nuevo viaje', await pc.evaluate(() => !camposObligatorios(false, true).includes('cot')));
-// 3. Sin anticipo: se aprueba en $0 y el viaje queda sin anticipo
-await pc.evaluate(() => { SOL.abierta = ''; SOL.form = solNuevoForm({ cliente: 'Amcor', motivo: 'Reunión', ciudad: 'Cali', inicio: '2026-12-20', fin: '2026-12-21' }); return solEnviar(); });
+// 3. Con dos empresas y sin anticipo: se aprueba en $0 y el viaje queda sin anticipo
+await pc.evaluate(() => { SOL.abierta = ''; tab = 'solicitudes'; SOL.form = solNuevoForm({ cliente: 'Amcor', motivo: 'Reunión', ciudad: 'Cali', inicio: '2026-12-20', fin: '2026-12-21' }); render(); });
+await pc.click('[data-act="vs-mas"]'); for (const [k, v] of [['cliente', 'Fanalca'], ['motivo', 'Entrega de propuesta y revisión del alcance de la línea de empaque'], ['contacto', 'Marta Ruiz'], ['ciudad', 'Yumbo']]) await pc.fill(`[data-vs="sol"][data-i="1"][data-k="${k}"]`, v);
+await shot(pc, '7-dos-empresas.png');
+await pc.evaluate(() => { return solEnviar(); });
 await pc.waitForFunction(() => Object.keys(SOL.mias).length === 2 && !SOL.enviando, null, { timeout: 15000 }).catch(() => {});
 const id2 = await pc.evaluate(a => Object.keys(SOL.mias).find(k => k !== a), idC);
 await pl.waitForFunction(id => SOL.todas[id], id2, { timeout: 15000 }).catch(() => {});
@@ -82,6 +85,9 @@ await pr.waitForFunction(id => SOL.todas[id] && SOL.todas[id].paso === 2, id2, {
 await pr.evaluate(id => { SOL.admAbierta = id; return solDecidir('aprobado'); }, id2); await pr.waitForTimeout(1500);
 await pc.waitForFunction(id => S.viajes.some(v => v.solicitud && v.solicitud.id === id), id2, { timeout: 15000 }).catch(() => {});
 t('sin anticipo: viaje creado sin anticipo de $0', await pc.evaluate(id => { const v = S.viajes.find(v => v.solicitud && v.solicitud.id === id); return !!v && !anticiposDe(v).length; }, id2));
+const dos = await pc.evaluate(async id => { const v = S.viajes.find(v => v.solicitud && v.solicitud.id === id), x = SOL.mias[id]; let s = ''; for (const c of await solPDF(x)) s += String.fromCharCode(c); let y = ''; for (const c of await solXLSX(x)) y += String.fromCharCode(c); return { c: v.cliente, n: v.visitas.map(x => x.cliente).join(), ciudad: v.ciudad, f: solFormDe(x).visitas.length, pdf: btoa(s), xls: btoa(y) }; }, id2);
+t('1.84: la solicitud con dos empresas crea una sola visita con las dos', dos.c === 'Amcor, Fanalca' && dos.n === 'Amcor,Fanalca' && dos.ciudad === 'Cali, Yumbo' && dos.f === 2, JSON.stringify({ ...dos, pdf: 0, xls: 0 }));
+if (SHOT) { fs.writeFileSync(path.join(SHOT, 'solicitud.pdf'), Buffer.from(dos.pdf, 'base64')); fs.writeFileSync(path.join(SHOT, 'solicitud.xlsx'), Buffer.from(dos.xls, 'base64')); }
 // 4. Los demás perfiles siguen igual
 const pa = await abrir(ANA, { trabajador: 'Ana Prueba', cedula: '9' });
 await pa.evaluate(() => { tab = 'solicitudes'; SOL.form = solNuevoForm(); render(); });
