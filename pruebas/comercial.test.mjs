@@ -36,6 +36,13 @@ t('Carlos tiene el perfil Comercial', await pc.evaluate(() => esComercialId(miRo
 await pc.evaluate(() => { tab = 'solicitudes'; SOL.form = solNuevoForm(); render(); window.scrollTo(0, 0); });
 t('formulario corto: sin COT, OS, centro de costo ni elegir viaje', await pc.evaluate(() => SOL.form.com && !document.querySelector('[data-sf="cot"]') && !document.querySelector('[data-sf="os"]') && !document.querySelector('[data-sf="viajeId"]') && !!document.querySelector('[data-vs="sol"][data-k="motivo"]') && !!document.querySelector('[data-vs="sol"][data-k="contacto"]')));
 t('los conceptos están plegados', await pc.evaluate(() => !document.querySelector('details.sol-ant').open));
+// 1.88: Gerencia y Líder comercial también usan la corta; Ingeniería sigue con la completa
+const CORTAS = await pc.evaluate(() => { const c0 = central(), yo = correoActual(), n = (nombre, p) => ({ nombre, desc: '', p: { via: true, sol: true, ...p } }), r = {};
+  for (const id of ['com', 'p_ge', 'p_lc', 'ing', 'lider', 'adm', 'admin']) { ponerCentral({ ...c0, perfiles: { ...c0.perfiles, [yo]: id }, perfilesDef: { ...c0.perfilesDef, p_ge: n('Gerencia'), p_lc: n('Líder comercial', { apS: true }) } }); r[id] = { rol: miRol(), nueva: !!solNuevoForm().com, vieja: !!solNuevoForm({ id: 'x', cot: '5-5', lineas: [] }).com }; }
+  ponerCentral(c0); return r; });
+t('la prueba sí cambia de perfil', Object.entries(CORTAS).every(([id, x]) => x.rol === id), JSON.stringify(CORTAS));
+t('Gerencia y Líder comercial usan la solicitud corta; los demás, la completa', CORTAS.com.nueva && CORTAS.p_ge.nueva && CORTAS.p_lc.nueva && !CORTAS.ing.nueva && !CORTAS.lider.nueva && !CORTAS.adm.nueva && !CORTAS.admin.nueva, JSON.stringify(CORTAS));
+t('una solicitud completa ya hecha se corrige completa (no pierde la COT)', !CORTAS.p_ge.vieja && !CORTAS.p_lc.vieja, JSON.stringify(CORTAS));
 // llena los datos del ejemplo de Andres
 for (const [k, v] of [['cliente', 'Colombina La Paila'], ['motivo', 'Visita Planta Blandos'], ['contacto', 'Leandro Muñoz'], ['ciudad', 'La Paila']]) await pc.fill(`[data-vs="sol"][data-k="${k}"]`, v);
 for (const k of ['inicio', 'fin']) { await pc.fill(`[data-sf="${k}"]`, '2026-12-16'); await pc.dispatchEvent(`[data-sf="${k}"]`, 'change'); }
@@ -48,6 +55,7 @@ await pc.evaluate(() => solEnviar());
 await pc.waitForFunction(() => Object.keys(SOL.mias).length && !SOL.enviando, null, { timeout: 15000 }).catch(() => {});
 const idC = await pc.evaluate(() => Object.keys(SOL.mias)[0]);
 let x = await sol(idC), d = x && JSON.parse(x.d);
+t('al corregirla se abre otra vez la corta, con sus datos', await pc.evaluate(id => { const f = solFormDe(SOL.mias[id]); return f.com && f.visitas.length === 1 && f.visitas[0].motivo === 'Visita Planta Blandos'; }, idC));
 t('enviada al líder (paso 1) por $0', x && x.paso === 1 && x.lider === LUIS && x.total === 0, JSON.stringify(x && { paso: x.paso, lider: x.lider, total: x.total }));
 t('actividad = "Visita Planta Blandos - Leandro Muñoz"', d && d.servicio === 'Visita Planta Blandos - Leandro Muñoz' && d.contacto === 'Leandro Muñoz' && d.responsable === 'Carlos Comercial', d && d.servicio);
 await pc.evaluate(() => { window.scrollTo(0, 0); SOL.abierta = ''; render(); }); await shot(pc, '3-lista-comercial.png');
