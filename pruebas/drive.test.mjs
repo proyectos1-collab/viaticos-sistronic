@@ -144,6 +144,42 @@ t('quien solo tiene viajes aprobados también los pasa', R5.activo && R5.soloApr
 t('hay una sola carpeta de cada tipo', R5.tipos === 3, JSON.stringify(R5));
 t('al eliminar una visita se encuentra su carpeta dentro del tipo', R5.papelera, JSON.stringify(R5));
 
+console.log('1.91: nombre nuevo de las visitas, también en las ya enviadas');
+const R6 = await p.evaluate(async () => {
+  const D = DRV, F = 'application/vnd.google-apps.folder', x = { mime: 'x', ro: true }, comun = D.add('Comun 3', null, { owner: 'andres' }), a = D.add('2026', comun, { owner: 'andres' }), pr = D.add('Proyectos', a, { owner: 'andres' }), vi = D.add('Visitas comerciales', a, { owner: 'andres' });
+  ponerCentral({ ...central(), driveComun: { id: comun, nombre: 'Comun 3' }, actualizado: new Date(Date.now() + 9000).toISOString() }); localStorage.setItem(migcKey(), 'x');
+  const env = { revision: { estado: 'enviado' } }, apr = { revision: { estado: 'aprobado' } };
+  const mk = (id, o) => ({ id, inicio: '2026-12-24', trabajador: 'HAMILTON Pérez', servicio: 'Visita comercial', gastos: [], anticipos: [], ...o });
+  const poner = (v, padre, nombre, extra = {}) => { const c = D.add(nombre, padre, extra), xl = D.add(v.id + '.xlsx', c, x); v.driveVivo = { raiz: padre, carpetaId: c, xlsxId: xl }; return c; };
+  const g = mk('g', { cliente: 'Genfar', ...env }), c1 = mk('c1', { cliente: 'Carvajal', inicio: '2026-12-02', ...env }), c2 = mk('c2', { cliente: 'Carvajal', inicio: '2026-12-09', ...apr });
+  const n = mk('n', { tipo: 'visita', cliente: 'Colombina', visitas: [{ id: '1', cliente: 'Colombina', motivo: 'M', fecha: '2026-12-24' }], ...env }), s = mk('s', { cliente: 'Siemens', servicio: 'Mantenimiento', ...env });
+  const k = mk('k', { cot: '414', cliente: 'Fanalca', servicio: 'Cambio de relevos', ...env }), o = mk('o', { cliente: 'Amcor', ...env }), e = mk('e', { cliente: 'Bavaria', ...env });
+  const vieja = 'COT sin COT Carvajal - Visita comercial', cg = poner(g, pr, 'COT sin COT Genfar - Visita comercial'), notaAna = D.add('nota.pdf', cg, { mime: 'x', owner: 'ana' });
+  const cc = poner(c1, pr, vieja); const xl2 = D.add('c2.xlsx', cc, x); c2.driveVivo = { raiz: pr, carpetaId: cc, xlsxId: xl2 };
+  const cn = poner(n, vi, 'Visita comercial 2026-12-24 Colombina - M'), cs = poner(s, pr, 'COT sin COT Siemens - Mantenimiento'), ck = poner(k, pr, 'COT 414 Fanalca - Cambio de relevos');
+  const co = poner(o, pr, 'COT sin COT Amcor - Visita comercial', { owner: 'pedro' }), ce = D.add('COT sin COT Bavaria - Visita comercial', pr), xe = D.add('e.xlsx', ce, x); // e: enviado sin carpeta anotada
+  const mano = D.add('2026-12-24 Fotos - Andres', pr);
+  S.viajes = [g, c1, c2, n, s, k, o, e]; await correrVivo();
+  const lug = id => D.f[D.f[id].parents[0]].name + '/' + D.f[id].name, total = Object.values(D.f).length;
+  const r = { g: lug(cg), nota: D.f[notaAna].parents[0] === cg, xg: D.f[g.driveVivo.xlsxId].parents[0] === cg && D.f[g.driveVivo.xlsxId].ro && D.f[g.driveVivo.xlsxId].name === 'g.xlsx', dg: g.driveVivo.carpetaId === cg && g.driveVivo.raiz === vi,
+    c1: lug(D.f[c1.driveVivo.xlsxId].parents[0]), c2: lug(D.f[xl2].parents[0]), n: lug(cn), s: lug(cs), k: lug(ck), o: lug(co), e: lug(ce), xe: D.f[xe].parents[0] === ce, mano: lug(mano) };
+  await correrVivo(); r.unaVez = Object.values(D.f).length === total && lug(cg) === r.g;
+  // Limpieza: una visita con nombre nuevo cuyo viaje ya no existe se ofrece; la de un viaje vivo y lo creado a mano en Proyectos, no
+  const huerf = D.add('2026-10-01 Vieja - Hamilton', vi); // limpBuscar sin los permisos ni la base central, que esta prueba no tiene
+  await eval('(' + limpBuscar.toString().replace('if (!esAdminPrincipal()) return;', '').replace(/if \(!fbListo\(\)\)[^\n]*/, '').replace('await limpEsperarDatos();', '') + ')')();
+  r.limp = LIMP.lista.map(f => f.id).filter(i => i === huerf || [cg, cn, cs, ck, co, ce, mano].includes(i)); r.limpOk = r.limp.length === 1 && r.limp[0] === huerf; r.limpEst = LIMP.estado + ' ' + LIMP.msg;
+  return r;
+});
+const VC = 'Visitas comerciales/', J6 = JSON.stringify(R6);
+t('una visita enviada que decía "COT sin COT" queda "fecha empresa - comercial" en Visitas comerciales', R6.g === VC + '2026-12-24 Genfar - Hamilton' && R6.dg, J6);
+t('es la misma carpeta con los mismos archivos, también los de otras personas', R6.nota && R6.xg, J6);
+t('dos visitas a la misma empresa quedan cada una con su carpeta', R6.c1 === VC + '2026-12-02 Carvajal - Hamilton' && R6.c2 === VC + '2026-12-09 Carvajal - Hamilton', J6);
+t('las de la 1.84 y las enviadas sin carpeta anotada también cambian', R6.n === VC + '2026-12-24 Colombina - Hamilton' && R6.e === VC + '2026-12-24 Bavaria - Hamilton' && R6.xe, J6);
+t('un proyecto sin cotización pierde el "COT sin COT" y uno con COT queda igual', R6.s === 'Proyectos/Siemens - Mantenimiento' && R6.k === 'Proyectos/COT 414 Fanalca - Cambio de relevos', J6);
+t('la carpeta de otra persona no se toca desde esta cuenta', R6.o === 'Proyectos/COT sin COT Amcor - Visita comercial' && R6.mano === 'Proyectos/2026-12-24 Fotos - Andres', J6);
+t('la segunda vez no cambia nada', R6.unaVez, J6);
+t('la limpieza reconoce el nombre nuevo solo dentro de Visitas comerciales', R6.limpOk, J6);
+
 console.log('Sin permiso de Editor');
 const R3 = await p.evaluate(async () => {
   const D = DRV, comun = central().driveComun.id; D.lectura[comun] = true; comunOk = '';
