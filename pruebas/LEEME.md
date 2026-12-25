@@ -41,3 +41,4 @@ Revisan, antes de publicar, lo que no puede fallar:
 Corren solas en GitHub en cada cambio que se propone para publicar (pestaña "Actions"). Para correrlas a mano: `cd pruebas && npm install && npm run todo` (necesita Java).
 
 Si se cambian las reglas, se cambia `firebase/reglas-firestore.txt` y se pega ese mismo texto en Firebase.
+- `tipos-perfil.test.mjs`: 1.85, en cada perfil se marca si puede registrar proyectos, servicios diarios y visitas comerciales; Nuevo viaje solo muestra esos.
