@@ -3440,9 +3440,9 @@ function rodAbrir(g, v) {
 const rodLetra = i => String.fromCharCode(65 + i);
 function rodPintarPts() {
   const c = $('#rod-pts'), f = ROD.f; if (!c || !f) return; const u = f.pts.length - 1;
-  c.innerHTML = `<div class="card form rod-lista">${f.pts.map((p, i) => `<div class="rod-p"><b class="rod-l">${rodLetra(i)}</b><input data-rod-pt="${i}" autocomplete="off" aria-label="${i === 0 ? 'Salida' : i === u ? 'Destino' : 'Parada'}" placeholder="${i === 0 ? 'Salida: empresa o dirección' : i === u ? 'Destino: empresa o dirección' : 'Parada'}" value="${esc(p ? p.n : '')}">${f.pts.length > 2 ? `<button type="button" class="btn" data-act="rod-quitar" data-i="${i}" aria-label="Quitar ${rodLetra(i)}">×</button>` : ''}<div class="rod-sug" hidden></div></div>`).join('')}
+  c.innerHTML = `<div class="card form rod-lista">${f.pts.map((p, i) => `<div class="rod-p"><b class="rod-l">${rodLetra(i)}</b><input data-rod-pt="${i}" autocomplete="off" aria-label="${i === 0 ? 'Salida' : i === u ? 'Destino' : 'Parada'}" placeholder="${i === 0 ? 'Salida: empresa o dirección' : i === u ? 'Destino: empresa o dirección' : 'Parada'}" value="${esc(p ? p.n : '')}">${i > 1 ? `<button type="button" class="btn" data-act="rod-subir" data-i="${i}" aria-label="Subir ${rodLetra(i)}">↑</button>` : ''}${f.pts.length > 2 ? `<button type="button" class="btn" data-act="rod-quitar" data-i="${i}" aria-label="Quitar ${rodLetra(i)}">×</button>` : ''}<div class="rod-sug" hidden></div></div>`).join('')}
     <div class="row">${f.pts.length < ROD_MAX ? '<button type="button" class="btn" data-act="rod-parada">＋ Agregar parada</button>' : ''}<button type="button" class="btn" data-act="rod-iv" aria-pressed="${f.iv}">${f.iv ? '✔ ' : ''}Ida y vuelta</button></div>
-    <p class="hint" style="margin:0">${f.pts.some(p => !p) ? 'Busque el lugar por su nombre, o toque el mapa para ponerlo.' : 'Si tomó otro camino, agregue una parada por donde pasó.'}</p></div>`;
+    <p class="hint" style="margin:0">${f.pts.some(p => !p) ? 'Busque el lugar por su nombre, o toque el mapa para ponerlo.' : f.pts.length > 2 ? 'Van en el orden en que los visitó. Con ↑ sube un lugar.' : 'Si visitó otro lugar o tomó otro camino, agregue una parada.'}</p></div>`;
 }
 // Lo que cambia con las cuentas: km, valores y el botón
 function rodPintar() {
@@ -3742,7 +3742,8 @@ async function rodClick(t) {
   else if (a === 'rod-nuevo') rodAbrir();
   else if (a === 'rod-editar') { const v = S.viajes.find(x => x.id === t.dataset.v), g = v && v.gastos.find(x => x.id === t.dataset.id); if (g) (bloqueado(g) ? rodVer : rodAbrir)(g, v); }
   else if (a === 'rod-excel') { try { await rodExcel(); } catch (e) { toast('No se pudo hacer el Excel: ' + (e.message || 'error')); } }
-  else if (a === 'rod-parada') { f.pts.splice(f.pts[f.pts.length - 1] ? f.pts.length - 1 : f.pts.length, 0, null); rodCambio(); }
+  else if (a === 'rod-parada') { f.pts.push(null); rodCambio(); } // 1.90 (pedido de Andres): el lugar nuevo va de último, en el orden en que se visita
+  else if (a === 'rod-subir') { const i = Number(t.dataset.i); f.pts.splice(i - 1, 0, ...f.pts.splice(i, 1)); rodCambio(); }
   else if (a === 'rod-quitar') { f.pts.splice(Number(t.dataset.i), 1); rodCambio(); }
   else if (a === 'rod-iv') { f.iv = !f.iv; rodCambio(); }
   else if (a === 'rod-calcular') rodCalcular();
@@ -6983,7 +6984,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.85 (25/12/2026)';
+const APP_VERSION = '1.90 (25/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {

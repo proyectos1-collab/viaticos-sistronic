@@ -75,9 +75,14 @@ t('busca una sola vez al dejar de escribir, no letra por letra', TT.busq.length 
 const r1 = TT.rutas.at(-1); t('ida y vuelta: la ruta vuelve a la salida y no depende del tráfico del momento', r1.p.length === 3 && r1.p[0].join() === '3.5075,-76.5125' && r1.p[2].join() === r1.p[0].join() && r1.q.traffic === 'false', JSON.stringify(r1));
 await p.waitForTimeout(500); t('dibuja la ruta y las letras en el mapa', await p.evaluate(() => { const M = document.querySelector('#rod-mapa').getBoundingClientRect(), P = [...document.querySelectorAll('#rod-mapa .rod-pin')].map(x => x.getBoundingClientRect()); return P.length === 2 && P.every(x => x.left >= M.left && x.right <= M.right && x.top >= M.top && x.bottom <= M.bottom) && document.querySelectorAll('#rod-mapa path').length >= 2 && /© TomTom/.test(document.querySelector('#rod-mapa').textContent); }));
 const soloFuera = f;
-await p.click('[data-act="rod-parada"]'); await p.fill('[data-rod-pt="1"]', 'genfar'); await p.waitForSelector('[data-rod-lugar]'); await p.click('[data-rod-lugar]'); await p.waitForFunction(() => ROD.f.pts.every(Boolean) && ROD.f.dentro != null && !ROD.calc);
+await p.click('[data-act="rod-parada"]');
+t('la parada nueva queda abajo, después del último lugar', await p.inputValue('[data-rod-pt="1"]') === 'Cliente Palmira' && await p.inputValue('[data-rod-pt="2"]') === '');
+await p.fill('[data-rod-pt="2"]', 'genfar'); await p.waitForSelector('[data-rod-lugar]'); await p.click('[data-rod-lugar]'); await p.waitForFunction(() => ROD.f.pts.every(Boolean) && ROD.f.dentro != null && !ROD.calc);
+await shot(p, '2-parada-abajo.png');
+t('queda en el orden en que se visita', await p.evaluate(() => ROD.f.pts.map(x => x.n).join('|')) === 'Sistronic|Cliente Palmira|Genfar, Cali');
+await p.click('[data-act="rod-subir"]'); await p.waitForFunction(() => ROD.f.dentro != null && !ROD.calc);
 f = await p.evaluate(() => ({ d: ROD.f.dentro, f: ROD.f.fuera, n: ROD.f.pts.map(x => x.n) }));
-t('la parada queda antes del destino y pasar por Cali suma km de ciudad', f.n.join('|') === 'Sistronic|Genfar, Cali|Cliente Palmira' && f.d > soloFuera.d && f.f > 0, JSON.stringify(f));
+t('con ↑ se sube, y pasar por Cali suma km de ciudad', f.n.join('|') === 'Sistronic|Genfar, Cali|Cliente Palmira' && f.d > soloFuera.d && f.f > 0, JSON.stringify(f));
 await p.fill('#rod-peajes', '14000'); await p.waitForTimeout(100); await shot(p, '2-ruta.png');
 await p.evaluate(() => { document.querySelector('.rod-hoja').scrollTop = 1e5; }); await shot(p, '3-valores.png');
 await p.fill('#rod-cliente', 'Cliente Palmira'); await p.click('#rod-ok'); await p.waitForFunction(() => !ROD.f);
