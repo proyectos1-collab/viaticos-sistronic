@@ -587,7 +587,7 @@ function hojaNuevoViaje() {
   $('#sheet').innerHTML = `<div class="sheet-back" data-close="1"><div class="sheet anim"><div class="sheet-head"><h3>¿Qué va a legalizar?</h3><button class="x" data-close="1" aria-label="Cerrar">×</button></div>
         <div class="tipo-opc"><button class="item" data-act="new-trip-tipo" data-v="proyecto"><span class="t">📁 Un proyecto</span><span class="s">Un cliente, una COT y una OS. Como siempre.</span></button>
         <button class="item" data-act="new-trip-tipo" data-v="servicios"><span class="t">🧰 Servicios diarios</span><span class="s">Varias órdenes de servicio en la misma legalización. Cada gasto lleva su OS y su cliente.</span></button>
-        <button class="item" data-act="new-trip-tipo" data-v="visita"><span class="t">🤝 ${VISITA}</span><span class="s">Visita a una empresa. Sin COT ni OS.</span></button></div></div></div>`;
+        <button class="item" data-act="new-trip-tipo" data-v="visita"><span class="t">🤝 ${VISITA}</span><span class="s">Visita a una o varias empresas. Sin COT ni OS.</span></button></div></div></div>`;
 }
 function vSinViaje() {
   const p = perfil();
