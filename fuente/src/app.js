@@ -619,7 +619,7 @@ function vInicio(v) {
   const qa = (act, ic, l, cls = '') => `<button class="qa-b ${cls}" data-act="${act}"><i>${ic}</i><span>${l}</span></button>`;
   const qaTab = (tb, ic, l) => `<button class="qa-b" data-tab="${tb}"><i>${ic}</i><span>${l}</span></button>`;
   return `${vMigCard()}<div class="hola">${p ? `Hola, ${esc(p.corto)} 👋` : 'Hola 👋'}<span id="sync-dot">${puede('sync') ? syncDotHTML() : ''}</span></div>
-  ${bloq ? vAvisoBloqueo(v) : ''}${vEncuestaCard()}${vTqBanner()}${vCcBanner()}${vColabInicio()}
+  ${bloq ? vAvisoBloqueo(v) : ''}${vFueraTodos()}${vEncuestaCard()}${vTqBanner()}${vCcBanner()}${vColabInicio()}
   <div class="ini-cols"><div class="ini-a">${vSaldos(v, I, ant, con, cruAb)}
   <div class="qa ${esServ(v) ? '' : 'qa5'}">${bloq ? qa('new-trip', ICON.plus, 'Nuevo viaje', 'rojo') : qa('nuevo-gasto', ICON.plus, 'Registrar gasto', 'rojo') + qa('escanear', ICON.cam, 'Escanear factura')}${qaTab('resumen', ICON.resumen, 'Resumen')}${bloq ? qaTab('legal', ICON.legal, 'Ver legalización') : qa('ir-enviar', ICON.send, 'Enviar a revisión')}${esServ(v) ? '' : `<button class="qa-b" data-act="co-gestion"><i>${ICO_COLAB}${(v.colab || []).length ? `<b class="qa-n">${v.colab.length}</b>` : ''}</i><span>Colaboradores</span></button>`}</div></div>
   <div class="ini-b"><div class="sec-h"><h2>Últimos gastos</h2>${v.gastos.length ? `<button class="link" data-tab="gastos">Ver todos (${v.gastos.length}) →</button>` : ''}</div>
@@ -950,7 +950,8 @@ function listaAvisos() {
   if (!v || modoAdmin) return out;
   const nDup = gruposDuplicados().filter(gr => gr.some(x => x.v.id === v.id)).length;
   if (nDup) out.push({ c: 'red', h: `<div class="note dup">⛔ <b>${nDup === 1 ? 'Hay una factura registrada más de una vez' : `Hay ${nDup} facturas registradas más de una vez`}</b> en este viaje.<div class="row" style="margin-top:8px"><button class="btn dup-btn" data-act="dup-abrir">Revisar y eliminar repetidas</button></div></div>` });
-  if (!viajeBloqueado(v)) { const f = vFaltanDatos(v); if (f) out.push({ h: f }); const fr = vFaltaRod(v); if (fr) out.push({ h: fr }); const m = vFechasMalas(v); if (m) out.push({ c: 'red', h: m }); const fm = vFacturasFuera(v); if (fm) out.push({ c: 'red', h: fm }); }
+  if (!viajeBloqueado(v)) { const f = vFaltanDatos(v); if (f) out.push({ h: f }); const fr = vFaltaRod(v); if (fr) out.push({ h: fr }); const m = vFechasMalas(v); if (m) out.push({ c: 'red', h: m }); }
+  const fm = vFueraTodos(); if (fm) out.push({ c: 'red', h: fm });
   const pv = vPorVencer(); if (pv) out.push({ h: pv });
   const r = vRecordatorio(); if (r) out.push({ h: r });
   try { const a = tqAviso(); if (a) out.push(a); } catch (e) { console.error(e); }
@@ -1869,6 +1870,24 @@ const filaFuera = g => ({ fecha: g.fecha, factura: g.factura || '', prov: g.prov
 function vFacturasFuera(v) {
   const l = facturasFuera(v).filter(g => !bloqueado(g)); if (!l.length) return '';
   return `<div class="note dup no-print fuera-mes">⛔ <b>${l.length === 1 ? '1 factura ya no se puede recibir' : l.length + ' facturas ya no se pueden recibir'}: ${l.length === 1 ? 'está' : 'están'} fuera del mes.</b> El plazo es hasta ${DIAS_GABELA} días calendario después de terminar el mes de la factura.<div class="row" style="margin-top:8px">${l.slice(0, 5).map(g => `<button class="btn" data-edit="${esc(g.id)}">${esc(filaFuera(g).prov)} · ${esc(fmtFecha(g.fecha))}</button>`).join('')}</div>${l.length > 5 ? `<small>Y ${l.length - 5} más, marcadas en rojo en Gastos.</small>` : ''}</div>`;
+}
+/* 1.87 (pedido de Andres): al abrir la app, todo el que ya tiene facturas fuera del mes lo ve en Inicio y en la campana, en cualquiera de sus viajes:
+   las que no ha enviado y las que envió tarde y siguen por revisar. Lo ya revisado no se advierte. */
+function fueraTodos() {
+  const sin = [], env = [];
+  for (const v of (S && S.viajes) || []) {
+    if (viajeDeRelleno(v)) continue;
+    const l = facturasFuera(v), a = l.filter(g => !bloqueado(g)), b = l.filter(g => bloqueado(g) && estGasto(v, g) === 'enviado');
+    if (a.length) sin.push({ v, l: a }); if (b.length) env.push({ v, l: b });
+  }
+  return { sin, env };
+}
+function vFueraTodos() {
+  const { sin, env } = fueraTodos(), n = x => sum(x, y => y.l.length), t = n(sin) + n(env); if (!t) return '';
+  const bloque = (x, act) => x.slice(0, 3).map(y => `<button class="btn" data-act="${act}" data-id="${esc(y.v.id)}">${esc(tituloViaje(y.v))} · ${y.l.length === 1 ? '1 factura' : y.l.length + ' facturas'}</button>`).join('') + (x.length > 3 ? `<small>Y ${x.length - 3} viajes más.</small>` : '');
+  return `<div class="note dup no-print fuera-todos">⛔ <b>${t === 1 ? 'Tiene 1 factura fuera del mes: no será recibida.' : `Tiene ${t} facturas fuera del mes: no serán recibidas.`}</b> Revise ${t === 1 ? 'esa factura' : 'esas facturas'} o la fecha.
+    ${sin.length ? `<div class="fm-g"><b>Sin enviar (${n(sin)})</b><br>Si la fecha quedó mal, corríjala.<div class="row">${bloque(sin, 'rec-ir')}</div></div>` : ''}
+    ${env.length ? `<div class="fm-g"><b>Ya enviadas, por revisar (${n(env)})</b><br>Si la fecha quedó mal, pida a quien revisa que se la devuelva para corregirla.<div class="row">${bloque(env, 'fm-ver')}</div></div>` : ''}</div>`;
 }
 // Facturas del mes que ya cerró y que nadie ha enviado: salen del día 1 al 8, mientras corre la gabela. El recordatorio con la app cerrada lo manda el servicio (recordarVencer)
 function facturasPorVencer() {
@@ -5950,7 +5969,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.85 (25/12/2026)';
+const APP_VERSION = '1.87 (25/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -9946,6 +9965,7 @@ document.addEventListener('click', async e => {
     case 'ant-usr': admAbierto = admAbierto === t.dataset.e ? '' : t.dataset.e; render(); break;
     case 'rec-guardar': { const n = Math.round(Number(($('#rec-dias')?.value || '').replace(/\D/g, ''))); if (!(n >= 0 && n <= 365)) { toast('Escriba un número de días entre 0 y 365'); break; } admGuardar({ recordatorioDias: n }, n ? `Guardado: se avisa a los ${n} días.` : 'Guardado: no se avisa.'); break; }
     case 'rec-enviar': enviarRecordatorio(t.dataset.e); break;
+    case 'fm-ver': { if (S.viajes.some(x => x.id === t.dataset.id)) { S.activo = t.dataset.id; guardar(); } cerrarSheet(); tab = 'gastos'; render(); window.scrollTo(0, 0); break; }
     case 'rec-ir': { if (S.viajes.some(x => x.id === t.dataset.id)) { S.activo = t.dataset.id; guardar(); } tab = 'legal'; render(); window.scrollTo(0, 0); break; }
     case 'cp-nuevo': abrirConcepto(null); break;
     case 'cp-editar': abrirConcepto(t.dataset.c); break;
