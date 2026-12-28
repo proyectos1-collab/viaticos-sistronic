@@ -284,11 +284,15 @@ const CO = { activo: false, v: null, k: '', lista: {}, mias: {}, subsMias: {}, o
 const vEd = () => (CO.activo && CO.v) || viaje();
 
 /* ---------- Cálculos (equivalentes a las fórmulas del Excel) ---------- */
+/* 1.94 (pedido de Andres): un gasto sin número de factura o comprobante no cuenta como soportado, aunque esté marcado "Sí". El número debe tener
+   al menos un dígito distinto de cero ("S/N", "-" o "0" no valen). El kilometraje no lleva número: se deja como lo marcó la persona. */
+const conComprobante = g => /[1-9]/.test(String(g.factura || ''));
+const soporteDe = g => g.soporte === 'Sí' && !conComprobante(g) && !esKm(g) ? 'No' : g.soporte || 'No';
 function estado(g) {
   if (g.valor === '' || g.valor == null) return '';
   if (g.pagadoPor === 'Sistronic') return 'PAGADO POR SISTRONIC';
   if (g.soporte === 'Excepción') return 'NO REQUIERE SOPORTE';
-  if (g.soporte !== 'Sí') return 'PENDIENTE';
+  if (soporteDe(g) !== 'Sí') return 'PENDIENTE';
   return 'LEGALIZADO';
 }
 const chipClass = e => e === 'LEGALIZADO' ? 'st-LEGALIZADO' : e === 'PENDIENTE' ? 'st-PENDIENTE' : e === 'PAGADO POR SISTRONIC' ? 'st-SIS' : 'st-NO';
@@ -337,7 +341,7 @@ function indicadores(v) {
   return {
     anticipo, gastado, usado, cruce, cruceCons: cr ? cr.legs.map(l => l.cons).filter(Boolean) : [], saldo: anticipo - gastado - usado - cruce,
     sistronic: sum(gs.filter(g => g.pagadoPor === 'Sistronic'), g => g.valor),
-    conSoporte: sum(emp.filter(g => g.soporte === 'Sí'), g => g.valor),
+    conSoporte: sum(emp.filter(g => soporteDe(g) === 'Sí'), g => g.valor),
     pendiente: sum(gs.filter(g => estado(g) === 'PENDIENTE'), g => g.valor),
     total: sum(gs, g => g.valor),
     ejecutado: anticipo ? (gastado + usado + cruce) / anticipo : 0
@@ -664,7 +668,7 @@ function vInicio(v) {
   const tarjetas = [
     `<div class="tj hero ${I.saldo < 0 ? 'neg' : ''}"><div class="l">Saldo disponible</div><div class="v num">${fmtCOP(I.saldo)}</div><div class="meter"><i style="width:${pct}%"></i></div><div class="f"><span>Anticipo ${fmtCOP(I.anticipo)}</span><span>${fmtPct(I.ejecutado)} usado</span></div>${I.usado ? `<div class="f usado-l">↪ ${fmtCOP(I.usado)} usado en otros proyectos</div>` : ''}${vCruceL(I)}</div>`,
     `<div class="tj"><div class="l">Total gastado en este viaje</div><div class="v num">${fmtCOP(I.total)}</div><div class="f"><span>Empleado <b class="num">${fmtCOP(I.gastado)}</b></span><span>Sistronic <b class="num">${fmtCOP(I.sistronic)}</b></span></div><div class="f"><span>${conValor(v).length} gastos · ${diasServicio(v) || 0} días</span></div></div>`,
-    `<div class="tj ${I.pendiente ? 'warn' : ''}"><div class="l">Pendiente de soporte</div><div class="v num">${fmtCOP(I.pendiente)}</div><div class="f"><span>Con soporte <b class="num">${fmtCOP(I.conSoporte)}</b></span></div><div class="f"><span>${I.pendiente ? 'Agregue la factura o el soporte de esos gastos' : '✔ Todo tiene soporte'}</span></div></div>`,
+    `<div class="tj ${I.pendiente ? 'warn' : ''}"><div class="l">Pendiente de soporte</div><div class="v num">${fmtCOP(I.pendiente)}</div><div class="f"><span>Con soporte <b class="num">${fmtCOP(I.conSoporte)}</b></span></div><div class="f"><span>${I.pendiente ? 'Agregue el N° de factura o comprobante de esos gastos' : '✔ Todo tiene soporte'}</span></div></div>`,
     `<div class="tj"><div class="l">Sus viajes y servicios en curso (${abiertos.length})</div><div class="v num ${ant - con < 0 ? 'neg' : ''}">${fmtCOP(ant - con)}</div><div class="f"><span>Anticipos <b class="num">${fmtCOP(ant)}</b></span><span>Consumido <b class="num">${fmtCOP(con)}</b></span></div><div class="f"><span>Sin contar los enviados a revisión ni los aprobados</span></div></div>`];
   const qa = (act, ic, l, cls = '') => `<button class="qa-b ${cls}" data-act="${act}"><i>${ic}</i><span>${l}</span></button>`;
   const qaTab = (tb, ic, l) => `<button class="qa-b" data-tab="${tb}"><i>${ic}</i><span>${l}</span></button>`;
@@ -687,7 +691,7 @@ function vSaldos(v, I, ant, con, cruAb = 0) {
     <div class="tj hero ${I.saldo < 0 ? 'neg' : ''}"><div class="l">Saldo disponible</div><div class="v num">${fmtCOP(I.saldo)}</div><div class="meter"><i style="width:${pct}%"></i></div><div class="f"><span>Anticipo ${fmtCOP(I.anticipo)}</span><span>${fmtPct(I.ejecutado)} usado</span></div>${I.usado ? `<div class="f usado-l">↪ ${fmtCOP(I.usado)} usado en otros proyectos</div>` : ''}${vCruceL(I)}</div>
     <div class="sal-lista">
       ${fila('Gastado en este viaje', `Empleado ${nw(I.gastado)} · Sistronic ${nw(I.sistronic)}`, I.total)}
-      ${fila(I.pendiente ? '⚠️ Pendiente de soporte' : '✔ Pendiente de soporte', I.pendiente ? 'Falta la factura o el soporte' : 'Todo tiene soporte', I.pendiente, I.pendiente ? 'warn' : '')}
+      ${fila(I.pendiente ? '⚠️ Pendiente de soporte' : '✔ Pendiente de soporte', I.pendiente ? 'Falta el N° de factura o comprobante, o el soporte' : 'Todo tiene soporte', I.pendiente, I.pendiente ? 'warn' : '')}
     </div>
     <h2 class="sal-tit">Todos sus viajes</h2>
     <div class="sal-lista" id="sal-todos">
@@ -1230,7 +1234,7 @@ function resAnticipo(v, R, gs) {
 }
 function resAvisos(v, R, gs) {
   const pend = gs.filter(g => estado(g) === 'PENDIENTE'), out = [];
-  if (pend.length) out.push(`<button class="rs-av warn" data-act="res-pend">⚠️<span><b>${pend.length === 1 ? '1 gasto sin soporte' : pend.length + ' gastos sin soporte'}</b> por ${fmtCOP(sum(pend, g => g.valor))}<small>${esc(listaNombres(pend))}</small></span><em>Ver ›</em></button>`);
+  if (pend.length) out.push(`<button class="rs-av warn" data-act="res-pend">⚠️<span><b>${pend.length === 1 ? '1 gasto sin soporte' : pend.length + ' gastos sin soporte'}</b> por ${fmtCOP(sum(pend, g => g.valor))}<small>${esc(listaNombres(pend))}. Sin N° de factura o comprobante no cuentan como soportados.</small></span><em>Ver ›</em></button>`);
   if (R.mayor && R.dias.filter(d => d.t).length > 1) {
     const del = gs.filter(g => g.fecha === R.mayor.f).sort((a, b) => b.valor - a.valor), top = [...new Set(del.slice(0, 2).map(g => (g.sub || g.concepto || '').toLowerCase()))].join(' y ');
     out.push(`<button class="rs-av" data-act="res-dia" data-v="${R.mayor.f}">📈<span><b>${fmtDia(R.mayor.f)}</b> fue el día de mayor gasto: ${fmtCOP(R.mayor.t)}, el ${Math.round(R.mayor.t / (R.I.total || 1) * 100)}% del viaje${top ? ` (${esc(top)})` : ''}</span><em>Ver ›</em></button>`);
@@ -1297,7 +1301,7 @@ function vFacturas(v) {
   const lista = conValor(v).filter(g => filtroFact === 'Todos' || estado(g) === filtroFact).sort((a, b) => (a.fecha || '').localeCompare(b.fecha || ''));
   if (!lista.length) return h + '<div class="empty">Sin registros para este filtro.</div>' + vProveedores();
   h += `<div class="tbl-wrap"><table><tr><th>Fecha</th><th>Concepto</th><th>Proveedor</th><th class="r">Valor</th><th>N° Factura</th><th>Soporte</th><th>Estado</th><th>Pagado por</th></tr>
-    ${lista.map(g => { const e = estado(g); return `<tr data-edit="${g.id}" style="cursor:pointer"><td class="num">${fmtFecha(g.fecha)}</td><td>${esc(g.concepto)}</td><td>${esc(g.proveedor)}</td><td class="r">${fmtCOP(g.valor)}</td><td>${esc(g.factura || '—')}${g.foto ? ' 📷' : ''}</td><td>${esc(g.soporte || 'No')}</td><td><span class="chip ${chipClass(e)}">${e}</span></td><td>${esc(g.pagadoPor)}</td></tr>`; }).join('')}
+    ${lista.map(g => { const e = estado(g); return `<tr data-edit="${g.id}" style="cursor:pointer"><td class="num">${fmtFecha(g.fecha)}</td><td>${esc(g.concepto)}</td><td>${esc(g.proveedor)}</td><td class="r">${fmtCOP(g.valor)}</td><td>${esc(g.factura || '—')}${g.foto ? ' 📷' : ''}</td><td>${esc(soporteDe(g))}</td><td><span class="chip ${chipClass(e)}">${e}</span></td><td>${esc(g.pagadoPor)}</td></tr>`; }).join('')}
   </table></div>`;
   return h + vProveedores();
 }
@@ -1971,12 +1975,40 @@ function fichaFuera(f) {
   const k = f.id + '|' + f.p.enviado; if (!FMES[k]) { FMES[k] = { l: [] }; fmesLeer(f, FMES[k]); }
   return FMES[k].l;
 }
+// Los gastos de una legalización, leídos de la base central
+async function gastosDeFicha(f) {
+  const M = FBX.M, corte = f.d.corteId || f.p.corteId || '', gs = [];
+  (await M.getDocsFromServer(M.query(M.collection(FBX.db, 'datos', duenoFicha(f), 'recs'), M.where('viaje', '==', f.d.viajeId || f.p.viajeId)))).forEach(d => {
+    if (!decodeURIComponent(d.id).startsWith('g:')) return; try { const r = JSON.parse(d.data().j); if (!r.x && r.d) gs.push(r.d); } catch {} });
+  return gs.filter(g => (f.d.clase === 'final' || (g.corte || '') === corte) && g.valor !== '' && g.valor != null);
+}
+/* 1.94: gastos sin soporte de una legalización. Viajan con ella (sinSop); en las que se enviaron antes y siguen por revisar se leen de la base
+   central, y su Excel de Drive (que los traía como soportados) se corrige al abrirlas. */
+const filaSinSop = g => ({ fecha: g.fecha || '', prov: g.proveedor || g.razon || g.desc || g.sub || g.concepto || 'Gasto', valor: Number(g.valor) || 0, num: conComprobante(g) ? 1 : 0, foto: g.foto ? 1 : 0 });
+const SINSOP = {};
+function fichaSinSop(f) {
+  if (Array.isArray(f.d.sinSop)) return f.d.sinSop;
+  if (f.p.estado !== 'pendiente' || !f.fs || !fbListo()) return [];
+  const k = f.id + '|' + f.p.enviado; if (!SINSOP[k]) { SINSOP[k] = { l: [] }; sinSopLeer(f, SINSOP[k]); }
+  return SINSOP[k].l;
+}
+async function sinSopLeer(f, x) {
+  try {
+    const gs = await gastosDeFicha(f); x.l = gs.filter(g => estado(g) === 'PENDIENTE').sort((a, b) => (a.fecha || '').localeCompare(b.fecha || '')).map(filaSinSop);
+    if (!x.l.length) return;
+    if (modoAdmin && ADM.abierta === f.id) render();
+    if (gs.some(g => g.soporte === 'Sí' && soporteDe(g) !== 'Sí')) await sopArreglarDrive(f);
+  } catch (e) { console.warn('gastos sin soporte', e); }
+}
+function vFichaSinSop(f) {
+  const l = fichaSinSop(f); if (!l.length) return '';
+  return `<div class="note sin-sop">⚠ <b>${l.length === 1 ? '1 gasto sin soporte' : l.length + ' gastos sin soporte'}</b> por <b>${fmtCOP(sum(l, x => x.valor))}</b>. Sin número de factura o comprobante no cuentan como soportados.
+  <div class="tbl-wrap"><table><tr><th>Gasto</th><th>Qué falta</th><th class="r">Valor</th></tr>${l.map(x => `<tr><td><b>${esc(x.prov)}</b><br>${esc(fmtFecha(x.fecha))}</td><td>${x.num ? 'Marcado sin soporte' : 'N° de comprobante' + (x.foto ? ' (tiene foto)' : ' y foto')}</td><td class="r">${fmtCOP(x.valor)}</td></tr>`).join('')}</table></div></div>${vSopXL(f)}`;
+}
 async function fmesLeer(f, x) {
   try {
-    const M = FBX.M, corte = f.d.corteId || f.p.corteId || '', dia = diaDe(f.p.enviado), gs = [];
-    (await M.getDocsFromServer(M.query(M.collection(FBX.db, 'datos', duenoFicha(f), 'recs'), M.where('viaje', '==', f.d.viajeId || f.p.viajeId)))).forEach(d => {
-      if (!decodeURIComponent(d.id).startsWith('g:')) return; try { const r = JSON.parse(d.data().j); if (!r.x && r.d) gs.push(r.d); } catch {} });
-    x.l = gs.filter(g => (g.corte || '') === corte && g.valor !== '' && g.valor != null && fueraDeMes(g, { inicio: f.d.inicio }, dia)).sort((a, b) => a.fecha.localeCompare(b.fecha)).map(filaFuera);
+    const dia = diaDe(f.p.enviado), gs = await gastosDeFicha(f);
+    x.l = gs.filter(g => fueraDeMes(g, { inicio: f.d.inicio }, dia)).sort((a, b) => a.fecha.localeCompare(b.fecha)).map(filaFuera);
     if (x.l.length && modoAdmin) render();
   } catch (e) { console.warn('facturas fuera del mes', e); }
 }
@@ -2904,7 +2936,7 @@ function pintarGasto(anim) {
       <div class="form-oc"${oc}><label class="field"><span>Descripción</span><input id="g-desc" value="${esc(g.desc)}"></label>
       <div class="field"><span>Pagado por</span>${seg('pagadoPor', PAGADORES, g.pagadoPor)}</div>
       <div class="field"><span>¿Tiene soporte?</span>${seg('soporte', SOPORTES, g.soporte)}</div>
-      <div class="hint">Estado de legalización: <span class="chip ${chipClass(e)}" id="g-estado">${e || '—'}</span></div></div>
+      <div class="hint">Estado de legalización: <span class="chip ${chipClass(e)}" id="g-estado">${e || '—'}</span></div><div id="g-sinnum">${vSinNum(g)}</div></div>
       <label class="field"><span>Observaciones</span><textarea id="g-obs" rows="2">${esc(g.obs)}</textarea></label>
       <div id="g-dup"></div>
       ${!g._nuevo && trasVale(g, viajeDeGasto(g)) ? `<div class="note ok">${esc(textoAntDe(g))}</div>` : ''}
@@ -2917,6 +2949,9 @@ function pintarGasto(anim) {
   if (fotoTmp) { const im = $('#g-foto-prev'); im.src = fotoTmp; im.hidden = false; }
   if (g._nuevo && anim && !iaLista()) setTimeout(() => { if (!/^(INPUT|SELECT|TEXTAREA)$/.test((document.activeElement || {}).tagName || '')) $('#g-valor')?.focus(); }, 50); // 1.69: sin quitarle el cursor a quien ya está escribiendo en otro campo
 }
+// 1.94: marcado "Sí" pero sin número: se avisa y el estado cambia al escribirlo
+const vSinNum = g => g.pagadoPor !== 'Sistronic' && g.soporte === 'Sí' && soporteDe(g) !== 'Sí' ? '<div class="note">⚠ Falta el <b>N° de factura o comprobante</b>. Sin él, este gasto queda pendiente de soporte.</div>' : '';
+function sinNumVivo() { const c = $('#g-estado'), b = $('#g-sinnum'); if (!c || !b) return; const e = estado({ ...editando, valor: 1 }); c.className = 'chip ' + chipClass(e); c.textContent = e || '—'; b.innerHTML = vSinNum(editando); }
 function leerFormGasto() {
   const g = editando;
   g.valor = $('#g-valor').value.trim() === '' ? '' : parseValor($('#g-valor').value);
@@ -3989,7 +4024,7 @@ async function exportarExcel(soloGenerar, vx) {
     if (g) acc += Number(g.valor) || 0;
     h1.set('B' + r, g ? serial(g.fecha) : ''); h1.set('C' + r, g ? g.concepto : ''); h1.set('D' + r, g ? g.sub : '');
     h1.set('E' + r, g ? g.proveedor : ''); h1.set('F' + r, g ? g.desc : ''); h1.set('G' + r, g ? num(g.valor) : '');
-    h1.set('H' + r, g ? g.pagadoPor : ''); h1.set('I' + r, g ? g.factura : ''); h1.set('J' + r, g ? g.soporte : '');
+    h1.set('H' + r, g ? g.pagadoPor : ''); h1.set('I' + r, g ? g.factura : ''); h1.set('J' + r, g ? soporteDe(g) : '');
     h1.set('K' + r, g ? estado(g) : '', true); h1.set('L' + r, g ? acc : '', true); h1.set('M' + r, g ? [esServ(v) ? osTxt(g) : empTxt(g, v), trasVale(g, v) ? textoAntDe(g).replace('💳 ', '') : '', txtExtraGasto(g), g.obs].filter(Boolean).join(' · ') : '');
   }
   // Valores ya calculados (por si se abre en un visor que no recalcula)
@@ -4060,7 +4095,7 @@ async function exportarExcel(soloGenerar, vx) {
     cv.forEach((g, i) => {
       const r = 15 + i;
       h3.set('B' + r, serial(g.fecha)); h3.set('C' + r, g.concepto || ''); h3.set('D' + r, g.proveedor || '—'); h3.set('E' + r, Number(g.valor) || 0);
-      h3.set('F' + r, g.factura || '—'); h3.set('G' + r, g.soporte || 'No'); h3.set('H' + r, estado(g)); h3.set('I' + r, g.pagadoPor || 'Empleado');
+      h3.set('F' + r, g.factura || '—'); h3.set('G' + r, soporteDe(g)); h3.set('H' + r, estado(g)); h3.set('I' + r, g.pagadoPor || 'Empleado');
     });
     h3.aplanar(); zip.file(p3, h3.xml());
   }
@@ -4254,7 +4289,7 @@ const GW = {
   _renov: 0,
   /* 1.80: ya no se renueva en cualquier toque (Andres veía la ventana de Google cada vez que entraba). Solo en los botones que usan
      Drive, Gmail o los tiquetes, o cuando hay algo esperando para subir a Drive (fotos o el Excel en vivo). Los datos van por la base central. */
-  ACTS: /^(drive-|mail-|tq-|cc-(buscar|asignar|a-viaje)$|vivo-|sync-ahora$|copia-|cfg-resubir$|ficha-reintentar$|adm-(aprobar|devolver-ok|abrir|link)$|nc-guardar$|corte-enviar$|ir-enviar$|rec-enviar$|sol-(enviar|aprobar|devolver-ok|pdf)$|limp-|comun-|firma-(ok|subir)$|ia-)/,
+  ACTS: /^(drive-|(sop|corte)-xl$|mail-|tq-|cc-(buscar|asignar|a-viaje)$|vivo-|sync-ahora$|copia-|cfg-resubir$|ficha-reintentar$|adm-(aprobar|devolver-ok|abrir|link)$|nc-guardar$|corte-enviar$|ir-enviar$|rec-enviar$|sol-(enviar|aprobar|devolver-ok|pdf)$|limp-|comun-|firma-(ok|subir)$|ia-)/,
   hayPendDrive() {
     try {
       if (typeof fotosSinCopia === 'function' && fotosSinCopia() > 0) return true;
@@ -4926,7 +4961,7 @@ const vivoLS = (id, val) => { const k = 'vivo:' + id; return val === undefined ?
 const vivoCandidato = v => !viajeBloqueado(v) && (!!v.driveVivo || v.id === S.activo);
 function firmaVivo(v) {
   const { driveVivo, ...r } = v; let mov = []; try { mov = movimientosAnt(v); } catch {}
-  const { logo, ...emp } = empresaCfg(); return hashStr(JSON.stringify([r, mov, emp, String(logo || '').length, carpetaProyecto(v), 'pd142', 'aj154', ...(cruceDe(v) ? ['gv166'] : [])])); // 1.42: 'pd142' hace que cada viaje en curso vuelva a subir su Excel una vez (gastos por día solo con días con gastos); 1.54: 'aj154', texto ajustado en las celdas; 1.66: 'gv166', solo en los que tienen un saldo a favor cruzado
+  const { logo, ...emp } = empresaCfg(); return hashStr(JSON.stringify([r, mov, emp, String(logo || '').length, carpetaProyecto(v), 'pd142', 'aj154', ...(cruceDe(v) ? ['gv166'] : []), ...(conValor(v).some(g => g.soporte === 'Sí' && soporteDe(g) !== 'Sí') ? ['sn194'] : [])])); // 1.42: 'pd142' hace que cada viaje en curso vuelva a subir su Excel una vez (gastos por día solo con días con gastos); 1.54: 'aj154', texto ajustado en las celdas; 1.66: 'gv166', solo en los que tienen un saldo a favor cruzado
 }
 // 1.58: el PDF lleva por dentro el cliente, la COT, el servicio, las fechas y el nombre: si algo de eso cambia se vuelve a armar (antes solo se renombraba)
 const firmaPDFVivo = v => { const vx = vistaAbierta(v); return hashStr(JSON.stringify([nombreFacturasPDF(vx), vx.cliente, vx.cot, vx.servicio, vx.inicio, vx.fin, vx.trabajador, ...vx.gastos.filter(g => g.foto).map(g => [g.id, g.fotoV, g.valor, g.proveedor, g.razon, g.concepto, g.sub, g.fecha, g.detalle, g.factura, g.nit, g.pagadoPor]), ...vx.gastos.filter(g => g.rodFac || esRodF(g)).map(g => [g.id, g.fecha, g.rodFac, g.rodF, g.rod])])); };
@@ -5550,6 +5585,7 @@ function datosFicha(d) {
   { const ex = conValor(v).filter(g => txtExtraGasto(g) && !g.rodFac && !esRodF(g)); if (ex.length) base.extra = ex.slice(0, 60).map(g => ({ fecha: g.fecha || '', desc: g.desc || g.proveedor || g.concepto || '', valor: Number(g.valor) || 0, txt: txtExtraGasto(g), ...(esRod(g) ? { ruta: rodEnlace(g.rod) } : {}) })); }
   { const hoy = diaDe(base.enviado); base.env1 = Object.fromEntries(conValor(v).map(g => [g.id, primerEnvio(v0, g) || hoy]));
     base.fmes = conValor(v).filter(g => fueraDeMes(g, v0, base.env1[g.id])).sort((a, b) => a.fecha.localeCompare(b.fecha)).slice(0, 100).map(filaFuera); }
+  base.sinSop = conValor(v).filter(g => estado(g) === 'PENDIENTE').slice(0, 100).map(filaSinSop); // 1.94
   base.sistronic = sum(conValor(v).filter(g => g.pagadoPor === 'Sistronic'), g => g.valor);
   if (fin) {
     const R = filasResumenCortes(v0), T = R.total;
@@ -5779,24 +5815,50 @@ const CONS_ARREGLADOS = new Set(), FICHAS_DRIVE = new Set(); // legalizaciones c
 /* 1.69: en la pantalla se ve si el Excel ya quedó corregido o por qué no, con un botón para volver a intentar (con ese toque Google deja
    renovar el permiso, que dura una hora). */
 const CORTE_XL = {};
-function vCorteXL(f) {
-  const x = CORTE_XL[f.id]; if (!x) return '<div id="corte-xl"></div>';
-  const b = '<div class="row" style="margin-top:6px"><button class="btn primary" data-act="corte-xl">Corregir el Excel</button></div>';
-  return `<div id="corte-xl">${x.e === 'va' ? '<div class="note"><span class="spin"></span> Corrigiendo el Excel de Drive…</div>' : x.e === 'ok' ? '<div class="note ok">✔ El Excel de Drive ya está corregido. Si lo tenía abierto o descargado, ciérrelo y ábralo otra vez con el botón de arriba.</div>'
-    : x.e === 'google' ? `<div class="note">El Excel de Drive todavía trae la deuda del corte anterior. Toque el botón para corregirlo.${b}</div>` : `<div class="note">⚠ No se pudo corregir el Excel de Drive: ${esc(x.msg)}${b}</div>`}</div>`;
+function vArregloXL(id, x, act, falta) {
+  if (!x) return `<div id="${id}"></div>`;
+  const b = `<div class="row" style="margin-top:6px"><button class="btn primary" data-act="${act}">Corregir el Excel</button></div>`;
+  return `<div id="${id}">${x.e === 'va' ? '<div class="note"><span class="spin"></span> Corrigiendo el Excel de Drive…</div>' : x.e === 'ok' ? '<div class="note ok">✔ El Excel de Drive ya está corregido. Si lo tenía abierto o descargado, ciérrelo y ábralo otra vez con el botón de arriba.</div>'
+    : x.e === 'google' ? `<div class="note">${falta} Toque el botón para corregirlo.${b}</div>` : `<div class="note">⚠ No se pudo corregir el Excel de Drive: ${esc(x.msg)}${b}</div>`}</div>`;
 }
-async function corteArreglarDrive(f, tocado) {
-  if (!f.d.corteAnt || !puede('apL')) return;
-  const poner = (e, msg) => { CORTE_XL[f.id] = { e, msg }; const el = $('#corte-xl'); if (el && ADM.abierta === f.id) el.outerHTML = vCorteXL(f); };
-  if ((CORTE_XL[f.id] || {}).e === 'va') return;
+const vCorteXL = f => vArregloXL('corte-xl', CORTE_XL[f.id], 'corte-xl', 'El Excel de Drive todavía trae la deuda del corte anterior.');
+const SOP_XL = {}, vSopXL = f => vArregloXL('sop-xl', SOP_XL[f.id], 'sop-xl', 'El Excel de Drive todavía muestra esos gastos como soportados.');
+async function arreglarXL(f, tocado, mapa, id, pinta, fn) {
+  const poner = (e, msg) => { mapa[f.id] = { e, msg }; const el = $('#' + id); if (el && ADM.abierta === f.id) el.outerHTML = pinta(f); };
+  if ((mapa[f.id] || {}).e === 'va') return;
   if (!GW.valido() && !tocado) return poner('google');
   poner('va');
   try {
     await GW.pedir();
     const xs = (f.d.archivos || []).filter(a => a.id && !a.pdf && /\.xlsx$/i.test(a.nombre || '') && !/^Resumen de cortes/i.test(a.nombre || '')); if (!xs.length) throw new Error('la legalización no tiene un Excel en Drive');
-    for (const a of xs) await editarExcelDrive(a.id, corteSinDeuda, true);
+    for (const a of xs) await editarExcelDrive(a.id, fn, true);
     poner('ok');
-  } catch (e) { console.warn('Excel del corte', e); poner('mal', (e && e.message) || 'falló la conexión'); }
+  } catch (e) { console.warn('Excel por corregir', e); poner('mal', (e && e.message) || 'falló la conexión'); }
+}
+const corteArreglarDrive = async (f, tocado) => { if (f.d.corteAnt && puede('apL')) await arreglarXL(f, tocado, CORTE_XL, 'corte-xl', vCorteXL, corteSinDeuda); };
+const sopArreglarDrive = async (f, tocado) => { if (f.p.estado === 'pendiente' && puede('apL')) await arreglarXL(f, tocado, SOP_XL, 'sop-xl', vSopXL, sopCorregir); };
+/* 1.94: en un Excel que ya está en Drive, los gastos marcados "Sí" sin número de comprobante pasan a "No" y PENDIENTE, con sus totales.
+   No cambian los gastos, los valores, el saldo, las firmas ni el consecutivo. */
+async function sopCorregir(zip) {
+  const W = 'xl/worksheets/', p1 = W + 'sheet1.xml', L = await lectorExcel(zip), R = L(await zip.file(p1).async('string')), malas = new Set(), filas = [];
+  if (!/soporte/i.test(R.val('J13')) || !/Comprobante/i.test(R.val('I13'))) return false; // no es la hoja Control de Gastos
+  for (let r = 14; r <= 512; r++) { if (R.val('G' + r) === '') continue;
+    const g = { valor: Number(R.val('G' + r)) || 0, sub: R.val('D' + r), pagadoPor: R.val('H' + r), factura: R.val('I' + r), soporte: R.val('J' + r) };
+    if (g.soporte !== soporteDe(g) && g.soporte === 'Sí') malas.add(r);
+    filas.push({ r, g }); }
+  if (!malas.size) return false;
+  const editar = async (p, cs) => { const h = hojaXML(await zip.file(p).async('string')); for (const [r, x] of cs) h.set(r, x); zip.file(p, h.xml()); };
+  const tot = e => { const l = filas.filter(x => estado(x.g) === e); return [sum(l, x => x.g.valor), l.length]; }, F = ESTADOS.map(tot), pend = F[1][0];
+  await editar(p1, [...filas.filter(x => malas.has(x.r)).flatMap(({ r, g }) => [['J' + r, 'No'], ['K' + r, estado(g)]]), ['J10', sum(filas.filter(x => x.g.pagadoPor !== 'Sistronic' && soporteDe(x.g) === 'Sí'), x => x.g.valor)], ['L10', pend], ['M10', pend]]);
+  await editar(W + 'sheet2.xml', [['C16', pend]]);
+  await editar(W + 'sheet3.xml', [...F.flatMap(([t, n], i) => [['C' + (5 + i), t], ['D' + (5 + i), n]]), ['D11', F[1][1]], ...filas.flatMap(({ r, g }, i) => malas.has(r) ? [['G' + (15 + i), 'No'], ['H' + (15 + i), estado(g)]] : [])]);
+  for (const n of ['sheetDetalle.xml', 'sheetDetalle2.xml']) { // Facturas a Sistronic y a terceros: la columna A dice la fila del gasto
+    if (!zip.file(W + n)) continue;
+    const D = L(await zip.file(W + n).async('string')), col = t => { for (let i = 0; i < 40; i++) if (D.val(colLetra(i) + '1') === t) return colLetra(i); return ''; }, cs = col('Soporte'), ce = col('Estado'), out = [];
+    if (cs && ce) for (let r = 2; r <= filas.length + 1; r++) { const x = filas.find(y => y.r === D.val('A' + r)); if (x && malas.has(x.r)) out.push([cs + r, 'No'], [ce + r, estado(x.g)]); }
+    if (out.length) await editar(W + n, out);
+  }
+  return true;
 }
 async function consArreglarDrive(f) {
   if (!f || !f.cons || CONS_ARREGLADOS.has(f.id) || !puede('apL')) return; CONS_ARREGLADOS.add(f.id);
@@ -5822,6 +5884,7 @@ function vFichaDetalle(f) {
   if (d.extra && d.extra.length) h += `<div class="note">💱🚗 <b>Gastos calculados (moneda extranjera, kilometraje o rodamiento):</b><br>${d.extra.map(x => `${esc(fmtFecha(x.fecha))} · ${esc(x.desc)}: ${fmtCOP(x.valor)} = ${esc(x.txt)}${/^https:\/\/www\.google\.com\/maps\/dir\//.test(x.ruta || '') ? ` · <a href="${esc(x.ruta)}" target="_blank" rel="noopener">Ver la ruta en el mapa</a>` : ''}`).join('<br>')}</div>`;
   h += vRodFicha(d);
   h += vFichaFuera(f);
+  h += vFichaSinSop(f);
   if (d.fdup && d.fdup.length) h += `<div class="note dup">⚠ <b>${d.fdup.length === 1 ? 'Una factura de esta legalización también la registró otra persona' : d.fdup.length + ' facturas de esta legalización también las registró otra persona'}:</b><br>${d.fdup.map(x => `Factura ${esc(x.factura)} de ${esc(x.proveedor)} por ${fmtCOP(x.valor)}: también la tiene ${esc(x.quien)}`).join('<br>')}</div>`;
   if (d.descuentos && d.descuentos.length) h += `<h2>De dónde sale el anticipo para este viaje</h2><div class="card">${vDescuentosAnt(d)}</div>`;
   if (d.corteAnt) h += `<div class="hint corte-ant">El corte anterior quedó con <b>${fmtCOP(d.corteAnt)}</b> a favor del trabajador. Se paga o se cruza con esa legalización; aquí no se suma.</div>${vCorteXL(f)}`;
@@ -5878,16 +5941,20 @@ async function editarExcelYa(id, fn, mantener) {
   const razon = !mantener ? 'Legalización aprobada desde la app Viáticos Sistronic. No modificar.' : antes ? antes.reason || 'Archivo de la app Viáticos Sistronic. No modificar.' : '';
   await conArchivoLibre(id, () => GW.api('PATCH', `https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=media&supportsAllDrives=true&fields=id`, new Blob([bytes], { type: mime }), mime), razon);
 }
-/* 1.42: los Excel que ya están en Drive (en curso, enviados, revisados y aprobados) pasan a mostrar en "Gastos por día" solo los días
-   con gastos. Solo se reacomoda esa tabla de la hoja Resumen: no cambian los gastos, las firmas, el consecutivo, la nota contable ni el estado. */
-async function porDiaCompactar(zip) {
-  const p = 'xl/worksheets/sheet2.xml', p1 = 'xl/worksheets/sheet1.xml'; if (!zip.file(p) || !zip.file(p1)) return false;
+// Lee los valores de las celdas de una hoja del Excel: const L = await lectorExcel(zip), R = L(xml); R.val('B3')
+async function lectorExcel(zip) {
   let ss = []; if (zip.file('xl/sharedStrings.xml')) { const d = new DOMParser().parseFromString(await zip.file('xl/sharedStrings.xml').async('string'), 'application/xml'); ss = [...d.getElementsByTagNameNS(NS_MAIN, 'si')].map(x => x.textContent); }
-  const lector = xml => { const doc = new DOMParser().parseFromString(xml, 'application/xml'), cel = new Map();
+  return xml => { const doc = new DOMParser().parseFromString(xml, 'application/xml'), cel = new Map();
     for (const c of doc.getElementsByTagNameNS(NS_MAIN, 'c')) cel.set(c.getAttribute('r'), c);
     const val = ref => { const c = cel.get(ref); if (!c) return ''; const t = c.getAttribute('t'), v = c.getElementsByTagNameNS(NS_MAIN, 'v')[0];
       if (t === 'inlineStr') return c.textContent; if (!v || v.textContent === '') return ''; if (t === 's') return ss[+v.textContent] || ''; if (t === 'str' || t === 'e' || t === 'b') return v.textContent; return Number(v.textContent); };
     return { val, filas: [...cel.keys()] }; };
+}
+/* 1.42: los Excel que ya están en Drive (en curso, enviados, revisados y aprobados) pasan a mostrar en "Gastos por día" solo los días
+   con gastos. Solo se reacomoda esa tabla de la hoja Resumen: no cambian los gastos, las firmas, el consecutivo, la nota contable ni el estado. */
+async function porDiaCompactar(zip) {
+  const p = 'xl/worksheets/sheet2.xml', p1 = 'xl/worksheets/sheet1.xml'; if (!zip.file(p) || !zip.file(p1)) return false;
+  const lector = await lectorExcel(zip);
   const xml = await zip.file(p).async('string'), R2 = lector(xml);
   if (!/GASTOS POR D/i.test(String(R2.val('K3')))) return false; // no es el Resumen de la legalización
   // 1.42.1: se arma de nuevo desde los gastos de la hoja Control de Gastos (fecha en B, valor en G desde la fila 14),
@@ -6066,7 +6133,7 @@ async function admDecidir(estado, nota) {
     if (estado === 'aprobado') { // firma de quien aprueba (o revisa) en el Excel de la legalización
       const xs = (f.d.archivos || []).filter(a => a.id && !a.pdf && /\.xlsx$/i.test(a.nombre || '') && !/^Resumen de cortes/i.test(a.nombre || ''));
       const texto = `${nueva ? 'Revisó' : 'Aprobó'}: ${yoNombre} · ${fmtFecha(ahora.slice(0, 10))}`;
-      let ok = 0; for (const a of xs) { try { await editarExcelDrive(a.id, async zip => { if (nueva) await firmaRevisadoEnExcel(zip, S.firma, texto, f.cons); else await firmaAprobadoEnExcel(zip, S.firma, texto); await obsRevisionEnExcel(zip, props.nota); }); ok++; } catch (e) { console.warn('firma', e); } }
+      let ok = 0; for (const a of xs) { try { await editarExcelDrive(a.id, async zip => { if (nueva) await sopCorregir(zip); if (nueva) await firmaRevisadoEnExcel(zip, S.firma, texto, f.cons); else await firmaAprobadoEnExcel(zip, S.firma, texto); await obsRevisionEnExcel(zip, props.nota); }); ok++; } catch (e) { console.warn('firma', e); } }
       props.firmado = xs.length ? (ok === xs.length ? 'si' : ok ? 'parcial' : 'no') : 'no';
     }
     if (estado === 'aprobado') { // la firma viaja en la ficha para que la app del trabajador la muestre
@@ -6099,7 +6166,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.93 (25/12/2026)';
+const APP_VERSION = '1.94 (28/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -7767,7 +7834,7 @@ const repExcel = () => gastosExcel(repFilas(), repGrupos(repFilas()), REP_POR[RE
 async function gastosExcel(fs, G, por, periodo, archivo) {
   const XLSX = await cargarXLSX();
   const cab = ['Persona', 'Correo', 'Viaje / servicio', 'Cliente', 'COT', 'OS', 'Ciudad', 'Centro de costo', 'Fecha', 'Concepto', 'Subconcepto', 'Proveedor', 'NIT', 'Factura', 'Descripción', 'Valor', 'Pagado por', 'Soporte', 'Estado'];
-  const filas = fs.sort((a, b) => (a.x.nombre + (a.g.fecha || '')).localeCompare(b.x.nombre + (b.g.fecha || ''))).map(({ x, g, est }) => [x.nombre, x.e, nomViaje(x.v), cliDeGasto(x.v, g), x.v.cot || '', g.os || x.v.os || '', x.v.ciudad || '', x.v.centroCosto || '', xDate(g.fecha), g.concepto || '', g.sub || '', g.proveedor || '', g.nit || '', g.factura || '', [g.desc, txtExtraGasto(g)].filter(Boolean).join(' · '), Number(g.valor) || 0, g.pagadoPor || '', g.soporte || '', EST_TXT[est]]);
+  const filas = fs.sort((a, b) => (a.x.nombre + (a.g.fecha || '')).localeCompare(b.x.nombre + (b.g.fecha || ''))).map(({ x, g, est }) => [x.nombre, x.e, nomViaje(x.v), cliDeGasto(x.v, g), x.v.cot || '', g.os || x.v.os || '', x.v.ciudad || '', x.v.centroCosto || '', xDate(g.fecha), g.concepto || '', g.sub || '', g.proveedor || '', g.nit || '', g.factura || '', [g.desc, txtExtraGasto(g)].filter(Boolean).join(' · '), Number(g.valor) || 0, g.pagadoPor || '', soporteDe(g), EST_TXT[est]]);
   const ws = XLSX.utils.aoa_to_sheet([cab, ...filas], { cellDates: true }); ws['!cols'] = cab.map((c, i) => ({ wch: [22, 26, 28, 18, 8, 8, 12, 14, 11, 16, 18, 24, 12, 10, 26, 12, 11, 10, 11][i] }));
   for (let r = 1; r <= filas.length; r++) { const c = ws[XLSX.utils.encode_cell({ r, c: 15 })]; if (c) c.z = '#,##0'; const d = ws[XLSX.utils.encode_cell({ r, c: 8 })]; if (d) d.z = 'dd/mm/yyyy'; }
   const res = XLSX.utils.aoa_to_sheet([[`Resumen por ${por} · ${periodo}`], [], [por[0].toUpperCase() + por.slice(1), 'Gastos', 'Empleado', 'Sistronic', 'Total'], ...G.map(o => [o.k, o.n, o.emp, o.sis, o.emp + o.sis]), ['Total', fs.length, sum(G, o => o.emp), sum(G, o => o.sis), sum(G, o => o.emp + o.sis)]]);
@@ -9124,7 +9191,7 @@ async function agregarHojaDetalle(zip, filas, archivo, rid, terceros) {
   filas.forEach(({ g, fila }, k) => {
     const r = k + 2, cq = cuadreFactura(g), num = x => x === '' || x == null ? '' : Number(x);
     const vals = [fila, ...(terceros ? [aNombreDe(g)] : []), serial(g.fecha), g.hora || '', g.tipoDoc || '', g.factura || '', g.cufe || '', g.proveedor || '', g.razon || '', g.nit ? Number(g.nit) : '', g.nit ? Number(dvNIT(g.nit)) : '', g.compradorNombre || '', g.compradorNit || '', g.concepto || '', g.sub || '', g.desc || '',
-      num(g.subtotal), num(g.ivaPct), num(g.iva), num(g.incPct), num(g.inc), num(g.propina), num(g.descuento), num(g.valor), cq ? (cq.ok ? 'Sí' : 'No') : '', g.formaPago || '', g.medioPago || '', g.pagadoPor || '', g.soporte || '', estado(g), [txtExtraGasto(g), g.obs].filter(Boolean).join(' · ')];
+      num(g.subtotal), num(g.ivaPct), num(g.iva), num(g.incPct), num(g.inc), num(g.propina), num(g.descuento), num(g.valor), cq ? (cq.ok ? 'Sí' : 'No') : '', g.formaPago || '', g.medioPago || '', g.pagadoPor || '', soporteDe(g), estado(g), [txtExtraGasto(g), g.obs].filter(Boolean).join(' · ')];
     rows += `<row r="${r}">${vals.map((v, i) => c(colLetra(i) + r, i === 1 + sh ? 170 : MONEY.has(i) ? 172 : 171, v)).join('')}</row>`;
   });
   const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -9993,6 +10060,7 @@ document.addEventListener('click', async e => {
     case 'adm-login': GW.pedir().then(() => { ADM.error = ''; admCargar(); }).catch(e => toast(e.message)); break;
     case 'adm-abrir': ADM.abierta = t.dataset.id; ADM.devolviendo = false; ADM.ncEditando = false; ADM.ncMsg = ''; render(); window.scrollTo(0, 0); break;
     case 'adm-volver': ADM.abierta = ''; ADM.devolviendo = false; ADM.ncEditando = false; ADM.ncMsg = ''; render(); window.scrollTo(0, 0); break;
+    case 'sop-xl': { const f = ADM.fichas.find(x => x.id === ADM.abierta); if (f) sopArreglarDrive(f, true); break; }
     case 'corte-xl': { const f = ADM.fichas.find(x => x.id === ADM.abierta); if (f) corteArreglarDrive(f, true); break; }
     case 'adm-link': { const f = ADM.fichas.find(x => x.id === ADM.abierta); if (!f) break; const u = t.dataset.i === 'carpeta' ? f.d.carpetaLink : (f.d.archivos[Number(t.dataset.i)] || {}).link; if (u) Android.openUrl(u); break; }
     case 'adm-aprobar': { const f = ADM.fichas.find(x => x.id === ADM.abierta); if (f) admDecidir('aprobado', (f.p.estado === 'aprobado' ? f.p.nota || '' : $('#adm-obs')?.value ?? admObs(f)).trim()); break; }
@@ -10161,6 +10229,7 @@ document.addEventListener('input', e => {
   if (el.id === 'g-os' && editando) { const o = el.value.trim().replace(/^os\s*/i, ''), c = osClientes()[o], cl = $('#g-oscli'); if (c && cl && (!cl.value.trim() || cl.dataset.auto === '1')) { cl.value = c; cl.dataset.auto = '1'; } }
   if (el.id === 'g-oscli') el.dataset.auto = '';
   if (editando && ['g-vmon', 'g-trm', 'g-mcod', 'g-km'].includes(el.id)) { const g = { ...editando }; const ant = g.valor; leerMonedaKm(g); editando.valor = g.valor; const vv = $('#g-valor'); if (vv && g.valor !== ant) vv.value = g.valor === '' ? '' : Number(g.valor).toLocaleString('es-CO'); const n1 = $('#g-trmnota'); if (n1) n1.innerHTML = vNotaMoneda(g); const n2 = $('#g-kmnota'); if (n2) n2.innerHTML = vNotaKm(g); }
+  if (el.id === 'g-factura' && editando) { editando.factura = el.value.trim(); sinNumVivo(); }
   if (el.id === 'dr-carpeta') { driveCfg().carpeta = el.value.trim(); guardar(); }
   if (editando && (el.dataset.fx !== undefined || ['g-valor', 'g-nit', 'g-dv', 'gx-compradorNit', 'gx-compradorNombre'].includes(el.id)) && $('#g-form')) {
     leerFormGasto();
