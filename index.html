@@ -5863,6 +5863,7 @@ async function sincronizar(manual) {
     await DB.set('sync', M);
     await sellar(); if (sellar.cambio) syncOtraVez = true;
     syncEstado = { estado: 'ok', msg: '', fecha: Date.now() };
+    setTimeout(propiosRevisar, 50); // 1.95: lo que registró en el viaje de otra persona y faltaba pasar al suyo
     if (bajar) { toast(fsOk ? 'Datos actualizados' : 'Datos actualizados desde su cuenta de Google'); render(); } else pintarSyncChip();
     if (fsOk && !migDe()) setTimeout(verificarMigracion, 2500);
     if (!iaLista() || !IA.propia) setTimeout(() => ofrecerClaveIA(), 1500);

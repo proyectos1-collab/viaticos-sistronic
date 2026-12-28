@@ -75,7 +75,8 @@ t('…y la línea en el FO-AD-03, sin cambiar su total', /^Costo total del proye
 t('el de Luis trae solo lo suyo', xl.tot === 38000 && !xl.b19 && xl.b37 === '', JSON.stringify([xl.tot, xl.b19, xl.b37]));
 
 console.log('\n3. Ana envía primero; Luis sigue');
-const enviar = (p, id) => p.evaluate(async id => { const v = S.viajes.find(x => x.id === id); marcarRevision(v, 'enviado'); await guardar(); await new Promise(r => setTimeout(r, 1500)); const d = datosFicha({ ctx: { viajeId: id, tipo: 'xlsx' } }); await fsPublicarLeg(d, id + ':viaje', 'drv-' + id); }, id);
+const subido = (p, id) => espera(p, id => !SM.pendiente && !syncCorriendo && S.viajes.find(v => v.id === id).gastos.every(g => FBX.recs['g:' + g.id] && !FBX.recs['g:' + g.id].x), id);
+const enviar = async (p, id) => await subido(p, id) && p.evaluate(async id => { const v = S.viajes.find(x => x.id === id); marcarRevision(v, 'enviado'); await guardar(); await new Promise(r => setTimeout(r, 1500)); const d = datosFicha({ ctx: { viajeId: id, tipo: 'xlsx' } }); await fsPublicarLeg(d, id + ':viaje', 'drv-' + id); }, id);
 await enviar(pa, V1);
 const l1 = await leer('legalizaciones/' + ANA + '__' + V1 + ':viaje'), d1 = JSON.parse(l1.d);
 t('la de Ana va por $540.000 y lleva el costo total de $578.000', d1.total === 540000 && d1.saldo === -540000 && d1.costo.total === 578000, JSON.stringify([d1.total, d1.saldo, d1.costo]));
@@ -126,8 +127,9 @@ console.log('\n8. Eliminar un gasto y reglas');
 const V3 = await nuevoDe(pa, { ...base, cot: '70-1', cliente: 'Bime', gastos: [] }), K3 = ANA + '__' + V3; await espera(pl, k => CO.lista[k] && esSeparado(CO.lista[k]), K3);
 await gastoLuis(K3, 10000, 'Peaje', 'P-101'); await espera(pl, k => !!propioDe(k), K3); await gastoLuis(K3, 7000, 'Peaje Dos', 'P-102');
 t('Luis suma otro gasto', await espera(pa, id => S.viajes.find(v => v.id === id).partes?.[0]?.emp === 17000, V3));
+t('…y le queda en su viaje', await espera(pl, k => propioDe(k).gastos.length === 2, K3));
 await duerme(3000); await pl.evaluate(async k => { const v = propioDe(k); v.gastos = v.gastos.filter(g => g.factura !== 'P-102'); await guardar(); }, K3);
-t('si lo elimina, sale del costo total y no vuelve', await espera(pa, id => S.viajes.find(v => v.id === id).partes?.[0]?.emp === 10000, V3) && (await duerme(6000), await pl.evaluate(k => propioDe(k).gastos.length === 1, K3)));
+t('si lo elimina, sale del costo total y no vuelve', await espera(pa, id => S.viajes.find(v => v.id === id).partes?.[0]?.emp === 10000, V3) && (await duerme(6000), await pl.evaluate(k => propioDe(k).gastos.length === 1, K3)), JSON.stringify(await pl.evaluate(k => ({ tiene: propioDe(k).gastos.map(g => [g.id, g.factura]), copia: Object.entries(CO.mias[k] || {}).map(([i, a]) => [i, a.x, (FBX.recs['g:' + i] || {}).x, SM.del['g:' + i]]), pend: SM.pendiente }), K3)));
 await pa.evaluate(async ([id, e]) => { S.activo = id; await colabQuitar(e); }, [V3, LUIS]); await duerme(3000);
 t('si Ana lo quita, Luis conserva su viaje para legalizar', await pl.evaluate(k => !CO.lista[k] && !!propioDe(k), K3));
 const dbL = env.authenticatedContext('luis', { email: LUIS, email_verified: true }).firestore(), dbO = env.authenticatedContext('otro', { email: 'otro@sistronic.com.co', email_verified: true }).firestore(), dbA = env.authenticatedContext('ana', { email: ANA, email_verified: true }).firestore();
