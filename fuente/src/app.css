@@ -811,6 +811,7 @@ main:focus { outline: none; }
 .co-us small { color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
 .co-us p { margin: 10px 12px; }
 .co-nota { margin: 0 0 10px; }
+.co-tot { border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; padding: 10px; }
 .co-ajeno { cursor: default; opacity: .8; }
 .co-sheet h2 { margin-top: 16px; }
 .co-salir { margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--line); }

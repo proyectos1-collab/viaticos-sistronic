@@ -25,6 +25,8 @@ rules_version = '2';
 // + v1.79: varias personas aprueban las solicitudes de un perfil (config/empresa aprobDe y aprobBase) y revisan las legalizaciones de cada
 //   ruta (revLegTodos); basta con que una lo haga.
 // + v1.38: un colaborador puede salir del viaje de otra persona (se quita él mismo; deja constancia en colab/{k}/salidas).
+// + v1.95: sin anticipo cada colaborador legaliza lo suyo (colab/{k}.separados y colab/{k}/partes/{correo}); el responsable puede pasarle
+//   corregido un gasto que registró esa persona.
 // Se pegan en Firebase › Firestore Database › Reglas y se tocan "Publicar".
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -254,6 +256,10 @@ service cloud.firestore {
     function duenoColab(k) { return k.split('__')[0]; }
     function esColab(k) { return exists(/databases/$(database)/documents/colab/$(k)) && correo() in colabDe(k).colab; }
     function colabAbierto(k) { return !legActiva(duenoColab(k), colabDe(k).vid + ':viaje') && !legActiva(duenoColab(k), colabDe(k).vid + ':final'); }
+    // v1.95: los que legalizan aparte pueden seguir registrando aunque el responsable ya haya enviado la suya
+    function colabPuede(k) { return correo() in colabDe(k).get('separados', []) || colabAbierto(k); }
+    // El responsable corrige el gasto de otra persona solo mientras vaya en su propia legalización; si ella legaliza aparte, ya no
+    function corrigeDueno(k) { return duenoColab(k) == correo() && !(resource.data.por in colabDe(k).get('separados', [])) && colabAbierto(k); }
     match /colab/{k} {
       allow read: if lector() || (permitido() && (resource.data.email == correo() || correo() in resource.data.colab));
       allow create, update: if permitido() && duenoColab(k) == correo() && request.resource.data.email == correo()
@@ -273,15 +279,26 @@ service cloud.firestore {
       }
       match /gastos/{g} {
         allow read: if lector() || (permitido() && (duenoColab(k) == correo() || esColab(k)));
-        allow create: if permitido() && esColab(k) && request.resource.data.por == correo() && request.resource.data.mod is number && colabAbierto(k);
-        allow update: if permitido() && colabAbierto(k) && request.resource.data.mod is number
-          && ((esColab(k) && resource.data.por == correo() && request.resource.data.por == correo())
-            || (duenoColab(k) == correo() && request.resource.data.por == resource.data.por && request.resource.data.x == true));
+        allow create: if permitido() && esColab(k) && request.resource.data.por == correo() && request.resource.data.mod is number && colabPuede(k);
+        allow update: if permitido() && request.resource.data.mod is number && request.resource.data.por == resource.data.por
+          && ((resource.data.por == correo() && esColab(k) && colabPuede(k)) || corrigeDueno(k)
+            || (duenoColab(k) == correo() && request.resource.data.x == true && colabAbierto(k)));
       }
       match /fotos/{g} {
         allow read: if lector() || (permitido() && (duenoColab(k) == correo() || esColab(k)));
-        allow create: if permitido() && esColab(k) && request.resource.data.por == correo() && colabAbierto(k);
-        allow update: if permitido() && esColab(k) && resource.data.por == correo() && request.resource.data.por == correo() && colabAbierto(k);
+        allow create: if permitido() && esColab(k) && request.resource.data.por == correo() && colabPuede(k);
+        allow update: if permitido() && request.resource.data.por == resource.data.por
+          && ((resource.data.por == correo() && esColab(k) && colabPuede(k)) || corrigeDueno(k));
+      }
+      // v1.95: cómo va la legalización propia de cada colaborador (estado, consecutivo y totales). La escribe solo esa persona,
+      // también si ya la quitaron del viaje (la termina de legalizar igual).
+      match /partes/{e} {
+        allow read: if lector() || (permitido() && (duenoColab(k) == correo() || e == correo()));
+        allow create: if permitido() && e == correo() && esColab(k) && parteOk();
+        allow update: if permitido() && e == correo() && parteOk();
+        function parteOk() { let d = request.resource.data;
+          return d.keys().hasOnly(['estado', 'cons', 'nombre', 'n', 'emp', 'sis', 'fijo', 'mod']) && d.estado in ['abierto', 'enviado', 'devuelto', 'aprobado', 'junto']
+            && d.n is number && d.emp is number && d.sis is number && d.mod is number && d.nombre is string && d.nombre.size() <= 120 && d.cons is string && d.cons.size() <= 20; }
       }
     }
     // v1.31: pagos de los saldos a favor de las legalizaciones (reintegros). Nadie registra el pago de lo suyo.
