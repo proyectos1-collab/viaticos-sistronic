@@ -32,7 +32,7 @@ t('la app abre y se conecta a la base central', await p.evaluate(() => fbListo()
 
 console.log('Cálculos');
 const C = await p.evaluate(async () => {
-  const gs = [{ id: 'a', valor: 50000, pagadoPor: 'Empleado', soporte: 'Sí', concepto: 'ALIMENTACION', fecha: '2026-11-02' }, { id: 'b', valor: 30000, pagadoPor: 'Empleado', soporte: 'No', concepto: 'TRANSPORTE', fecha: '2026-11-02' },
+  const gs = [{ id: 'a', valor: 50000, pagadoPor: 'Empleado', factura: 'FE-1', soporte: 'Sí', concepto: 'ALIMENTACION', fecha: '2026-11-02' }, { id: 'b', valor: 30000, pagadoPor: 'Empleado', soporte: 'No', concepto: 'TRANSPORTE', fecha: '2026-11-02' },
     { id: 'c', valor: 200000, pagadoPor: 'Sistronic', soporte: 'Sí', concepto: 'HOSPEDAJE', fecha: '2026-11-03' }, { id: 'd', valor: 8000, pagadoPor: 'Empleado', soporte: 'Excepción', concepto: 'TRANSPORTE', fecha: '2026-11-03' }];
   const v = { id: 'calc', cliente: 'Prueba', cot: '9-9', trabajador: 'Ana', ciudad: 'Cali', inicio: '2026-11-02', fin: '2026-11-03', anticipo: 100000, anticipos: [], gastos: gs };
   const I = indicadores(v), est = gs.map(estado);
