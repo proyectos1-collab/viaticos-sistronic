@@ -33,7 +33,7 @@ const FOTO = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQg
 
 // 1. Ana agrega a Luis y a Administración
 const pa = await abrir(ANA);
-const V7 = await pa.evaluate(async hoy => { if (!viaje()) { const n = nuevoViaje(); S.viajes.push(n); S.activo = n.id; } const v = viaje(); Object.assign(v, { cliente: 'Empacor', cot: '56-7', servicio: 'Migración drivers', ciudad: 'Cali', inicio: hoy, fin: hoy, trabajador: 'Ana Prueba', cedula: '123' });
+const V7 = await pa.evaluate(async hoy => { if (!viaje()) { const n = nuevoViaje(); S.viajes.push(n); S.activo = n.id; } const v = viaje(); Object.assign(v, { cliente: 'Empacor', cot: '56-7', servicio: 'Migración drivers', ciudad: 'Cali', inicio: hoy, fin: hoy, anticipos: [{ id: 'an1', fecha: hoy, valor: 600000, destino: 'empleado', nota: '' }], trabajador: 'Ana Prueba', cedula: '123' });
   v.gastos.push({ id: 'ga1', fecha: hoy, concepto: 'Alojamiento', proveedor: 'Hotel Cali', valor: 540000, pagadoPor: 'Empleado', soporte: 'Sí', foto: false }); await guardar(); tab = 'viaje'; render(); return v.id; }, hoy);
 for (const e of [LUIS, APR]) { await pa.fill('#co-correo', e); await pa.evaluate(() => colabAgregar()); }
 await pa.waitForTimeout(6000);
