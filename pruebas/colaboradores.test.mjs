@@ -108,6 +108,9 @@ await pa.evaluate(async hoy => { const v = nuevoViaje({ cliente: 'Abbott', cot: 
 await pa.waitForTimeout(300); if (SHOT) await pa.screenshot({ path: path.join(SHOT, '8-ana-inicio-boton.png') });
 t('Inicio tiene el botón Colaboradores con el número', await pa.evaluate(() => { const b = document.querySelector('[data-act="co-gestion"]'); return !!b && /1/.test(b.querySelector('.qa-n')?.textContent || ''); }));
 await pa.click('[data-act="co-gestion"]'); await pa.waitForTimeout(400);
+// 1.96: a los pocos segundos la app marca que cada uno legaliza lo suyo (1.95) y repinta la hoja: no puede borrar lo que se está escribiendo
+await pa.waitForFunction(() => viaje().aparte, null, { timeout: 20000 }).catch(() => {}); await pa.fill('#sheet #co-correo', APR); await pa.evaluate(() => { delete viaje().aparte; colabRevisar(); }); await pa.waitForFunction(() => viaje().aparte && /cada persona legaliza/.test($('#sheet').innerText), null, { timeout: 20000 }).catch(() => {}); await pa.waitForTimeout(300);
+t('la hoja se pone al día sin borrar el correo que Ana está escribiendo', await pa.evaluate(e => !!viaje().aparte && $('#co-correo').value === e && document.activeElement.id === 'co-correo', APR));
 await pa.fill('#sheet #co-correo', APR); await pa.click('#sheet [data-act="co-agregar"]'); await pa.waitForTimeout(800);
 if (SHOT) await pa.screenshot({ path: path.join(SHOT, '9-ana-colaboradores-desde-inicio.png') });
 t('desde Inicio se agrega un colaborador y la hoja se actualiza', await pa.evaluate(e => viaje().colab.includes(e) && /administracion@/.test($('#sheet').innerText), APR));

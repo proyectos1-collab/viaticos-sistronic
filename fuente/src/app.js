@@ -7423,6 +7423,12 @@ function abrirColabGestion() {
   $('#sheet').innerHTML = `<div class="sheet-back" data-close="1"><div class="sheet anim co-gestion"><div class="sheet-head"><h3>👥 Colaboradores del viaje</h3><button class="x" data-close="1" aria-label="Cerrar">×</button></div>
     <div class="g-viaje">📁 <b>${esc(nomViaje(v))}</b> · ${fmtFecha(v.inicio)} a ${fmtFecha(v.fin)}</div>${h}</div></div>`;
 }
+// 1.96: cuando la hoja se repinta sola (llegó un dato), se conserva lo que la persona está escribiendo
+function colabGestionAlDia() {
+  const x = $('#sheet #co-correo'), txt = x ? x.value : '', foco = !!x && document.activeElement === x, y = ($('#sheet .sheet') || {}).scrollTop || 0;
+  abrirColabGestion(); const h = $('#sheet .sheet'), n = $('#sheet #co-correo'); if (h) { h.classList.remove('anim'); h.scrollTop = y; }
+  if (n && txt) n.value = txt; if (n && foco && !n.disabled) n.focus({ preventScroll: true });
+}
 const colabGestionAbierta = () => !!document.querySelector('#sheet .co-gestion');
 const NADIE_COLAB = '🙋 Usted es colaborador de este viaje: la aprueba otra persona (nadie aprueba lo suyo).';
 const sinSistronic = n => String(n || '').split(/\s+/).filter(w => w && !/^sistronic$/i.test(w)).slice(0, 2).join(' ');
@@ -7650,7 +7656,7 @@ function colabSalidas(k, sn) {
   const fuera = []; sn.forEach(x => { const e = x.id, s = x.data() || {}; if (v.colab.includes(e) && (Number(s.t) || 0) > (Number((v.colabF || {})[e]) || 0)) fuera.push([e, s.nombre || e.split('@')[0]]); });
   if (!fuera.length) return;
   v.colab = v.colab.filter(e => !fuera.some(f => f[0] === e)); if (v.colabF) { v.colabF = { ...v.colabF }; for (const [e] of fuera) delete v.colabF[e]; }
-  guardar().then(() => { render(); colabRevisar(); if (colabGestionAbierta()) abrirColabGestion(); }).catch(console.error);
+  guardar().then(() => { render(); colabRevisar(); if (colabGestionAbierta()) colabGestionAlDia(); }).catch(console.error);
   toast(`${fuera.map(f => sinSistronic(f[1]) || f[1]).join(', ')} salió del viaje ${nomViaje(v)}`, 4500);
 }
 function vColabCard(v) {
@@ -7794,7 +7800,7 @@ async function colabAparteRevisar(v, k) {
   }
   const ps = partesCalc(v, k);
   if (canon(ps) !== canon(v.partes || [])) { v.partes = ps; cambio = true; }
-  if (cambio) { await guardar(); colabPublicar(v, k); if (!editando && !hojaAbierta() && !escribiendo()) render(); else if (colabGestionAbierta() && !escribiendo()) abrirColabGestion(); }
+  if (cambio) { await guardar(); colabPublicar(v, k); if (!editando && !hojaAbierta() && !escribiendo()) render(); else if (colabGestionAbierta()) colabGestionAlDia(); }
 }
 const conTopeE = (pr, ms) => Promise.race([pr, new Promise((r, j) => setTimeout(() => j(new Error('sin respuesta del servidor')), ms))]);
 function partesCalc(v, k) {
