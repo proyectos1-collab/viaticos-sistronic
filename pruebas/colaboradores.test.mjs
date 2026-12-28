@@ -47,9 +47,9 @@ const pl = await abrir(LUIS);
 await pl.waitForFunction(k => CO.lista[k], K, { timeout: 20000 }).catch(() => {});
 t('Luis ve el viaje donde colabora', await pl.evaluate(k => !!CO.lista[k] && colabLista().length === 1, K));
 await pl.evaluate(() => { tab = 'inicio'; render(); }); await shot(pl, '2-luis-inicio');
-t('Inicio de Luis muestra "Viajes donde colaboro"', await pl.evaluate(() => /Viajes donde colaboro/.test(document.body.innerText)));
-await pl.evaluate(k => abrirColab(k), K); await pl.waitForTimeout(400); await shot(pl, '3-luis-viaje');
-t('ve el gasto de Ana (para no repetir)', await pl.evaluate(() => /Hotel Cali/.test($('#sheet').innerText)));
+t('Luis no tiene viajes propios: se abre el de Ana (1.96)', await pl.evaluate(() => /Empacor/.test($('#trip-name').textContent) && /Usted colabora en este viaje de Ana Prueba/.test($('#main').innerText)));
+await pl.evaluate(k => { tab = 'gastos'; abrirColab(k); }, K); await pl.waitForTimeout(400); await shot(pl, '3-luis-viaje');
+t('ve el gasto de Ana (para no repetir)', await pl.evaluate(() => /Hotel Cali/.test($('#main').innerText)));
 // 1.34: el viaje propio de Luis que está seleccionado ya se envió; igual debe poder registrar en el de Ana
 await pl.evaluate(async () => { if (!viaje()) { const n = nuevoViaje({ cliente: 'Propio de Luis', servicio: 'S', ciudad: 'Cali' }); S.viajes.push(n); S.activo = n.id; await guardarYa(); } }); // 1.39: ya no hay viaje en blanco: se crea uno propio y se guarda
 await pl.waitForTimeout(1500);
@@ -121,13 +121,12 @@ t('Luis no puede quitar a otro colaborador', !fallo);
 fallo = false; try { await assertFails(setDoc(doc(dbL, 'colab', K8), { colab: [], cliente: 'Otro' }, { merge: true })); } catch { fallo = true; }
 t('…ni cambiar otros datos del viaje al salir', !fallo);
 await pl.evaluate(k => { tab = 'inicio'; render(); abrirColab(k); }, K8); await pl.waitForTimeout(400);
-await pl.evaluate(() => document.querySelector('[data-act="co-salir"]').scrollIntoView()); if (SHOT) await pl.screenshot({ path: path.join(SHOT, '10-luis-salir.png') });
-await pl.click('#sheet [data-act="co-salir"]'); await pl.waitForTimeout(200);
-if (SHOT) await pl.screenshot({ path: path.join(SHOT, '11-luis-seguro.png') });
+await pl.click('#main [data-act="co-salir-ver"]'); await pl.waitForTimeout(300);
+if (SHOT) await pl.screenshot({ path: path.join(SHOT, '10-luis-salir.png') });
 await pl.click('#sheet [data-act="co-salir"]'); await pl.waitForTimeout(1500);
 const cd8 = await leer('colab/' + K8);
 t('Luis salió: ya no está en la lista del viaje en la base', cd8 && !cd8.colab.includes(LUIS) && cd8.colab.includes(APR), JSON.stringify(cd8 && cd8.colab));
-t('…y ya no le aparece el viaje', await pl.evaluate(k => !CO.lista[k] && !$('#sheet').innerHTML, K8));
+t('…y ya no le aparece el viaje', await pl.evaluate(k => !CO.lista[k] && !$('#sheet').innerHTML && !coVista(), K8));
 await pa.waitForFunction(e => !viaje().colab.includes(e), LUIS, { timeout: 15000 }).catch(() => {});
 t('la app de Ana lo quitó de sus colaboradores', await pa.evaluate(e => !viaje().colab.includes(e), LUIS));
 await pa.waitForTimeout(6000);

@@ -45,7 +45,7 @@ await duerme(3000);
 console.log('\n1. Viaje sin anticipo');
 const V1 = await nuevoDe(pa, { ...base, gastos: [{ id: 'ga1', fecha: hoy, concepto: 'Alojamiento', proveedor: 'Hotel Cali', valor: 540000, pagadoPor: 'Empleado', factura: 'H1', soporte: 'Sí', foto: false }] }), K1 = ANA + '__' + V1;
 t('a Luis le dice que él legaliza lo suyo', await espera(pl, k => CO.lista[k] && esSeparado(CO.lista[k]), K1));
-await pl.evaluate(k => abrirColab(k), K1); t('…y lo lee en la pantalla', await pl.evaluate(() => /usted legaliza lo que registre/.test($('#sheet').innerText)));
+await pl.evaluate(k => abrirColab(k), K1); t('…y lo lee en la pantalla', await pl.evaluate(() => /usted legaliza lo que registre/.test($('#main').innerText)));
 t('sin gastos todavía no tiene viaje propio', await pl.evaluate(k => !propioDe(k), K1));
 await gastoLuis(K1, 38000, 'Restaurante El Paso', 'FE-991');
 t('con el primer gasto queda un viaje propio de Luis', await espera(pl, k => { const v = propioDe(k); return v && v.gastos.length === 1 && v.gastos[0].foto; }, K1));
