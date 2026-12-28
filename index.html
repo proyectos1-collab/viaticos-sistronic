@@ -5325,7 +5325,7 @@ const GW = {
   _renov: 0,
   /* 1.80: ya no se renueva en cualquier toque (Andres veía la ventana de Google cada vez que entraba). Solo en los botones que usan
      Drive, Gmail o los tiquetes, o cuando hay algo esperando para subir a Drive (fotos o el Excel en vivo). Los datos van por la base central. */
-  ACTS: /^(drive-|mail-|tq-|cc-(buscar|asignar|a-viaje)$|vivo-|sync-ahora$|copia-|cfg-resubir$|ficha-reintentar$|adm-(aprobar|devolver-ok|abrir|link)$|nc-guardar$|corte-enviar$|ir-enviar$|rec-enviar$|sol-(enviar|aprobar|devolver-ok|pdf)$|limp-|comun-|firma-(ok|subir)$|ia-)/,
+  ACTS: /^(drive-|(sop|corte)-xl$|mail-|tq-|cc-(buscar|asignar|a-viaje)$|vivo-|sync-ahora$|copia-|cfg-resubir$|ficha-reintentar$|adm-(aprobar|devolver-ok|abrir|link)$|nc-guardar$|corte-enviar$|ir-enviar$|rec-enviar$|sol-(enviar|aprobar|devolver-ok|pdf)$|limp-|comun-|firma-(ok|subir)$|ia-)/,
   hayPendDrive() {
     try {
       if (typeof fotosSinCopia === 'function' && fotosSinCopia() > 0) return true;
