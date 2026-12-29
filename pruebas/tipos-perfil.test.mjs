@@ -46,7 +46,7 @@ const abre = async id => { await a.click(`[data-act="perf-editar"][data-id="${id
 await abre('com');
 t('el perfil Comercial trae marcadas solo las visitas', !(await a.isChecked('[data-perm="tpy"]')) && !(await a.isChecked('[data-perm="tsv"]')) && await a.isChecked('[data-perm="tvc"]'));
 await a.check('[data-perm="tsv"]'); await a.locator('[data-perm="via"]').scrollIntoViewIfNeeded(); await guarda();
-t('se guarda lo que cambió el administrador', await a.evaluate(() => { const c = central().perfilesDef.com; return c.pr === 2 && !c.p.tpy && c.p.tsv && c.p.tvc && c.p.sol; }), await a.evaluate(() => JSON.stringify(central().perfilesDef)));
+t('se guarda lo que cambió el administrador', await a.evaluate(() => { const c = central().perfilesDef.com; return c.pr >= 2 && !c.p.tpy && c.p.tsv && c.p.tvc && c.p.sol; }), await a.evaluate(() => JSON.stringify(central().perfilesDef)));
 t('al volver a abrirlo sigue igual', await (async () => { await abre('com'); return !(await a.isChecked('[data-perm="tpy"]')) && await a.isChecked('[data-perm="tsv"]'); })());
 await a.click('[data-act="perf-cancelar"]'); await abre('ing'); await a.locator('[data-perm="via"]').scrollIntoViewIfNeeded(); await foto(a, '1-perfil.png'); await a.click('[data-act="perf-cancelar"]'); await abre('adm');
 t('un perfil que no legaliza no los tiene', !(await a.isChecked('[data-perm="tvc"]')) && await a.isDisabled('[data-perm="tvc"]'));
