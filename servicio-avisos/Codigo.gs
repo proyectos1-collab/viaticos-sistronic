@@ -1,10 +1,11 @@
-/* Avisos con la app cerrada — Viáticos Sistronic (1.78)
+/* Avisos con la app cerrada — Viáticos Sistronic (29/12/2026)
    Servicio de Google Apps Script en la cuenta proyectos1@. No tiene costo ni necesita el plan Blaze.
    - La app le dice "mire este documento" cuando alguien envía, aprueba o devuelve algo (doPost).
    - El servicio lee el documento en Firebase, decide a quién le toca y envía la notificación con Firebase Cloud Messaging.
      El texto y los destinatarios salen siempre de la base central, nunca de lo que manda la app.
    - Cada 10 minutos (repasar) busca avisos que no se alcanzaron a enviar.
    - De lunes a viernes, sin festivos, a las 8 AM y a las 2 PM les recuerda a los líderes lo que tienen sin aprobar (recordar).
+     En los 3 últimos días hábiles del mes, las legalizaciones sin revisar se recuerdan 4 veces: 8 AM, 11 AM, 2 PM y 4 PM.
    - Los días 1, 5, 7 y 8 de cada mes, a las 8 AM, le recuerda a cada persona las facturas del mes anterior que no ha enviado (recordarVencer).
    Este archivo es público (está en GitHub): aquí no va ninguna clave.
    Primer uso: ejecutar "instalar" y luego "comprobar". */
@@ -86,18 +87,20 @@ function limpiar() {
 }
 
 /* ---------- Recordatorio de lo que está sin aprobar: 8 AM y 2 PM ---------- */
-var HORAS_RECORDATORIO = [8, 14];
+// Cierre de mes: en los 3 últimos días hábiles, a las 8 AM, 11 AM, 2 PM y 4 PM van todas las legalizaciones sin revisar, aunque hayan llegado hoy
+var HORAS_RECORDATORIO = [8, 14], HORAS_CIERRE = [8, 11, 14, 16], DIAS_CIERRE = 3;
 function recordar(ahora, cx) {
   var b = new Date(ahora - 5 * 36e5), hora = b.getUTCHours(); // hora de Colombia
-  var turno = HORAS_RECORDATORIO.filter(function (h) { return hora === h || hora === h + 1; })[0]; // hasta dos horas después, por si un repaso falla
-  if (turno === undefined || !diaHabil(b)) return 0;
+  if (!diaHabil(b)) return 0;
+  var cierre = enCierre(b), turno = (cierre ? HORAS_CIERRE : HORAS_RECORDATORIO).filter(function (h) { return hora === h || hora === h + 1; })[0]; // hasta dos horas después, por si un repaso falla
+  if (turno === undefined) return 0;
   var clave = b.toISOString().slice(0, 10) + ' ' + turno, P = PropertiesService.getScriptProperties();
   if (P.getProperty('RECORDADO') === clave) return 0;
   var por = {}, n = 0, fallo = false;
-  ['solicitudes', 'legalizaciones'].forEach(function (c) {
+  (HORAS_RECORDATORIO.indexOf(turno) < 0 ? ['legalizaciones'] : ['solicitudes', 'legalizaciones']).forEach(function (c) {
     buscar(c, 'estado', 'pendiente', 'EQUAL', 1000).forEach(function (d) {
       eventos(c, d.id, d.x, cx).forEach(function (v) {
-        if (!v.toca || !v.t || ahora - v.t < DIA) return; // solo lo que lleva más de un día esperando
+        if (!v.toca || !v.t || (ahora - v.t < DIA && !(cierre && c === 'legalizaciones'))) return; // solo lo que lleva más de un día esperando (en el cierre, toda legalización)
         v.toca.forEach(function (e) { var r = por[e] = por[e] || { solicitudes: 0, legalizaciones: 0, t: v.t }; r[c]++; r.t = Math.min(r.t, v.t); });
       });
     });
@@ -107,13 +110,20 @@ function recordar(ahora, cx) {
     try {
       var eq = equipos(correo), r = por[correo], s = r.solicitudes, l = r.legalizaciones, dias = Math.floor((ahora - r.t) / DIA); if (!eq.length) return;
       k = huella('R|' + clave + '|' + correo); if (!apartar(k)) return;
-      var m = enviarA(correo, { id: s ? 'Rsol' : 'Rleg', titulo: '⏰ Tiene ' + cuenta(s + l, 'aprobación pendiente', 'aprobaciones pendientes'),
-        cuerpo: [s ? cuenta(s, 'solicitud', 'solicitudes') : '', l ? cuenta(l, 'legalización', 'legalizaciones') : ''].filter(Boolean).join(' y ') + ' · ' + (s + l > 1 ? 'La más antigua lleva ' : 'Lleva ') + cuenta(dias, 'día', 'días') }, eq);
+      var m = enviarA(correo, { id: s ? 'Rsol' : 'Rleg', titulo: '⏰ Tiene ' + (cierre && !s ? cuenta(l, 'legalización sin revisar', 'legalizaciones sin revisar') : cuenta(s + l, 'aprobación pendiente', 'aprobaciones pendientes')),
+        cuerpo: [cierre && l ? cierre : '', cierre && !s ? '' : [s ? cuenta(s, 'solicitud', 'solicitudes') : '', l ? cuenta(l, 'legalización', 'legalizaciones') : ''].filter(Boolean).join(' y '), dias ? (s + l > 1 ? 'La más antigua lleva ' : 'Lleva ') + cuenta(dias, 'día', 'días') : ''].filter(Boolean).join(' · ') }, eq);
       n += m; if (!m && equipos(correo).length) throw new Error('no se pudo enviar');
     } catch (e) { fallo = true; if (k) soltar(k); console.error('recordatorio ' + correo + ': ' + e); }
   });
   if (!fallo) P.setProperty('RECORDADO', clave);
   return n;
+}
+// Si hoy es uno de los últimos días hábiles del mes, dice cuándo cierra; si no, ''
+function enCierre(b) {
+  var a = b.getUTCFullYear(), m = b.getUTCMonth(), hoy = b.getUTCDate(), fin = new Date(Date.UTC(a, m + 1, 0)).getUTCDate(), n = 0;
+  for (var d = hoy; d <= fin; d++) if (diaHabil(new Date(Date.UTC(a, m, d)))) n++;
+  if (n > DIAS_CIERRE) return '';
+  return 'El mes cierra ' + (hoy === fin ? 'hoy' : hoy === fin - 1 ? 'mañana' : 'el ' + fin + ' de ' + MESES[m]);
 }
 /* ---------- Facturas por vencer: días 1, 5, 7 y 8 a las 8 AM ----------
    Una factura se recibe en su mes y hasta 8 días calendario después (igual que en la app). Son días calendario: también sale en fin de semana y festivo. */

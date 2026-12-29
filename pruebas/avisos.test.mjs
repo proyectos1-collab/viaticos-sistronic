@@ -101,6 +101,18 @@ t('las pruebas seguidas se frenan', llama(LUIS, { c: 'prueba' }).ok === false);
   const hab = f => g.diaHabil(new Date(f + 'T08:00:00Z')), fest = '2026-01-01 2026-01-12 2026-03-23 2026-04-02 2026-04-03 2026-05-01 2026-05-18 2026-06-08 2026-06-15 2026-06-29 2026-07-20 2026-08-07 2026-08-17 2026-10-12 2026-11-02 2026-11-16 2026-12-08 2026-12-25'.split(' ');
   const no = []; for (let d = Date.UTC(2026, 0, 1); d < Date.UTC(2027, 0, 1); d += 864e5) { const x = new Date(d); if (x.getUTCDay() % 6 && !hab(x.toISOString().slice(0, 10))) no.push(x.toISOString().slice(0, 10)); }
   t('recordatorio: los 18 festivos de Colombia de 2026', no.join() === fest.join(), no.join());
+  // cierre de mes: 3 últimos días hábiles, 4 veces al día, toda legalización sin revisar
+  const LG = 'legalizaciones/' + ANA + '__v:final', hoyL = f => Object.assign(BD.get(LG), { enviadoMs: co(f) });
+  const cie = f => g.enCierre(new Date(f + 'T08:00:00Z'));
+  t('cierre: 29, 30 y 31 de diciembre de 2026', !cie('2026-12-28') && cie('2026-12-29') === 'El mes cierra el 31 de diciembre' && cie('2026-12-30') === 'El mes cierra mañana' && cie('2026-12-31') === 'El mes cierra hoy');
+  t('cierre: si el mes termina en domingo cuentan los días hábiles', !cie('2027-01-26') && cie('2027-01-27') === 'El mes cierra el 31 de enero' && !!cie('2027-01-29'));
+  t('fuera del cierre no sale a las 11 AM ni a las 4 PM', !Object.keys(rec('2027-01-26T11:05')).length && !Object.keys(rec('2027-01-26T16:05')).length);
+  hoyL('2027-01-28T10:30'); r = rec('2027-01-28T11:05');
+  t('cierre 11 AM: solo legalizaciones, aunque haya llegado hoy', Object.keys(r).join() === LUIS && r[LUIS].titulo === '⏰ Tiene 1 legalización sin revisar' && r[LUIS].cuerpo === 'El mes cierra el 31 de enero' && r[LUIS].id === 'Rleg', JSON.stringify(r));
+  t('cierre: no se repite en el mismo turno', !Object.keys(rec('2027-01-28T11:15')).length);
+  r = rec('2027-01-28T14:05'); t('cierre 2 PM: un solo aviso con solicitudes y legalizaciones', /^⏰ Tiene \d+ aprobaciones pendientes$/.test(r[LUIS]?.titulo) && /^El mes cierra el 31 de enero · \d+ solicitud(es)? y 1 legalización · La más antigua lleva/.test(r[LUIS].cuerpo), JSON.stringify(r));
+  t('cierre 4 PM: insiste', !!rec('2027-01-28T16:05')[LUIS]); hoyL('2027-01-26T09:00'); r = rec('2027-01-29T08:05');
+  BD.get(LG).estado = 'aprobado'; t('cierre: al revisarla deja de avisar', !!r[LUIS] && !Object.keys(rec('2027-01-29T11:05')).length);
   BD.clear(); BD.set('config/empresa', { liderDe: {} }); BD.set('config/acceso', {}); BD.set('equipos/' + ADM, { pc: { tok: 'pc-' + ADM } }); sl('sin', '2027-01-14T09:00', { lider: ANA });
   t('recordatorio: si no hay quién apruebe, le llega al administrador', !!rec('2027-01-21T08:01')[ADM]); }
 
