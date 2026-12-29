@@ -824,13 +824,14 @@ main:focus { outline: none; }
 .co-nota { margin: 0 0 10px; }
 .co-tot { border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; padding: 10px; }
 .co-ajeno { cursor: default; opacity: .8; }
-.co-sheet h2 { margin-top: 16px; }
-.co-salir { margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--line); }
-.co-ini { margin: 0 0 12px; display: grid; gap: 6px; }
-.co-ini-b { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; text-align: left; border: 1px solid var(--line); border-radius: var(--radius); padding: 9px 12px; background: var(--surface); cursor: pointer; font: inherit; color: inherit; }
-.co-ini-b span { display: grid; min-width: 0; font-weight: 600; }
-.co-ini-b small { color: var(--muted); font-weight: 400; font-size: 12.5px; }
-.co-ini-b i { font-style: normal; font-weight: 700; color: var(--accent); white-space: nowrap; }
+.co-qa { grid-template-columns: repeat(3, 1fr); }
+.co-em { font-size: 20px; line-height: 1; }
+.co-est .chip { white-space: nowrap; }
+.co-est { flex: none; }
+.co-datos { display: grid; gap: 10px; }
+.co-dato { display: flex; justify-content: space-between; gap: 14px; }
+.co-dato span { color: var(--muted); flex: none; }
+.co-dato b { text-align: right; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
 /* v115: botón de colaboradores en Inicio */
 .qa.qa5 { grid-template-columns: repeat(5, 1fr); gap: 6px; }
 .qa.qa5 .qa-b i { width: 50px; height: 50px; }
@@ -1319,6 +1320,19 @@ function quitarViajesVacios() {
 // v114: colaboradores. CO.activo = la hoja de gasto está abierta sobre el viaje de otra persona (CO.v, que no está en S.viajes)
 const CO = { activo: false, v: null, k: '', lista: {}, mias: {}, subsMias: {}, own: {}, sal: {}, pubH: {}, pushC: {}, imp: {}, miasOk: {}, vistos: 0 };
 const vEd = () => (CO.activo && CO.v) || viaje();
+/* 1.96 (pedido de Andres): el viaje donde se colabora se escoge en la lista de viajes y se abre con las mismas pestañas que uno propio.
+   CO.ver = colab/{k} que se está viendo. viaje() sigue siendo el viaje PROPIO activo: nada de lo que cambia viajes toca el de otra persona. */
+const coVerK = () => 'co:ver:' + correoActual();
+function colabVer(k) { CO.ver = k || ''; try { if (k) sessionStorage.setItem(coVerK(), k); else sessionStorage.removeItem(coVerK()); } catch {} }
+function coVista() {
+  if (!S || !correoActual()) return '';
+  if (CO.ver === undefined) { try { CO.ver = sessionStorage.getItem(coVerK()) || ''; } catch { CO.ver = ''; } } // la app se recargó (por ejemplo, por una versión nueva)
+  const mio = CO.ver && propioDe(CO.ver); // 1.95: ya tiene su viaje propio: se sigue en ese
+  if (mio) { colabVer(''); S.activo = mio.id; guardar().catch(console.error); return ''; }
+  if (CO.ver) return CO.lista[CO.ver] ? CO.ver : '';
+  if (S.viajes.length) return '';
+  const d = colabDeOtros().find(x => x.estado !== 'aprobado'); return d ? d._id : ''; // sin viajes propios: se abre el más reciente donde colabora
+}
 
 /* ---------- Cálculos (equivalentes a las fórmulas del Excel) ---------- */
 /* 1.94 (pedido de Andres): un gasto sin número de factura o comprobante no cuenta como soportado, aunque esté marcado "Sí". El número debe tener
@@ -1584,7 +1598,7 @@ document.addEventListener('change', e => { const x = e.target; if (!x.closest ||
 // un botón o Enter usa lo escrito: desde ahí manda lo que decida la app (guardar, limpiar, cancelar)
 document.addEventListener('click', e => { const c = e.target.closest && e.target.closest('#main'); if (!c) return; const s = e.target.closest('summary'); if (s) { if (s.parentNode.tagName === 'DETAILS') ABIERTO.add(s.parentNode); return; } if (e.target.closest('button, a, [data-act], [data-tab]')) olvidarEscrito(); }, true);
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') olvidarEscrito(); }, true);
-const pantallaClave = () => JSON.stringify([navEstado(), S && S.activo, correoActual(), esPC()]);
+const pantallaClave = () => JSON.stringify([navEstado(), S && S.activo, CO.ver, correoActual(), esPC()]);
 function ponerMain(html) {
   const m = $('#main'), k = pantallaClave(), misma = k === pantallaAnt; pantallaAnt = k; pintadas++;
   if (!misma) { m.innerHTML = html; return; }
@@ -1652,7 +1666,10 @@ function render0() {
     pintarAvatar(); pintarAvisosBtn(); return;
   }
   const VIAJE_TABS = ['inicio', 'gastos', 'resumen', 'facturas', 'legal', 'viaje'];
-  if (!v && VIAJE_TABS.includes(tab)) { // 1.39: aún no hay viajes: no se muestra ninguno hasta que la persona cree uno
+  if (CO.ver && v && ['resumen', 'facturas', 'rodamiento'].includes(tab)) colabVer(''); // esas vistas son de los viajes propios: se vuelve al que tenía activo
+  const ck = tab === 'rodamiento' ? '' : coVista(), vh = ck ? colabViaje(ck) : v; // 1.96: el viaje del encabezado
+  if (ck && VIAJE_TABS.includes(tab)) { CO.k = ck; if (tab === 'resumen' || tab === 'facturas') tab = 'gastos'; }
+  if (!ck && !v && VIAJE_TABS.includes(tab)) { // 1.39: aún no hay viajes: no se muestra ninguno hasta que la persona cree uno
     $('#trip-name').textContent = 'Mis viáticos'; $('#trip-sub').textContent = 'Todavía no tiene viajes';
     const bt0 = ([k, l, i]) => `<button role="tab" aria-selected="${tab === k}" data-tab="${k}">${i}<span>${l}</span></button>`;
     ponerTabs(TABS.slice(0, 2).map(bt0).join('') + `<button class="tab-nuevo" data-act="new-trip" aria-label="Nuevo viaje"><i>${ICON.plus}</i><span>Nuevo viaje</span></button>` + TABS.slice(2).map(bt0).join(''));
@@ -1660,12 +1677,16 @@ function render0() {
     ponerMain(vVolverOS() + vSinViaje());
     pintarAvatar(); pintarAvisosBtn(); enfocarMain(); return;
   }
-  $('#trip-name').textContent = tab === 'admin' && admVista === 'usuarios' ? '👥 Usuarios y perfiles' : tab === 'admin' && admVista === 'anticipos' ? '💰 Anticipos por persona' : tab === 'admin' && admVista === 'pagos' ? (vePagos() ? '💸 Saldos a favor por pagar' : '💸 Mi saldo a favor') : tituloViaje(v);
-  $('#trip-sub').textContent = tab === 'admin' && admVista === 'usuarios' ? `${USR.lista.filter(u => usrActivo(u, 10)).length} en línea · ${USR.lista.length} personas` : tab === 'admin' && admVista === 'anticipos' ? 'Cuánto tiene cada persona sin legalizar' : tab === 'admin' && admVista === 'pagos' ? (vePagos() ? 'Reintegros de las legalizaciones' : 'Lo que la empresa le debe') : subViaje(v);
+  $('#trip-name').textContent = tab === 'admin' && admVista === 'usuarios' ? '👥 Usuarios y perfiles' : tab === 'admin' && admVista === 'anticipos' ? '💰 Anticipos por persona' : tab === 'admin' && admVista === 'pagos' ? (vePagos() ? '💸 Saldos a favor por pagar' : '💸 Mi saldo a favor') : tituloViaje(vh);
+  $('#trip-sub').textContent = tab === 'admin' && admVista === 'usuarios' ? `${USR.lista.filter(u => usrActivo(u, 10)).length} en línea · ${USR.lista.length} personas` : tab === 'admin' && admVista === 'anticipos' ? 'Cuánto tiene cada persona sin legalizar' : tab === 'admin' && admVista === 'pagos' ? (vePagos() ? 'Reintegros de las legalizaciones' : 'Lo que la empresa le debe') : subViaje(vh);
   const tb = tabBarra(tab), bt = ([k, l, i]) => `<button role="tab" aria-selected="${tb === k}" data-tab="${k}">${i}<span>${l}</span></button>`;
-  ponerTabs(TABS.slice(0, 2).map(bt).join('') + `<button class="tab-nuevo" data-act="nuevo-gasto" aria-label="Registrar gasto" ${viajeBloqueado(v) ? 'aria-disabled="true"' : ''}><i>${ICON.plus}</i><span>Registrar</span></button>` + TABS.slice(2).map(bt).join(''));
+  ponerTabs(TABS.slice(0, 2).map(bt).join('') + `<button class="tab-nuevo" data-act="nuevo-gasto" aria-label="Registrar gasto" ${viajeBloqueado(vh) ? 'aria-disabled="true"' : ''}><i>${ICON.plus}</i><span>Registrar</span></button>` + TABS.slice(2).map(bt).join(''));
   $('#fab').hidden = true; // el botón de registrar ahora va en el centro de la barra inferior
   const main = $('#main');
+  if (ck && VIAJE_TABS.includes(tab)) {
+    ponerMain(vVolverOS() + ({ inicio: vCoInicio, gastos: vCoGastos, legal: vCoLegal, viaje: vCoViaje })[tab](vh, CO.lista[ck]));
+    pintarAvatar(); pintarAvisosBtn(); enfocarMain(); return;
+  }
   ponerMain(vVolverOS() + (tb === 'gastos' ? vVistasG() : '') + (tab === 'legal' && !viajeBloqueado(v) ? vFaltanDatos(v) + vFaltaRod(v) + vFechasMalas(v) + vFacturasFuera(v) + vPorVencer() : '') + ({ inicio: vInicio, gastos: vGastos, resumen: vResumen, facturas: vFacturas, legal: vLegal, viaje: vViaje, rodamiento: vRodamiento, config: vConfig, conceptos: vConceptos, admin: vAdmin, tiquetes: vTiquetes, cuentas: vCuentas, solicitudes: vSolicitudes })[tab](v));
   if (tab === 'legal' && viajeBloqueado(v)) main.querySelectorAll('[data-vf]').forEach(x => { x.disabled = true; });
   pintarAvatar(); pintarAvisosBtn(); if (tab === 'inicio') activarCarrusel();
@@ -1691,7 +1712,7 @@ function hojaNuevoViaje() {
 function vSinViaje() {
   const p = perfil();
   return `${vMigCard()}<div class="hola">${p ? `Hola, ${esc(p.corto)} 👋` : 'Hola 👋'}<span id="sync-dot">${puede('sync') ? syncDotHTML() : ''}</span></div>
-  ${vEncuestaCard()}${vTqBanner()}${vCcBanner()}${vColabInicio()}
+  ${vEncuestaCard()}${vTqBanner()}${vCcBanner()}
   <div class="empty sin-viaje"><div style="font-size:34px">🧳</div><b>Todavía no tiene viajes</b>${tiposNuevos().length ? `<p>Cree un viaje nuevo para empezar a registrar sus gastos.</p>
   <button class="btn primary" data-act="new-trip">${ICON.plus}<span>Nuevo viaje</span></button>` : '<p>Cuando le aprueben una solicitud de viáticos o lo agreguen a un viaje, aparece aquí.</p>'}</div>`;
 }
@@ -1710,7 +1731,7 @@ function vInicio(v) {
   const qa = (act, ic, l, cls = '') => `<button class="qa-b ${cls}" data-act="${act}"><i>${ic}</i><span>${l}</span></button>`;
   const qaTab = (tb, ic, l) => `<button class="qa-b" data-tab="${tb}"><i>${ic}</i><span>${l}</span></button>`;
   return `${vMigCard()}<div class="hola">${p ? `Hola, ${esc(p.corto)} 👋` : 'Hola 👋'}<span id="sync-dot">${puede('sync') ? syncDotHTML() : ''}</span></div>
-  ${bloq ? vAvisoBloqueo(v) : ''}${vPropioNota(v)}${vFueraTodos()}${vEncuestaCard()}${vTqBanner()}${vCcBanner()}${vColabInicio()}
+  ${bloq ? vAvisoBloqueo(v) : ''}${vPropioNota(v)}${vFueraTodos()}${vEncuestaCard()}${vTqBanner()}${vCcBanner()}
   <div class="ini-cols"><div class="ini-a">${vSaldos(v, I, ant, con, cruAb)}
   <div class="qa ${esServ(v) || v.deColab ? '' : 'qa5'}">${bloq ? qa('new-trip', ICON.plus, 'Nuevo viaje', 'rojo') : qa('nuevo-gasto', ICON.plus, 'Registrar gasto', 'rojo') + qa('escanear', ICON.cam, 'Escanear factura')}${qaTab('resumen', ICON.resumen, 'Resumen')}${bloq ? qaTab('legal', ICON.legal, 'Ver legalización') : qa('ir-enviar', ICON.send, 'Enviar a revisión')}${esServ(v) || v.deColab ? '' : `<button class="qa-b" data-act="co-gestion"><i>${ICO_COLAB}${(v.colab || []).length ? `<b class="qa-n">${v.colab.length}</b>` : ''}</i><span>Colaboradores</span></button>`}</div></div>
   <div class="ini-b"><div class="sec-h"><h2>Últimos gastos</h2>${v.gastos.length ? `<button class="link" data-tab="gastos">Ver todos (${v.gastos.length}) →</button>` : ''}</div>
@@ -1803,13 +1824,13 @@ function notiAbrir(id) {
 function notiNavegar(ir) {
   cerrarSheet(); cerrarMenu();
   if (ir.encuesta) { encAbrir(); render(); return; }
-  if (ir.vence) { if (modoAdmin) ponerModoAdmin(false); const x = facturasPorVencer()[0]; if (x) S.activo = x.v.id; tab = 'legal'; render(); window.scrollTo(0, 0); return; }
+  if (ir.vence) { if (modoAdmin) ponerModoAdmin(false); const x = facturasPorVencer()[0]; if (x) { colabVer(''); S.activo = x.v.id; } tab = 'legal'; render(); window.scrollTo(0, 0); return; }
   if (ir.colab) { if (modoAdmin) ponerModoAdmin(false); render(); abrirColab(ir.colab); return; }
   if (ir.panel) {
     ponerModoAdmin(true); tab = 'inicio'; ADM.vista = 'leg'; ADM.tipo = ir.panel;
     if (ir.panel === 'sol') { SOL.filtro = 'pendiente'; SOL.admAbierta = ir.id; } else { ADM.filtro = 'pendiente'; const f = ADM.fichas.find(x => x.fs === ir.id); ADM.abierta = f ? f.id : ''; }
   } else if (ir.sol) { if (modoAdmin) ponerModoAdmin(false); tab = 'solicitudes'; SOL.form = null; SOL.abierta = ir.sol; }
-  else if (ir.viaje) { if (modoAdmin) ponerModoAdmin(false); if (S.viajes.some(v => v.id === ir.viaje)) S.activo = ir.viaje; tab = 'legal'; }
+  else if (ir.viaje) { if (modoAdmin) ponerModoAdmin(false); if (S.viajes.some(v => v.id === ir.viaje)) { colabVer(''); S.activo = ir.viaje; } tab = 'legal'; }
   render(); window.scrollTo(0, 0);
 }
 function notiLeerTodas() { notiCargar(); NOTI.lista.forEach(x => { x.leido = true; }); notiGuardar(); pintarAvisosBtn(); }
@@ -2090,7 +2111,7 @@ function pintarMenu() {
     <div class="drw-b">
     ${origenOS() ? `<div class="dg">${it('data-act="volver-os"', '←', `Volver a OS ${esc(origenOS())}`)}</div>` : ''}
     ${haceViaticos() ? `<div class="dg solo-pc">
-      <button class="btn primary drw-reg" data-act="nuevo-gasto" ${viajeBloqueado(viaje()) ? 'disabled' : ''}>${ICON.plus}<span>Registrar gasto</span></button>
+      <button class="btn primary drw-reg" data-act="nuevo-gasto" ${viajeBloqueado(coVista() ? colabViaje(coVista()) : viaje()) ? 'disabled' : ''}>${ICON.plus}<span>Registrar gasto</span></button>
       ${TABS.map(([k, l, i]) => it(`data-tab="${k}"`, i, l, '', !enP && !['config', 'conceptos', 'admin', 'solicitudes', 'tiquetes', 'cuentas', 'rodamiento'].includes(tab) && tb === k)).join('')}
     </div>` : ''}
     ${puede('sol') ? `<div class="dg"><div class="gt">Solicitudes de viáticos</div>
@@ -2108,7 +2129,6 @@ function pintarMenu() {
     ${haceViaticos() ? `<div class="dg"><div class="gt">Mis viáticos</div>
       ${tiposNuevos().length ? it('data-act="new-trip"', '➕', 'Nuevo viaje') : ''}
       ${it('data-act="menu-viajes" data-v="curso"', '🧳', 'Viajes en curso')}
-      ${colabLista().length ? it('data-act="co-lista"', '👥', 'Viajes donde colaboro', `<span class="tg">${colabLista().length}</span>`) : ''}
       ${it('data-act="menu-viajes" data-v="aprob"', '✔️', 'Legalizaciones aprobadas', S.viajes.some(legAprobada) ? `<span class="tg">${S.viajes.filter(legAprobada).length}</span>` : '')}
       ${vePagos() ? '' : it('data-act="pag-ir"', '💸', 'Mi saldo a favor', miDebe() ? `<span class="tg">${fmtCOP(miDebe())}</span>` : '', tab === 'admin' && admVista === 'pagos')}
       ${it('data-tab="legal"', '📋', 'Legalización del viaje', '', !modoAdmin && tab === 'legal')}
@@ -3739,7 +3759,7 @@ function vRodLegal(v) {
 }
 /* La factura se registra en la misma hoja de los gastos (foto, IA, QR, facturas repetidas), con los recorridos arriba y sin lo que no aplica */
 function rodFacAbrir(vid, id) {
-  const v = S.viajes.find(x => x.id === vid); if (!v) return; CO.activo = false; S.activo = v.id;
+  const v = S.viajes.find(x => x.id === vid); if (!v) return; CO.activo = false; colabVer(''); S.activo = v.id;
   if (!id && !rodSinFac(v).length) return;
   abrirGasto(id); if (id || !editando) return;
   const l = rodSinFac(v); Object.assign(editando, { rodF: { ids: l.map(g => g.id), fac: 0, calc: 0 }, desc: 'Gasolina de los recorridos', ...(esServ(v) ? { os: l[0].os || '', osCliente: l[0].osCliente || '' } : {}) });
@@ -4242,7 +4262,7 @@ async function guardarGasto(otro, forzar) {
   else cerrarSheet();
   render();
 }
-function cerrarSheet() { if (ROD.f) { rodCerrar(); return; } const coVolver = CO.activo && editando; $('#sheet').innerHTML = ''; editando = null; fotoTmp = undefined; CO.activo = false; if (coVolver) { setTimeout(() => abrirColab(CO.k), 0); return; } if (!iaLista() || !IA.propia) setTimeout(() => ofrecerClaveIA(), 900); }
+function cerrarSheet() { if (ROD.f) { rodCerrar(); return; } const coVolver = CO.activo && editando; $('#sheet').innerHTML = ''; editando = null; fotoTmp = undefined; CO.activo = false; if (coVolver) { setTimeout(() => abrirColab(CO.k, true), 0); return; } if (!iaLista() || !IA.propia) setTimeout(() => ofrecerClaveIA(), 900); }
 
 /* ---------- Firma para la legalización (casilla "Solicitado por") ---------- */
 // Recorta lo transparente o blanco y devuelve PNG (máx. 600 x 240)
@@ -4839,7 +4859,7 @@ async function guardarFormViaje() {
   else {
     v = nuevoViaje(datos); if (n.tipo === 'servicios') hacerServicios(v, true);
     const val = Number(n.antValor) || 0; v.anticipos = val > 0 ? [{ id: uid(), fecha: n.antFecha || v.inicio, valor: val, destino: n.antDestino, nota: '' }] : []; sincAnticipo(v);
-    S.viajes.push(v); S.activo = v.id;
+    S.viajes.push(v); colabVer(''); S.activo = v.id;
   }
   S.perfil = Object.assign(S.perfil || {}, { trabajador: datos.trabajador, cedula: datos.cedula });
   await guardar(); NV = null; cerrarSheet(); if (!n.editar) tab = 'gastos'; render(); window.scrollTo(0, 0);
@@ -4859,19 +4879,22 @@ function vjAcciones(x) {
   if (!ed && !bo) return '';
   return `<div class="vj-acc">${ed ? `<button class="btn" data-act="vj-editar" data-id="${x.id}">✏️ Editar</button>` : ''}${bo ? `<button class="btn danger" data-act="vj-borrar" data-id="${x.id}">🗑 Eliminar</button>` : ''}</div>`;
 }
-function filaViajeBtn(x, I, ap) { return `<button class="item ${x.id === S.activo ? 'on' : ''}" data-trip="${x.id}"><span class="t">${esServ(x) ? '🧰 ' + SERV + (x.trabajador ? ' · ' + esc(x.trabajador.split(' ')[0]) : '') + ' · ' + fmtFecha(x.inicio) + '</span><span hidden>' : ''}${esVisita(x) ? '🤝 ' : ''}${esc(x.cliente || 'Sin nombre')}${x.cot ? ' · COT ' + esc(x.cot) : ''}${x.deColab ? ' · 👥 viaje de ' + esc(respNombre(x)) : ''}</span><span class="a num">${fmtCOP(I.gastado)}</span><span class="s">${esc(x.servicio)} · ${fmtFecha(x.inicio)}–${fmtFecha(x.fin)}</span><span class="s" style="text-align:right">${x.gastos.length} gastos</span><span class="s" style="grid-column:1/-1;margin-top:3px">${ap ? `<span class="chip ${REV.aprobado[1]}">✔ APROBADA</span> <span style="margin-left:4px">el ${fmtFH(fechaAprob(x)).slice(0, 10)}</span>${x.revision && x.revision.nc && x.revision.nc.num ? ' · 🧾 Nota contable ' + esc(x.revision.nc.num) : ''}${(x.cortes || []).length ? ` · ${x.cortes.length} cortes` : ''}` : chipRev(x) + (x.revision ? ' <span style="margin-left:4px">' + fmtFH(x.revision.fecha) + '</span>' : '')}</span></button>`; }
+function filaViajeBtn(x, I, ap) { return `<button class="item ${x.id === S.activo && !coVista() ? 'on' : ''}" data-trip="${x.id}"><span class="t">${esServ(x) ? '🧰 ' + SERV + (x.trabajador ? ' · ' + esc(x.trabajador.split(' ')[0]) : '') + ' · ' + fmtFecha(x.inicio) + '</span><span hidden>' : ''}${esVisita(x) ? '🤝 ' : ''}${esc(x.cliente || 'Sin nombre')}${x.cot ? ' · COT ' + esc(x.cot) : ''}${x.deColab ? ' · 👥 viaje de ' + esc(respNombre(x)) : ''}</span><span class="a num">${fmtCOP(I.gastado)}</span><span class="s">${esc(x.servicio)} · ${fmtFecha(x.inicio)}–${fmtFecha(x.fin)}</span><span class="s" style="text-align:right">${x.gastos.length} gastos</span><span class="s" style="grid-column:1/-1;margin-top:3px">${ap ? `<span class="chip ${REV.aprobado[1]}">✔ APROBADA</span> <span style="margin-left:4px">el ${fmtFH(fechaAprob(x)).slice(0, 10)}</span>${x.revision && x.revision.nc && x.revision.nc.num ? ' · 🧾 Nota contable ' + esc(x.revision.nc.num) : ''}${(x.cortes || []).length ? ` · ${x.cortes.length} cortes` : ''}` : chipRev(x) + (x.revision ? ' <span style="margin-left:4px">' + fmtFH(x.revision.fecha) + '</span>' : '')}</span></button>`; }
+const vistaViajes = () => { const k = coVista(); return (k ? CO.lista[k].estado === 'aprobado' : viaje() && legAprobada(viaje())) ? 'aprob' : 'curso'; };
 function abrirViajes(vista) {
   if (vista) vjBorrando = '';
   if (modoAdmin) { ponerModoAdmin(false); render(); return; }
   if (vista) viajesVista = vista;
   const ord = (a, b) => (b.inicio || '').localeCompare(a.inicio || '');
   const curso = S.viajes.filter(x => !legAprobada(x)).sort(ord), aprob = S.viajes.filter(legAprobada).sort((a, b) => fechaAprob(b).localeCompare(fechaAprob(a)));
-  const ap = viajesVista === 'aprob', l = ap ? aprob : curso;
+  const ap = viajesVista === 'aprob', l = ap ? aprob : curso, cos = colabDeOtros(), coAp = cos.filter(d => d.estado === 'aprobado'), coCur = cos.filter(d => d.estado !== 'aprobado');
+  // 1.96: los viajes donde colabora van en la misma lista; en curso, ordenados por fecha con los propios
+  const filas = ap ? l.map(filaViaje).concat(coAp.map(filaColab)) : [...l.map(x => [x.inicio, filaViaje(x)]), ...coCur.map(d => [d.inicio, filaColab(d)])].sort((a, b) => String(b[0] || '').localeCompare(String(a[0] || ''))).map(x => x[1]);
   $('#sheet').innerHTML = `<div class="sheet-back" data-close="1"><div class="sheet anim">
     <div class="sheet-head"><h3>${ap ? 'Legalizaciones aprobadas' : 'Viajes en curso'}</h3><button class="x" data-close="1" aria-label="Cerrar">×</button></div>
-    <div class="seg vj-seg" role="group"><button type="button" data-act="vj-vista" data-v="curso" aria-pressed="${!ap}">🧳 En curso (${curso.length})</button><button type="button" data-act="vj-vista" data-v="aprob" aria-pressed="${ap}">✔ Aprobadas (${aprob.length})</button></div>
+    <div class="seg vj-seg" role="group"><button type="button" data-act="vj-vista" data-v="curso" aria-pressed="${!ap}">🧳 En curso (${curso.length + coCur.length})</button><button type="button" data-act="vj-vista" data-v="aprob" aria-pressed="${ap}">✔ Aprobadas (${aprob.length + coAp.length})</button></div>
     ${ap ? '<p class="hint" style="margin:8px 0 0">Ya aprobadas: se pueden abrir para consultar, descargar el Excel o el PDF, pero no se pueden modificar ni eliminar.</p>' : ''}
-    <div class="list trip-list">${l.map(filaViaje).join('') || `<p class="hint" style="padding:14px 4px">${ap ? 'Todavía no tiene legalizaciones aprobadas.' : 'No tiene viajes en curso. Toque <b>Nuevo viaje</b> para empezar.'}</p>`}</div>
+    <div class="list trip-list">${filas.join('') || `<p class="hint" style="padding:14px 4px">${ap ? 'Todavía no tiene legalizaciones aprobadas.' : 'No tiene viajes en curso. Toque <b>Nuevo viaje</b> para empezar.'}</p>`}</div>
     ${ap || !tiposNuevos().length ? '' : '<div class="row" style="margin-top:14px"><button class="btn primary" data-act="new-trip">Nuevo viaje</button></div>'}
   </div></div>`;
 }
@@ -5270,7 +5293,7 @@ async function importarExcel() {
       const arr = []; for (let r = 2; r <= 40; r++) { const x = ls[col + r]?.v; if (x) arr.push(String(x)); }
       if (arr.length) S.listas[k] = [...new Set([...(S.listas[k] || []), ...arr])];
     });
-    S.viajes.push(v); S.activo = v.id; await guardar(); tab = 'gastos'; render();
+    S.viajes.push(v); colabVer(''); S.activo = v.id; await guardar(); tab = 'gastos'; render();
     toast(`Importado: ${v.gastos.length} gastos de ${v.cliente || 'viaje'}`);
   } catch (e) { console.error(e); toast('No se pudo leer el archivo de Excel'); }
 }
@@ -7210,7 +7233,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.95 (28/12/2026)';
+const APP_VERSION = '1.96 (28/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -8438,6 +8461,12 @@ function abrirColabGestion() {
   $('#sheet').innerHTML = `<div class="sheet-back" data-close="1"><div class="sheet anim co-gestion"><div class="sheet-head"><h3>👥 Colaboradores del viaje</h3><button class="x" data-close="1" aria-label="Cerrar">×</button></div>
     <div class="g-viaje">📁 <b>${esc(nomViaje(v))}</b> · ${fmtFecha(v.inicio)} a ${fmtFecha(v.fin)}</div>${h}</div></div>`;
 }
+// 1.96: cuando la hoja se repinta sola (llegó un dato), se conserva lo que la persona está escribiendo
+function colabGestionAlDia() {
+  const x = $('#sheet #co-correo'), txt = x ? x.value : '', foco = !!x && document.activeElement === x, y = ($('#sheet .sheet') || {}).scrollTop || 0;
+  abrirColabGestion(); const h = $('#sheet .sheet'), n = $('#sheet #co-correo'); if (h) { h.classList.remove('anim'); h.scrollTop = y; }
+  if (n && txt) n.value = txt; if (n && foco && !n.disabled) n.focus({ preventScroll: true });
+}
 const colabGestionAbierta = () => !!document.querySelector('#sheet .co-gestion');
 const NADIE_COLAB = '🙋 Usted es colaborador de este viaje: la aprueba otra persona (nadie aprueba lo suyo).';
 const sinSistronic = n => String(n || '').split(/\s+/).filter(w => w && !/^sistronic$/i.test(w)).slice(0, 2).join(' ');
@@ -8453,7 +8482,7 @@ function colabDeViaje(v) {
 }
 function colabParar() {
   for (const f of [...Object.values(CO.subsMias), ...Object.values(CO.own), ...Object.values(CO.sal)]) { try { f(); } catch {} }
-  CO.subsMias = {}; CO.own = {}; CO.sal = {}; CO.mias = {}; CO.miasOk = {}; CO.lista = {}; CO.pubH = {}; CO.imp = {}; Object.assign(COP, { sn: {}, partes: {}, srv: {}, snap: {}, pausa: {}, fac: {}, facT: 0, pan: {} });
+  CO.subsMias = {}; CO.own = {}; CO.sal = {}; CO.mias = {}; CO.miasOk = {}; CO.lista = {}; CO.ver = undefined; CO.verOk = ''; CO.pubH = {}; CO.imp = {}; Object.assign(COP, { sn: {}, partes: {}, srv: {}, snap: {}, pausa: {}, fac: {}, facT: 0, pan: {} });
 }
 // Colaborador: viajes de otras personas donde lo agregaron, y sus propios gastos en cada uno
 function colabEscuchar() {
@@ -8472,8 +8501,10 @@ function colabEscuchar() {
   colabRevisar();
 }
 function colabRefrescar(k) {
-  if (CO.k && (!k || k === CO.k) && !editando && document.querySelector('#sheet .co-sheet[data-k]')) { abrirColab(CO.k, true); return; }
-  if (!k && !editando && !$('#sheet').innerHTML && !modoAdmin && tab === 'inicio' && S) render();
+  const ver = CO.ver && CO.verOk === CO.ver && !CO.lista[CO.ver]; // el responsable lo quitó mientras lo veía
+  if (CO.ver && CO.lista[CO.ver]) CO.verOk = CO.ver;
+  if (ver) { colabVer(''); toast('Ya no es colaborador de ese viaje', 4000); }
+  if (S && !editando && !modoAdmin && !hojaAbierta() && !escribiendo() && (ver || (coVista() && (!k || k === coVista())))) render();
   if (menuAbierto()) pintarMenu();
 }
 // Responsable: publica sus viajes con colaboradores y trae los gastos que ellos registran
@@ -8654,7 +8685,7 @@ async function colabSalir(k) {
     await conTope(M.setDoc(M.doc(FBX.db, 'colab', k, 'salidas', yo), { t: Date.now(), nombre: (perfil() || {}).nombre || '' }), 12000);
     await conTope(M.setDoc(M.doc(FBX.db, 'colab', k), { colab: (d.colab || []).filter(e => e !== yo) }, { merge: true }), 12000);
   } catch (e) { console.error(e); toast('No se pudo salir del viaje: ' + ((e && e.message) || e), 4500); return; }
-  delete CO.lista[k]; if (CO.k === k) { CO.k = ''; CO.activo = false; CO.v = null; }
+  delete CO.lista[k]; if (CO.ver === k) colabVer(''); if (CO.k === k) { CO.k = ''; CO.activo = false; CO.v = null; }
   $('#sheet').innerHTML = ''; render(); toast('Listo: salió del viaje ' + colabTitulo(d), 3500);
 }
 // Responsable: quienes salieron de sus viajes (si después los vuelve a agregar, cuenta la fecha en que los agregó)
@@ -8663,7 +8694,7 @@ function colabSalidas(k, sn) {
   const fuera = []; sn.forEach(x => { const e = x.id, s = x.data() || {}; if (v.colab.includes(e) && (Number(s.t) || 0) > (Number((v.colabF || {})[e]) || 0)) fuera.push([e, s.nombre || e.split('@')[0]]); });
   if (!fuera.length) return;
   v.colab = v.colab.filter(e => !fuera.some(f => f[0] === e)); if (v.colabF) { v.colabF = { ...v.colabF }; for (const [e] of fuera) delete v.colabF[e]; }
-  guardar().then(() => { render(); colabRevisar(); if (colabGestionAbierta()) abrirColabGestion(); }).catch(console.error);
+  guardar().then(() => { render(); colabRevisar(); if (colabGestionAbierta()) colabGestionAlDia(); }).catch(console.error);
   toast(`${fuera.map(f => sinSistronic(f[1]) || f[1]).join(', ')} salió del viaje ${nomViaje(v)}`, 4500);
 }
 function vColabCard(v) {
@@ -8681,36 +8712,85 @@ function vColabCard(v) {
   </div>`;
 }
 const colabChip = d => esSeparado(d) ? '<span class="chip st-SIS">USTED LEGALIZA</span>' : d.estado === 'aprobado' ? '<span class="chip st-LEGALIZADO">APROBADA</span>' : d.estado === 'enviado' ? '<span class="chip st-PENDIENTE">🔒 ENVIADA</span>' : '<span class="chip st-SIS">ABIERTO</span>';
-function vColabInicio() {
-  const l = colabLista().filter(d => !propioDe(d._id) && (d.estado !== 'aprobado' || esSeparado(d))); if (!l.length) return '';
-  return `<div class="card co-ini"><b>👥 Viajes donde colaboro</b>${l.slice(0, 3).map(d => `<button class="co-ini-b" data-act="co-abrir" data-k="${esc(d._id)}"><span>${esc(colabTitulo(d))}<small>Responsable: ${esc(nombreDe(d))}</small></span><i>${/^(enviado|aprobado)$/.test(d.estado || '') && !esSeparado(d) ? '🔒' : '+ Gasto'}</i></button>`).join('')}${l.length > 3 ? `<button class="link" data-act="co-lista">Ver los ${l.length} →</button>` : ''}</div>`;
+/* 1.96: el viaje de otra persona, con las mismas pestañas que uno propio. d = colab/{k}; v = colabViaje(k) */
+const colabDeOtros = () => colabLista().filter(d => !propioDe(d._id)); // sin los que ya tienen un viaje propio de la persona
+const coMios = v => v.gastos.filter(g => !g._ajeno), coAjenos = v => v.gastos.filter(g => g._ajeno);
+const coTotal = l => sum(l, g => g.valor), coN = n => n === 1 ? '1 gasto' : n + ' gastos';
+function filaColab(d) {
+  const v = colabViaje(d._id), m = coMios(v);
+  return `<div class="vj-fila"><button class="item ${coVista() === d._id ? 'on' : ''}" data-act="co-abrir" data-k="${esc(d._id)}"><span class="t">${esVisita(v) ? '🤝 ' : ''}${esc(tituloViaje(v))}</span><span class="a num">${fmtCOP(coTotal(m))}</span><span class="s">${esc(d.servicio || '')} · ${fmtFecha(d.inicio)}–${fmtFecha(d.fin)}</span><span class="s" style="text-align:right">${coN(m.length)}</span><span class="s" style="grid-column:1/-1;margin-top:3px"><span class="chip st-SIS">👥 COLABORA</span> ${d.estado === 'enviado' || d.estado === 'aprobado' ? colabChip(d) : ''} <span style="margin-left:4px">Responsable: ${esc(nombreDe(d))}</span></span></button></div>`;
 }
-function abrirColabLista() {
-  const l = colabLista();
-  if (l.length === 1) { abrirColab(l[0]._id); return; }
-  $('#sheet').innerHTML = `<div class="sheet-back" data-close="1"><div class="sheet anim co-sheet"><div class="sheet-head"><h3>👥 Viajes donde colaboro</h3><button class="x" data-close="1" aria-label="Cerrar">×</button></div>
-    <p class="hint" style="margin:0 0 8px">Viajes de otras personas donde usted puede registrar gastos. Si el viaje tiene anticipo, van en la legalización del responsable; si no tiene, usted legaliza los suyos.</p>
-    <div class="list">${l.map(d => `<button class="item" data-act="co-abrir" data-k="${esc(d._id)}"><span class="t">${esc(colabTitulo(d))}</span><span class="a">${colabChip(d)}</span><span class="s">Responsable: ${esc(nombreDe(d))} · ${fmtFecha(d.inicio)} a ${fmtFecha(d.fin)}</span></button>`).join('') || '<p class="hint">No está como colaborador en ningún viaje.</p>'}</div></div></div>`;
+const coBloqTxt = d => d.estado === 'aprobado' ? '🔒 La legalización de este viaje ya fue aprobada.' : '🔒 El responsable ya envió la legalización: no se pueden registrar ni cambiar gastos mientras la revisan. Si se la devuelven, podrá volver a hacerlo.';
+const coNota = (v, d) => `<div class="note co-nota no-print">👥 Usted colabora en este viaje de <b>${esc(nombreDe(d))}</b>. ${esSeparado(d) ? 'No tiene anticipo: usted legaliza lo que registre y el reintegro se le paga a usted.' : `Lo que registre va en la legalización de ${esc(nombreDe(d))}, que recibe el reintegro.`}</div>${viajeBloqueado(v) ? `<div class="note bloqueo-aviso no-print">${coBloqTxt(d)}</div>` : ''}`;
+const coQuien = (g, d) => !g.por || g.por === d.email ? nombreDe(d) : nombreCorto(g.por);
+const coFila = (g, v, d) => { const e = estado(g), emp = empTxt(g, v); return g._ajeno
+  ? `<div class="item co-ajeno"><span class="t">${esc(g.sub || g.concepto || 'Gasto')}${g.proveedor ? ' · ' + esc(g.proveedor) : ''}</span><span class="a num">${fmtCOP(g.valor)}</span><span class="s" style="grid-column:1/-1">${fmtDia(g.fecha)}${g.factura ? ' · Fact. ' + esc(g.factura) : ''} · 👥 ${esc(coQuien(g, d))}</span></div>`
+  : `<button class="item" data-act="co-edit" data-id="${esc(g.id)}"><span class="t">${esc(g.sub || g.concepto || 'Gasto')}${g.proveedor ? ' · ' + esc(g.proveedor) : ''}</span><span class="a num">${fmtCOP(g.valor)}</span><span class="s">${fechaMala(g.fecha, v) ? '⛔ Revise la fecha · ' : fueraDeMes(g, v) ? '<b class="fuera-txt">⛔ Fuera del mes</b> · ' : ''}${fmtDia(g.fecha)}${emp ? ' · 🤝 ' + esc(emp) : ''}${g.factura ? ' · Fact. ' + esc(g.factura) : ' · sin factura'}${g.foto ? ' · 📷' : ''}</span><span class="chip ${chipClass(e)}">${e === 'PAGADO POR SISTRONIC' ? 'SISTRONIC' : e}</span></button>`; };
+const coPorFecha = l => [...l].sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''));
+const coSal = (l, sub, val, cls = '') => `<div class="sal-fila ${cls}"><span>${l}<small>${sub}</small></span>${val}</div>`;
+const coPend = l => coTotal(l.filter(g => estado(g) === 'PENDIENTE'));
+function vCoInicio(v, d) {
+  const p = perfil(), m = coMios(v), a = coAjenos(v), pend = coPend(m), ult = coPorFecha(m).slice(0, esPC() ? 7 : 3), bloq = viajeBloqueado(v);
+  const qa = (act, ic, l, cls = '', x = '') => `<button class="qa-b ${cls}" data-act="${act}" ${x}><i>${ic}</i><span>${l}</span></button>`;
+  return `${vMigCard()}<div class="hola">${p ? `Hola, ${esc(p.corto)} 👋` : 'Hola 👋'}<span id="sync-dot">${puede('sync') ? syncDotHTML() : ''}</span></div>
+  ${coNota(v, d)}${vFueraTodos()}${vEncuestaCard()}${vTqBanner()}${vCcBanner()}
+  <div class="ini-cols"><div class="ini-a"><div class="saldosB">
+    <div class="tj hero"><div class="l">Lo que he registrado aquí</div><div class="v num">${fmtCOP(coTotal(m))}</div><div class="f"><span>${m.length ? coN(m.length) : 'Todavía no ha registrado gastos'}</span></div></div>
+    <div class="sal-lista">
+      ${coSal('Gastado por todos en este viaje', `Usted ${fmtCOP(coTotal(m))} · Los demás ${fmtCOP(coTotal(a))}`, `<b class="num">${fmtCOP(coTotal(v.gastos))}</b>`)}
+      ${m.length ? coSal(pend ? '⚠️ Pendiente de soporte' : '✔ Pendiente de soporte', pend ? 'Falta el N° de factura o comprobante, o el soporte' : 'Todo lo suyo tiene soporte', `<b class="num">${fmtCOP(pend)}</b>`, pend ? 'warn' : '') : ''}
+    </div></div>
+  <div class="qa co-qa">${bloq ? '' : qa('nuevo-gasto', ICON.plus, 'Registrar gasto', 'rojo') + qa('escanear', ICON.cam, 'Escanear factura')}${qa('co-salir-ver', '<span class="co-em">🚪</span>', 'Salir del viaje', '', `data-k="${esc(v._colab)}"`)}</div></div>
+  <div class="ini-b"><div class="sec-h"><h2>Mis últimos gastos</h2>${v.gastos.length ? `<button class="link" data-tab="gastos">Ver todos (${v.gastos.length}) →</button>` : ''}</div>
+  ${ult.length ? `<div class="list">${ult.map(g => coFila(g, v, d)).join('')}</div>` : `<div class="empty">Todavía no ha registrado gastos en este viaje.${bloq ? '' : '<br>Toque <b>Registrar</b> para agregar el primero.'}</div>`}</div></div>`;
 }
-function abrirColab(k, refresco) {
-  const d = CO.lista[k]; if (!d) { toast('Ya no es colaborador de ese viaje'); return; }
-  const mio = propioDe(k); // 1.95: ya tiene su propio viaje: se abre ese
-  if (mio) { CO.k = ''; CO.activo = false; S.activo = mio.id; guardar(); $('#sheet').innerHTML = ''; if (modoAdmin) ponerModoAdmin(false); tab = 'gastos'; render(); window.scrollTo(0, 0); return; }
-  CO.k = k; CO.v = colabViaje(k); const v = CO.v, yo = correoActual(), bloq = viajeBloqueado(v), sep = esSeparado(d);
-  const mias = v.gastos.filter(g => !g._ajeno), otros = v.gastos.filter(g => g._ajeno);
-  const borr = Object.values(CO.mias[k] || {}).filter(a => a.x && a.borradoPor && a.borradoPor !== yo).length;
-  const quien = g => g.por ? (g.por === d.email ? nombreDe(d) : String(g.por).split('@')[0]) : nombreDe(d);
-  const fila = (g, ed) => `<${ed ? `button class="item" data-act="co-edit" data-id="${esc(g.id)}"` : 'div class="item co-ajeno"'}><span class="t">${esc(g.sub || g.concepto || 'Gasto')}${g.proveedor ? ' · ' + esc(g.proveedor) : ''}</span><span class="a num">${fmtCOP(g.valor)}</span><span class="s">${fmtFecha(g.fecha)}${g.factura ? ' · Fact. ' + esc(g.factura) : ''}${ed ? (g.foto ? ' · 📷' : '') : ' · ' + esc(quien(g))}</span></${ed ? 'button' : 'div'}>`;
-  $('#sheet').innerHTML = `<div class="sheet-back" data-close="1"><div class="sheet ${refresco ? '' : 'anim'} co-sheet" data-k="${esc(k)}"><div class="sheet-head"><h3>👥 ${esc(colabTitulo(d))}</h3><button class="x" data-close="1" aria-label="Cerrar">×</button></div>
-    <div class="g-viaje">Responsable: <b>${esc(nombreDe(d))}</b>${d.ciudad ? ' · ' + esc(d.ciudad) : ''} · ${fmtFecha(d.inicio)} a ${fmtFecha(d.fin)}</div>
-    ${bloq ? `<div class="note">🔒 ${d.estado === 'aprobado' ? 'La legalización de este viaje ya fue aprobada.' : 'El responsable ya envió la legalización: no se pueden registrar ni cambiar gastos mientras la revisan. Si se la devuelven, podrá volver a hacerlo.'}</div>`
-      : `<button class="btn primary block" data-act="co-nuevo" data-k="${esc(k)}">+ Nuevo gasto en este viaje</button><p class="hint" style="margin:6px 0 0">Igual que un gasto normal: foto, QR de la DIAN o IA. ${sep ? 'Este viaje no tiene anticipo: usted legaliza lo que registre y el reintegro se le paga a usted.' : `Va en la legalización de ${esc(nombreDe(d))}, que es quien recibe el reintegro.`}</p>`}
-    <h2>Mis gastos registrados aquí${mias.length ? ' · ' + fmtCOP(sum(mias, g => Number(g.valor) || 0)) : ''}</h2>
-    ${mias.length ? `<div class="list">${mias.map(g => fila(g, true)).join('')}</div>${bloq ? '' : '<p class="hint">Puede corregirlos o eliminarlos hasta que el responsable envíe la legalización.</p>'}` : '<p class="hint">Todavía no ha registrado gastos en este viaje.</p>'}
-    ${borr ? `<div class="note">${borr === 1 ? 'El responsable eliminó uno de sus gastos.' : `El responsable eliminó ${borr} de sus gastos.`}</div>` : ''}
-    ${otros.length ? `<h2>Otros gastos del viaje (${otros.length})</h2><p class="hint" style="margin:0 0 6px">Para no registrar dos veces lo mismo. Solo los cambia quien los registró o el responsable.</p><div class="list">${otros.map(g => fila(g, false)).join('')}</div>` : ''}
-    <div class="co-salir"><button type="button" class="btn block" data-act="co-salir" data-k="${esc(k)}">🚪 Salir de este viaje</button><p class="hint" style="margin:6px 0 0">Deja de aparecerle y ya no podrá registrar gastos aquí.${mias.length ? ' Los gastos que ya registró siguen en el viaje de ' + esc(nombreDe(d)) + '.' : ''}</p></div>
+function vCoGastos(v, d) {
+  const m = coMios(v), a = coAjenos(v), bloq = viajeBloqueado(v), yo = correoActual(), emp = coTotal(m.filter(g => g.pagadoPor !== 'Sistronic')), pend = coPend(m);
+  const borr = Object.values(CO.mias[v._colab] || {}).filter(x => x.x && x.borradoPor && x.borradoPor !== yo).length;
+  const kp = (l, x, c = '') => `<div class="${c}"><div class="l">${l}</div><div class="v num">${fmtCOP(x)}</div></div>`;
+  let h = `${coNota(v, d)}<div class="mini-kpis">${kp('Empleado', emp)}${kp('Sistronic', coTotal(m) - emp)}${kp('Sin soporte', pend, pend ? 'warn' : '')}</div><div class="sec-h"><h2>Mis gastos (${m.length})</h2></div>`, dia = null;
+  if (!m.length) h += `<div class="empty">Todavía no ha registrado gastos en este viaje.${bloq ? '' : '<br>Toque <b>Registrar</b> para agregar el primero.'}</div>`;
+  else {
+    h += '<div class="list">';
+    for (const g of coPorFecha(m)) { if (g.fecha !== dia) { dia = g.fecha; h += `<div class="day"><span>${fmtDia(dia)}</span><span class="num">${fmtCOP(coTotal(m.filter(x => x.fecha === dia)))}</span></div>`; } h += coFila(g, v, d); }
+    h += `</div>${bloq ? '' : '<p class="hint">Puede corregirlos o eliminarlos hasta que se envíe la legalización.</p>'}`;
+  }
+  if (borr) h += `<div class="note">${borr === 1 ? 'El responsable eliminó uno de sus gastos.' : `El responsable eliminó ${borr} de sus gastos.`}</div>`;
+  if (a.length) h += `<div class="sec-h"><h2>De los demás (${a.length})</h2></div><p class="hint">Se ven para no registrar dos veces lo mismo. Solo los cambia quien los registró o el responsable.</p><div class="list">${coPorFecha(a).map(g => coFila(g, v, d)).join('')}</div>`;
+  return h;
+}
+function vCoLegal(v, d) {
+  const m = coMios(v), sep = esSeparado(d);
+  return `<h2>Legalización</h2><div class="card"><b>${sep ? 'Usted legaliza lo suyo' : 'La envía ' + esc(nombreDe(d))}</b><p class="hint" style="margin:6px 0 0">${sep ? 'Este viaje no tiene anticipo. Con el primer gasto que registre, la app le crea su propia legalización para que usted la envíe.' : 'Este viaje va en una sola legalización a nombre del responsable. Usted no tiene que enviar nada.'}</p></div>
+  <div class="saldosB" style="margin-top:12px"><div class="sal-lista">
+    ${sep ? '' : coSal('Estado', d.estado === 'aprobado' ? 'Ya fue aprobada' : d.estado === 'enviado' ? 'En revisión: no se pueden cambiar gastos' : d.estado === 'devuelto' ? 'Se la devolvieron al responsable: puede corregir sus gastos' : 'Puede registrar y corregir sus gastos hasta que se envíe', `<span class="co-est">${colabChip(d)}</span>`)}
+    ${coSal('Mis gastos en este viaje', coN(m.length), `<b class="num">${fmtCOP(coTotal(m))}</b>`)}
   </div></div>`;
+}
+function vCoViaje(v, d) {
+  const f = (l, x) => x ? `<div class="co-dato"><span>${l}</span><b>${esc(x)}</b></div>` : '';
+  return `<h2>Datos del viaje</h2><div class="card co-datos">${f('Responsable', nombreDe(d))}${esVisita(v) && visNombres(v).length ? f('Empresas', visNombres(v).join(', ')) : f('Cliente', d.cliente)}${f('COT', d.cot)}${f('OS', d.os)}${f('Servicio', d.servicio)}${f('Ciudad', d.ciudad)}${f('Fechas', `${fmtFecha(d.inicio)} a ${fmtFecha(d.fin)}`)}</div>
+  <p class="hint">Estos datos y el anticipo los maneja ${esc(nombreDe(d))}.</p>
+  <button type="button" class="btn block" data-act="co-salir-ver" data-k="${esc(v._colab)}">🚪 Salir de este viaje</button>`;
+}
+function hojaSalirColab(k) {
+  const d = CO.lista[k]; if (!d) { toast('Ya no es colaborador de ese viaje'); return; }
+  const n = coMios(colabViaje(k)).length;
+  $('#sheet').innerHTML = `<div class="sheet-back" data-close="1"><div class="sheet anim"><div class="sheet-head"><h3>¿Salir de este viaje?</h3><button class="x" data-close="1" aria-label="Cerrar">×</button></div>
+    <p><b>${esc(colabTitulo(d))}</b></p><p class="hint">Deja de aparecerle y ya no podrá registrar gastos aquí.${n ? ' Los gastos que ya registró siguen en el viaje de ' + esc(nombreDe(d)) + '.' : ''} Para volver, ${esc(nombreDe(d))} tiene que agregarlo otra vez.</p>
+    <div class="row"><button class="btn danger" data-act="co-salir" data-k="${esc(k)}">Sí, salir</button><button class="btn" data-close="1">Cancelar</button></div></div></div>`;
+}
+// Abre el viaje donde colabora. seguir = después de guardar un gasto: se queda en la misma pestaña
+function abrirColab(k, seguir) {
+  const d = CO.lista[k]; if (!d) { toast('Ya no es colaborador de ese viaje'); render(); return; }
+  if (modoAdmin) ponerModoAdmin(false);
+  $('#sheet').innerHTML = ''; CO.activo = false; CO.v = null;
+  const mio = propioDe(k); // 1.95: ya tiene su propio viaje: se abre ese
+  if (mio) { colabVer(''); S.activo = mio.id; guardar(); tab = 'gastos'; render(); window.scrollTo(0, 0); return; }
+  const cambio = coVista() !== k; colabVer(k); CO.k = k; CO.verOk = k;
+  if (!['inicio', 'gastos', 'legal', 'viaje'].includes(tab)) tab = 'inicio';
+  render(); if (seguir) return;
+  window.scrollTo(0, 0); if (cambio) toast(`Ahora está en: ${colabTitulo(d)}, de ${nombreDe(d)}`, 3500);
 }
 /* ----- 1.95 (pedido de Andres): sin anticipo, cada persona legaliza lo suyo -----
    Si el viaje no tiene anticipo, lo que registra cada colaborador queda en un viaje propio en su cuenta (id 'co' + id del viaje del
@@ -8758,7 +8838,7 @@ async function colabAparteRevisar(v, k) {
   }
   const ps = partesCalc(v, k);
   if (canon(ps) !== canon(v.partes || [])) { v.partes = ps; cambio = true; }
-  if (cambio) { await guardar(); colabPublicar(v, k); if (!editando && !hojaAbierta() && !escribiendo()) render(); else if (colabGestionAbierta() && !escribiendo()) abrirColabGestion(); }
+  if (cambio) { await guardar(); colabPublicar(v, k); if (!editando && !hojaAbierta() && !escribiendo()) render(); else if (colabGestionAbierta()) colabGestionAlDia(); }
 }
 const conTopeE = (pr, ms) => Promise.race([pr, new Promise((r, j) => setTimeout(() => j(new Error('sin respuesta del servidor')), ms))]);
 function partesCalc(v, k) {
@@ -8828,7 +8908,7 @@ async function propioCrear(k, d) {
   const v = nuevoViaje({ id, deColab: k, trabajador: (S.perfil && S.perfil.trabajador) || (perfil() || {}).nombre || '', gastos: gastos.sort((a, b) => String(a.fecha).localeCompare(String(b.fecha))) });
   propioPoner(v, d); v.fin = v.inicio; finEnCurso(v); S.viajes.push(v); if (!S.activo) S.activo = id;
   await guardar();
-  if (CO.k === k && !editando && document.querySelector('#sheet .co-sheet[data-k]')) abrirColab(k); else if (!editando && !hojaAbierta() && !escribiendo()) render();
+  if (!editando && !hojaAbierta() && !escribiendo()) render();
   toast(`👥 ${colabTitulo(d)} no tiene anticipo: sus gastos quedaron en un viaje suyo para que usted los legalice`, 5500);
 }
 // Copia de sus gastos en colab/{k}/gastos. Solo lo que ya quedó guardado en la base (para no pisar lo de otro equipo)
@@ -11194,7 +11274,7 @@ document.addEventListener('click', async e => {
   if (t.closest('.avisos-sheet') && t.dataset.act && !t.dataset.close) cerrarSheet();
   if (t.dataset.tab) { if (modoAdmin) ponerModoAdmin(false); tab = t.dataset.tab; cfgAbierta = false; revDevolviendo = false; corteDevolviendo = null; render(); window.scrollTo(0, 0); return; }
   if (t.dataset.edit) { abrirGasto(t.dataset.edit); return; }
-  if (t.dataset.trip) { const cambio = S.activo !== t.dataset.trip; S.activo = t.dataset.trip; await guardar(); cerrarSheet(); render(); if (cambio) { const v = viaje(); toast(`Ahora está en: ${tituloViaje(v).replace('🧰 ', '')} · ${fmtFecha(v.inicio)} a ${fmtFecha(v.fin)}`, 3500); } return; }
+  if (t.dataset.trip) { const cambio = !!coVista() || S.activo !== t.dataset.trip; colabVer(''); S.activo = t.dataset.trip; await guardar(); cerrarSheet(); render(); if (cambio) { const v = viaje(); toast(`Ahora está en: ${tituloViaje(v).replace('🧰 ', '')} · ${fmtFecha(v.inicio)} a ${fmtFecha(v.fin)}`, 3500); } return; }
   if (t.dataset.ffilt) { filtroFact = t.dataset.ffilt; render(); return; }
   if (t.closest('[data-seg]') && editando) {
     leerFormGasto(); pintarGasto._y = $('#g-form').scrollTop;
@@ -11295,7 +11375,7 @@ document.addEventListener('click', async e => {
     case 'sol-editar': { const x = SOL.mias[t.dataset.id]; if (!x) break; SOL.form = solFormDe(x); SOL.abierta = ''; render(); window.scrollTo(0, 0); break; }
     case 'sol-anular': { const x = SOL.mias[t.dataset.id]; if (!x || !['pendiente', 'devuelto'].includes(x.estado)) break; if (SOL.anulando !== x._id) { SOL.anulando = x._id; render(); break; }
       try { await FBX.M.setDoc(FBX.M.doc(FBX.db, 'solicitudes', x._id), { estado: 'anulado', enviadoMs: Date.now() }, { merge: true }); x.estado = 'anulado'; SOL.abierta = ''; SOL.anulando = ''; render(); toast('Solicitud anulada'); } catch (err) { toast('No se pudo anular: ' + fbErrTxt(err)); } break; }
-    case 'sol-ir-viaje': { const v = S.viajes.find(x => x.id === t.dataset.v); if (!v) break; S.activo = v.id; await guardar(); tab = 'legal'; render(); window.scrollTo(0, 0); break; }
+    case 'sol-ir-viaje': { const v = S.viajes.find(x => x.id === t.dataset.v); if (!v) break; colabVer(''); S.activo = v.id; await guardar(); tab = 'legal'; render(); window.scrollTo(0, 0); break; }
     case 'sol-lin-add': { const f = SOL.form; if (!f || f.lineas.length >= SOL_MAX) break; const usados = f.lineas.map(a => a.c); const c = solConceptos().find(c => !usados.includes(c)) || solConceptos()[0]; f.lineas.push({ c, det: '', v: 0, n: solDiasDe(c, solDias(f.inicio, f.fin)), auto: true }); const y = window.scrollY; render(); window.scrollTo(0, y); break; }
     case 'sol-lin-del': { const f = SOL.form; if (!f) break; f.lineas.splice(Number(t.dataset.i), 1); const y = window.scrollY; render(); window.scrollTo(0, y); break; }
     case 'sol-destino': if (SOL.form) { SOL.form.destino = t.dataset.d; const y = window.scrollY; render(); window.scrollTo(0, y); } break;
@@ -11331,18 +11411,17 @@ document.addEventListener('click', async e => {
     case 'tq-recuperar': tqEstado(t.dataset.id, 'pendiente'); break;
     case 'tq-correo': { const x = (S.tiquetes || {})[t.dataset.id]; if (x) window.open(`https://mail.google.com/mail/?authuser=${encodeURIComponent(correoActual())}#all/${encodeURIComponent(x.hilo || x.msg)}`, '_blank', 'noopener'); break; }
     case 'tq-ver-todos': tqVerTodos = !tqVerTodos; render(); break;
-    case 'nuevo-gasto': cerrarMenu(); if (!vEd()) { hojaNuevoViaje(); toast('Primero cree un viaje'); break; } abrirGasto(); break;
+    case 'nuevo-gasto': cerrarMenu(); if (coVista()) { if (colabPreparar(coVista())) abrirGasto(); break; } colabVer(''); if (!vEd()) { hojaNuevoViaje(); toast('Primero cree un viaje'); break; } abrirGasto(); break;
     case 'co-gestion': cerrarMenu(); abrirColabGestion(); break;
-    case 'co-lista': cerrarMenu(); if (modoAdmin) ponerModoAdmin(false); abrirColabLista(); break;
     case 'co-abrir': cerrarMenu(); abrirColab(t.dataset.k); break;
-    case 'co-nuevo': if (colabPreparar(t.dataset.k || CO.k)) abrirGasto(); break;
     case 'co-edit': if (colabPreparar(CO.k)) { abrirGasto(t.dataset.id); colabFotoLocal(CO.k, t.dataset.id); } break;
     case 'co-agregar': await colabAgregar(); break;
     case 'co-elegir': await colabAgregar(t.dataset.e); break;
     case 'co-ver': colabPintarLista($('#co-lista-u').hidden); break;
     case 'co-quitar': await colabQuitar(t.dataset.e); break;
-    case 'co-salir': if (t.dataset.ok !== '1') { t.dataset.ok = '1'; t.textContent = '¿Seguro? Toque otra vez para salir'; t.classList.add('danger'); break; } await colabSalir(t.dataset.k); break;
-    case 'escanear': { const v = viaje(); if (!v) { hojaNuevoViaje(); toast('Primero cree un viaje'); break; } if (viajeBloqueado(v)) { abrirGasto(); break; } abrirGasto(); const f = $('#g-file'); if (f) f.click(); break; }
+    case 'co-salir-ver': hojaSalirColab(t.dataset.k); break;
+    case 'co-salir': await colabSalir(t.dataset.k); break;
+    case 'escanear': { if (coVista()) { if (colabPreparar(coVista())) { abrirGasto(); const f = $('#g-file'); if (f && !viajeBloqueado(CO.v)) f.click(); } break; } const v = viaje(); if (!v) { hojaNuevoViaje(); toast('Primero cree un viaje'); break; } if (viajeBloqueado(v)) { abrirGasto(); break; } abrirGasto(); const f = $('#g-file'); if (f) f.click(); break; }
     case 'ir-enviar': tab = 'legal'; render(); window.scrollTo(0, 0); setTimeout(() => { const b = document.querySelector('[data-act="drive-xlsx"]'); if (b) b.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 120); break;
     case 'filtro-g': filtroG = t.dataset.v; render(); break;
     case 'res-pag': RES.pag = t.dataset.v; RES.cat = ''; render(); break;
@@ -11434,7 +11513,7 @@ document.addEventListener('click', async e => {
       pintarCarpetas(); if (id) Android.listFolders(id); break;
     }
     case 'restore': restaurar(); break;
-    case 'trips': abrirViajes(viaje() && legAprobada(viaje()) ? 'aprob' : 'curso'); break;
+    case 'trips': abrirViajes(vistaViajes()); break;
     case 'new-trip': cerrarMenu(); hojaNuevoViaje(); break;
     case 'new-trip-tipo': abrirFormViaje(['servicios', 'visita'].includes(t.dataset.v) ? t.dataset.v : 'proyecto'); break;
     case 'nv-destino': NV.antDestino = t.dataset.d; document.querySelectorAll('[data-act="nv-destino"]').forEach(b => b.setAttribute('aria-pressed', b.dataset.d === NV.antDestino)); break;
@@ -11489,8 +11568,8 @@ document.addEventListener('click', async e => {
     case 'ant-usr': admAbierto = admAbierto === t.dataset.e ? '' : t.dataset.e; render(); break;
     case 'rec-guardar': { const n = Math.round(Number(($('#rec-dias')?.value || '').replace(/\D/g, ''))); if (!(n >= 0 && n <= 365)) { toast('Escriba un número de días entre 0 y 365'); break; } admGuardar({ recordatorioDias: n }, n ? `Guardado: se avisa a los ${n} días.` : 'Guardado: no se avisa.'); break; }
     case 'rec-enviar': enviarRecordatorio(t.dataset.e); break;
-    case 'fm-ver': { if (S.viajes.some(x => x.id === t.dataset.id)) { S.activo = t.dataset.id; guardar(); } cerrarSheet(); tab = 'gastos'; render(); window.scrollTo(0, 0); break; }
-    case 'rec-ir': { if (S.viajes.some(x => x.id === t.dataset.id)) { S.activo = t.dataset.id; guardar(); } tab = 'legal'; render(); window.scrollTo(0, 0); break; }
+    case 'fm-ver': { if (S.viajes.some(x => x.id === t.dataset.id)) { colabVer(''); S.activo = t.dataset.id; guardar(); } cerrarSheet(); tab = 'gastos'; render(); window.scrollTo(0, 0); break; }
+    case 'rec-ir': { if (S.viajes.some(x => x.id === t.dataset.id)) { colabVer(''); S.activo = t.dataset.id; guardar(); } tab = 'legal'; render(); window.scrollTo(0, 0); break; }
     case 'cp-nuevo': abrirConcepto(null); break;
     case 'cp-editar': abrirConcepto(t.dataset.c); break;
     case 'cp-sub-add': cpAgregando = t.dataset.c; render(); setTimeout(() => $('#cp-nuevo-sub')?.focus(), 30); break;
@@ -12338,9 +12417,9 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
   try { pintarLogin(); } catch {}
   try { const p = perfil(); if (p && (!p.name || Android.web) && Android.refreshProfile) Android.refreshProfile(); } catch {}
   setTimeout(() => { const sp = $('#splash'); if (sp) { sp.classList.add('out'); setTimeout(() => sp.remove(), 400); } }, Math.max(0, 700 - (Date.now() - t0)));
-  $('#trip-btn').addEventListener('click', () => { if (document.body.classList.contains('modo-admin')) abrirMenu(); else abrirViajes(viaje() && legAprobada(viaje()) ? 'aprob' : 'curso'); }); // en el panel, el título abre el menú con las secciones
+  $('#trip-btn').addEventListener('click', () => { if (document.body.classList.contains('modo-admin')) abrirMenu(); else abrirViajes(vistaViajes()); }); // en el panel, el título abre el menú con las secciones
   { const ti = $('#trip-ic'); if (ti) ti.innerHTML = ICON.viaje; }
-  $('#fab').addEventListener('click', () => abrirGasto());
+  $('#fab').addEventListener('click', () => { if (coVista()) { if (colabPreparar(coVista())) abrirGasto(); } else abrirGasto(); });
   $('#fab').innerHTML = ICON.plus + '<span>Registrar gasto</span>';
   try { const hs = location.hash.slice(1); if (hs && (TABS.some(t => t[0] === hs) || VISTAS_G.some(t => t[0] === hs) || hs === 'tiquetes' || hs === 'cuentas' || hs === 'rodamiento')) tab = hs; } catch {}
   render();
@@ -12363,7 +12442,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
         if (vv.os && vv.os.trim().replace(/^os\s*/i, '').trim().toLowerCase() !== osQ.toLowerCase()) otraOS = vv.os.trim();
         if (!vv.os) vv.os = osQ; if (!vv.cliente && cliQ) vv.cliente = cliQ; if (!vv.cot && cotQ) vv.cot = cotQ; guardar(); render();
       }
-      abrirGasto();
+      colabVer(''); abrirGasto();
       if (esServ(vv)) { editando.os = osQ; editando.osCliente = cliQ || osClientes()[osQ] || ''; pintarGasto(); } // servicios diarios: la OS va en cada gasto
       if (otraOS) setTimeout(() => toast(`Ojo: este viaje es de la OS ${otraOS}, no de la ${osQ}. Cambie de viaje si corresponde.`, 7000), 400);
       history.replaceState(history.state, '', location.pathname + location.hash);

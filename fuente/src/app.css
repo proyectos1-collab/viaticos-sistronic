@@ -813,13 +813,14 @@ main:focus { outline: none; }
 .co-nota { margin: 0 0 10px; }
 .co-tot { border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; padding: 10px; }
 .co-ajeno { cursor: default; opacity: .8; }
-.co-sheet h2 { margin-top: 16px; }
-.co-salir { margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--line); }
-.co-ini { margin: 0 0 12px; display: grid; gap: 6px; }
-.co-ini-b { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; text-align: left; border: 1px solid var(--line); border-radius: var(--radius); padding: 9px 12px; background: var(--surface); cursor: pointer; font: inherit; color: inherit; }
-.co-ini-b span { display: grid; min-width: 0; font-weight: 600; }
-.co-ini-b small { color: var(--muted); font-weight: 400; font-size: 12.5px; }
-.co-ini-b i { font-style: normal; font-weight: 700; color: var(--accent); white-space: nowrap; }
+.co-qa { grid-template-columns: repeat(3, 1fr); }
+.co-em { font-size: 20px; line-height: 1; }
+.co-est .chip { white-space: nowrap; }
+.co-est { flex: none; }
+.co-datos { display: grid; gap: 10px; }
+.co-dato { display: flex; justify-content: space-between; gap: 14px; }
+.co-dato span { color: var(--muted); flex: none; }
+.co-dato b { text-align: right; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
 /* v115: botón de colaboradores en Inicio */
 .qa.qa5 { grid-template-columns: repeat(5, 1fr); gap: 6px; }
 .qa.qa5 .qa-b i { width: 50px; height: 50px; }
