@@ -168,7 +168,7 @@ function osDelViaje(v) {
 }
 function resumenPorOS(v) {
   const m = new Map();
-  for (const g of conValor(v)) { const k = g.os || ''; const o = m.get(k) || { os: k, cliente: g.osCliente || osClientes()[k] || '', n: 0, emp: 0, sis: 0 }; o.n++; if (g.pagadoPor === 'Sistronic') o.sis += Number(g.valor) || 0; else o.emp += Number(g.valor) || 0; m.set(k, o); }
+  for (const g of conValor(v)) { const k = g.os || ''; const o = m.get(k) || { os: k, cliente: g.osCliente || osClientes()[k] || '', n: 0, emp: 0, sis: 0, ret: 0 }; o.n++; o.ret += dsRetG(g); if (g.pagadoPor === 'Sistronic') o.sis += Number(g.valor) || 0; else o.emp += Number(g.valor) || 0; m.set(k, o); }
   return [...m.values()].sort((a, b) => String(a.os).localeCompare(String(b.os), 'es', { numeric: true }));
 }
 /* Anticipos: puede haber varios y cada uno dice a dónde se consignó. v.anticipo sigue siendo el total (lo usan todos los cálculos). */
@@ -711,7 +711,7 @@ function vSaldos(v, I, ant, con, cruAb = 0) {
     <div class="tj hero ${I.saldo < 0 ? 'neg' : ''}"><div class="l">Saldo disponible</div><div class="v num">${fmtCOP(I.saldo)}</div><div class="meter"><i style="width:${pct}%"></i></div><div class="f"><span>Anticipo ${fmtCOP(I.anticipo)}</span><span>${fmtPct(I.ejecutado)} usado</span></div>${I.usado ? `<div class="f usado-l">↪ ${fmtCOP(I.usado)} usado en otros proyectos</div>` : ''}${vCruceL(I)}</div>
     <div class="sal-lista">
       ${fila('Gastado en este viaje', `Empleado ${nw(I.gastado)} · Sistronic ${nw(I.sistronic)}`, I.total)}
-      ${(ct => ct ? fila('👥 ' + costoTit(v), ct.filas.map(f => `${esc(f.propia ? 'Usted' : f.nombre)} ${nw(f.emp + f.sis)}`).join(' · '), ct.total) : '')(costoDe(v))}
+      ${(ct => ct ? fila((ct.filas.length > 1 ? '👥 ' : '📁 ') + costoTit(v), [ct.filas.length > 1 ? ct.filas.map(f => `${esc(f.propia ? 'Usted' : f.nombre)} ${nw(f.emp + f.sis)}`).join(' · ') : '', costoRetTxt(ct)].filter(Boolean).join('. '), ct.total) : '')(costoDe(v))}
       ${fila(I.pendiente ? '⚠️ Pendiente de soporte' : '✔ Pendiente de soporte', I.pendiente ? 'Falta el N° de factura o comprobante, o el soporte' : 'Todo tiene soporte', I.pendiente, I.pendiente ? 'warn' : '')}
     </div>
     <h2 class="sal-tit">Todos sus viajes</h2>
@@ -1195,7 +1195,7 @@ function vGastos(v) {
     h += `<button class="item" data-edit="${g.id}">
       <span class="t">${esc(g.sub || g.concepto)}${g.proveedor ? ' · ' + esc(g.proveedor) : ''}</span><span class="a num">${fmtCOP(g.valor)}</span>
       <span class="s">${fechaMala(g.fecha, v) ? '⛔ Revise la fecha · ' : fueraDeMes(g, viajeDeGasto(g) || v) ? '<b class="fuera-txt">⛔ Fuera del mes</b> · ' : ''}${esServ(v) ? (porOS ? fmtFecha(g.fecha) + ' · ' : (g.os ? 'OS ' + esc(g.os) + ' · ' : '⚠ Sin OS · ')) : visVarias(v) ? (empTxt(g, v) ? '🤝 ' + esc(empTxt(g, v)) : '⚠ Sin empresa') + ' · ' : ''}${esc(g.desc || g.concepto)}${rodNota(g)}${g.factura ? (g.ds ? ' · ' : ' · Fact. ') + esc(gFact(g)) : ''}${g.foto ? ' · 📷' : ''}${g.por ? ' · 👥 ' + esc(porNombre(g)) : ''}${g.corte && corteDeGasto(g) ? ' · 🔒 Corte ' + corteDeGasto(g).n : ''}</span><span class="chip ${chipClass(e)}">${e === 'PAGADO POR SISTRONIC' ? 'SISTRONIC' : e}</span>
-    ${trasVale(g, viajeDeGasto(g)) ? `<span class="s ant-de" style="grid-column:1/-1">${esc(textoAntDe(g))}</span>` : ''}</button>`;
+    ${dsLineaC(g)}${trasVale(g, viajeDeGasto(g)) ? `<span class="s ant-de" style="grid-column:1/-1">${esc(textoAntDe(g))}</span>` : ''}</button>`;
   }
   return h + '</div>' + vGastosColab(v);
 }
@@ -1722,7 +1722,7 @@ async function guardarConcepto(forzarActivo) {
 }
 function vOSResumen(v) {
   const R = resumenPorOS(v); if (!R.length) return '';
-  return `<div class="field"><span>Órdenes de servicio en esta legalización</span><div class="os-res">${R.map(o => `<div><b>${o.os ? 'OS ' + esc(o.os) : 'Sin OS'}</b>${o.cliente ? ' · ' + esc(o.cliente) : ''}<span class="num">${fmtCOP(o.emp + o.sis)}</span></div>`).join('')}</div></div>`;
+  return `<div class="field"><span>Órdenes de servicio en esta legalización</span><div class="os-res">${R.map(o => `<div><b>${o.os ? 'OS ' + esc(o.os) : 'Sin OS'}</b>${o.cliente ? ' · ' + esc(o.cliente) : ''}${o.ret ? ` · Costo ${fmtCOP(o.emp + o.sis + o.ret)}` : ''}<span class="num">${fmtCOP(o.emp + o.sis)}</span></div>`).join('')}</div></div>`;
 }
 function vViaje(v) {
   if (viajeBloqueado(v)) { // anticipos de solo lectura
@@ -4062,7 +4062,7 @@ async function exportarExcel(soloGenerar, vx) {
     h1.set('B' + r, g ? serial(g.fecha) : ''); h1.set('C' + r, g ? g.concepto : ''); h1.set('D' + r, g ? g.sub : '');
     h1.set('E' + r, g ? g.proveedor : ''); h1.set('F' + r, g ? g.desc : ''); h1.set('G' + r, g ? num(g.valor) : '');
     h1.set('H' + r, g ? g.pagadoPor : ''); h1.set('I' + r, g ? gFact(g) : ''); h1.set('J' + r, g ? soporteDe(g) : '');
-    h1.set('K' + r, g ? estado(g) : '', true); h1.set('L' + r, g ? acc : '', true); h1.set('M' + r, g ? [esServ(v) ? osTxt(g) : empTxt(g, v), trasVale(g, v) ? textoAntDe(g).replace('💳 ', '') : '', txtExtraGasto(g), g.obs].filter(Boolean).join(' · ') : '');
+    h1.set('K' + r, g ? estado(g) : '', true); h1.set('L' + r, g ? acc : '', true); h1.set('M' + r, g ? [esServ(v) ? osTxt(g) : empTxt(g, v), trasVale(g, v) ? textoAntDe(g).replace('💳 ', '') : '', txtExtraGasto(g), dsCostoTxt(g), g.obs].filter(Boolean).join(' · ') : '');
   }
   // Valores ya calculados (por si se abre en un visor que no recalcula)
   const I = indicadores(v);
@@ -5638,7 +5638,7 @@ function datosFicha(d) {
     Object.assign(base, { total: L.total, anticipo: L.anticipo, saldo: L.diferencia, lineas: L.lineas.map(l => ({ d: l.d, n: l.n, t: l.t, f: l.f })), ...(L.descuentos.length ? { entregado: L.entregado, descuentos: L.descuentos } : {}) });
   }
   if (!k || fin) { const c = revAprob(v0) && v0.cruce; if (c) base.cruce = { valor: c.valor, legs: (c.legs || []).map(l => ({ fs: l.fs || '', cons: l.cons || '', valor: Number(l.valor) || 0, ...(l.pago ? { pago: l.pago } : {}) })) }; } // 1.55; desde la 1.66 solo si ya estaba revisada con el cruce adentro
-  if (esServ(v0)) base.porOS = resumenPorOS(v).map(o => ({ os: o.os, cliente: o.cliente, n: o.n, emp: o.emp, sis: o.sis }));
+  if (esServ(v0)) base.porOS = resumenPorOS(v).map(o => ({ os: o.os, cliente: o.cliente, n: o.n, emp: o.emp, sis: o.sis, ...(o.ret ? { ret: o.ret } : {}) }));
   return base;
 }
 async function publicarFicha(d) {
@@ -5941,7 +5941,7 @@ function vFichaDetalle(f) {
   { const cs = cruDeViaje(duenoFicha(f), d); if (cs.length && d.clase !== 'parcial') h += vCruL({ valor: sum(cs, x => x.valor), legs: cs.map(x => ({ cons: (String(x.leg_txt || '').match(/LG-\d+/) || [])[0] || '' })) }); }
   if (d.lineas) h += `<h2>Formato FO-AD-03</h2><div class="tbl-wrap"><table><tr><th>Concepto</th><th class="r">Cant.</th><th>Factura</th><th class="r">Valor</th></tr>${d.lineas.map(l => `<tr><td>${esc(l.d)}</td><td class="r">${l.n}</td><td>${esc(l.f)}</td><td class="r">${fmtCOP(l.t)}</td></tr>`).join('')}<tr class="tot"><td colspan="3"><b>Total</b></td><td class="r"><b>${fmtCOP(d.total)}</b></td></tr></table></div>`;
   if (d.cortes) h += `<h2>Cortes del proyecto</h2><div class="tbl-wrap"><table><tr><th>Corte</th><th class="r">Gastos</th><th class="r">Legalizado</th><th class="r">Saldo</th><th>Estado</th></tr>${d.cortes.map(c => `<tr><td>${esc(c.nombre)}</td><td class="r">${c.n}</td><td class="r">${fmtCOP(c.total)}</td><td class="r">${fmtCOP(c.saldo)}</td><td>${esc(c.estado)}</td></tr>`).join('')}</table></div>`;
-  if (d.porOS && d.porOS.length) h += `<h2>Resumen por orden de servicio</h2><div class="tbl-wrap"><table><tr><th>OS</th><th>Cliente</th><th class="r">Gastos</th><th class="r">Empleado</th><th class="r">Sistronic</th></tr>${d.porOS.map(o => `<tr><td>${esc(o.os || 'Sin OS')}</td><td>${esc(o.cliente)}</td><td class="r">${o.n}</td><td class="r">${fmtCOP(o.emp)}</td><td class="r">${fmtCOP(o.sis)}</td></tr>`).join('')}</table></div>`;
+  if (d.porOS && d.porOS.length) h += `<h2>Resumen por orden de servicio</h2><div class="tbl-wrap"><table><tr><th>OS</th><th>Cliente</th><th class="r">Gastos</th><th class="r">Empleado</th><th class="r">Sistronic</th>${d.porOS.some(o => o.ret) ? '<th class="r">Costo</th>' : ''}</tr>${d.porOS.map(o => `<tr><td>${esc(o.os || 'Sin OS')}</td><td>${esc(o.cliente)}</td><td class="r">${o.n}</td><td class="r">${fmtCOP(o.emp)}</td><td class="r">${fmtCOP(o.sis)}</td>${d.porOS.some(x => x.ret) ? `<td class="r">${fmtCOP(o.emp + o.sis + (o.ret || 0))}</td>` : ''}</tr>`).join('')}</table></div>`;
   if (p.estado === 'aprobado') h += `<div class="hint">${p.firmado === 'si' ? `✍️ El Excel quedó firmado en el recuadro ${f.ruta ? 'REVISADO' + (f.cons ? ' y con el consecutivo ' + esc(f.cons) : '') : 'APROBADO'}.` : p.firmado === 'parcial' ? '⚠ Solo se pudo firmar parte de los Excel.' : '⚠ El Excel no se pudo firmar (se envió antes de la versión 52 o no hay permiso de edición).'}</div>`;
   h += vCosto(costoFicha(f), costoTit(d.servicio && /^visita/i.test(d.servicio) ? { tipo: 'visita' } : null));
   if (d.resp) h += `<div class="note co-nota">👥 Son los gastos de <b>${esc(d.trabajador || '')}</b> en el viaje que creó <b>${esc(respNombre(d))}</b>, sin anticipo. El costo total está en la legalización de ${esc(respNombre(d))}.</div>`;
@@ -6217,7 +6217,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.99 (29/12/2026)';
+const APP_VERSION = '2.00 (29/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -7792,7 +7792,7 @@ const propioDe = k => S && S.viajes.find(v => v.id === propioId(k) && v.deColab 
 const esSeparado = d => !!d && Array.isArray(d.separados) && d.separados.includes(correoActual());
 // Lo que ya no vuelve al responsable aunque llegue un anticipo: enviada, revisada, devuelta, con cortes o con anticipo propio
 const propioFijo = v => !!v.revision || cortesDe(v).length > 0 || anticipoReal(v) > 0;
-const totalesParte = gs => { const l = gs.filter(g => g.valor !== '' && g.valor != null); return { n: l.length, emp: Math.round(sum(l.filter(g => g.pagadoPor !== 'Sistronic' && !rodYaEsta(g)), g => g.valor)), sis: Math.round(sum(l.filter(g => g.pagadoPor === 'Sistronic'), g => g.valor)) }; };
+const totalesParte = gs => { const l = gs.filter(g => g.valor !== '' && g.valor != null); return { n: l.length, emp: Math.round(sum(l.filter(g => g.pagadoPor !== 'Sistronic' && !rodYaEsta(g)), costoG)), sis: Math.round(sum(l.filter(g => g.pagadoPor === 'Sistronic'), costoG)) }; }; // 2.00: costo, no lo pagado
 const CO_QUITA = ['antDe', 'antMonto', 'corte', 'foto', 'fotoV', 'por', 'porNombre', 'aporteMod'];
 const gastoLimpio = g => { const o = {}; for (const [c, x] of Object.entries(g)) if (c[0] !== '_' && !CO_QUITA.includes(c)) o[c] = x; return o; };
 const mismoGasto = (g, a) => { try { return canon(gastoLimpio(g)) === canon(gastoLimpio(JSON.parse(a.j))); } catch { return false; } };
@@ -7970,15 +7970,16 @@ const vPropioNota = v => v && v.deColab ? `<div class="note co-nota no-print">�
 const PARTE_EST = { abierto: 'Sin enviar', enviado: 'Enviada', aprobado: 'Revisada', devuelto: 'Devuelta' };
 const parteTxt = p => p.propia ? 'Esta legalización' : (p.cons ? p.cons + ' · ' : '') + (PARTE_EST[p.estado] || PARTE_EST.abierto);
 function costoArmar(nombre, propia, partes) {
-  const f = (partes || []).filter(p => p.n > 0); if (!f.length) return null;
-  const filas = [{ propia: 1, nombre: nombre || 'Responsable', n: propia.n, emp: propia.emp, sis: propia.sis }, ...f.map(p => ({ e: p.e, nombre: p.nombre, n: p.n, emp: p.emp, sis: p.sis, estado: p.estado, cons: p.cons || '' }))];
-  return { filas, total: sum(filas, x => x.emp + x.sis), sis: sum(filas, x => x.sis) };
+  const f = (partes || []).filter(p => p.n > 0), ret = Number(propia.ret) || 0; if (!f.length && !ret) return null; // 2.00: también sin colaboradores, si hay retenciones
+  const filas = [{ propia: 1, nombre: nombre || 'Responsable', n: propia.n, emp: propia.emp, sis: propia.sis, ...(ret ? { ret } : {}) }, ...f.map(p => ({ e: p.e, nombre: p.nombre, n: p.n, emp: p.emp, sis: p.sis, estado: p.estado, cons: p.cons || '' }))];
+  return { filas, total: sum(filas, x => x.emp + x.sis), sis: sum(filas, x => x.sis), ...(ret ? { ret } : {}) };
 }
-function costoDe(v) { if (!v || v._corte || !S) return null; const v0 = S.viajes.find(x => x.id === v.id); return v0 && v0.partes ? costoArmar(v0.trabajador, totalesParte(v0.gastos), v0.partes) : null; }
+function costoDe(v) { if (!v || v._corte || !S) return null; const v0 = S.viajes.find(x => x.id === v.id); return v0 ? costoArmar(v0.trabajador, { ...totalesParte(v0.gastos), ret: retTotal(v0.gastos) }, v0.partes) : null; }
+const costoRetTxt = ct => ct.ret ? `Incluye ${fmtCOP(ct.ret)} de retenciones: al proyecto se le carga el subtotal de los documentos soporte` : '';
 const costoTit = d => 'Costo total del ' + (d && d.tipo === 'visita' ? 'servicio' : 'proyecto');
 function vCosto(ct, tit) {
   if (!ct) return '';
-  return `<div class="costo"><h2>${esc(tit || 'Costo total del proyecto')}</h2><div class="tbl-wrap"><table><tr><th>Persona</th><th>Legalización</th><th class="r">Gastos</th><th class="r">Valor</th></tr>${ct.filas.map(f => `<tr><td>${esc(f.nombre)}</td><td>${esc(parteTxt(f))}</td><td class="r">${f.n}</td><td class="r">${fmtCOP(f.emp + f.sis)}</td></tr>`).join('')}<tr class="tot"><td colspan="3"><b>Total</b></td><td class="r"><b>${fmtCOP(ct.total)}</b></td></tr></table></div><p class="hint" style="margin:6px 0 12px">Informativo: a cada persona se le paga solo lo suyo, con su propia legalización.${ct.sis ? ` Incluye ${fmtCOP(ct.sis)} pagados por Sistronic.` : ''}</p></div>`;
+  return `<div class="costo"><h2>${esc(tit || 'Costo total del proyecto')}</h2><div class="tbl-wrap"><table><tr><th>Persona</th><th>Legalización</th><th class="r">Gastos</th><th class="r">Valor</th></tr>${ct.filas.map(f => `<tr><td>${esc(f.nombre)}</td><td>${esc(parteTxt(f))}</td><td class="r">${f.n}</td><td class="r">${fmtCOP(f.emp + f.sis)}</td></tr>`).join('')}<tr class="tot"><td colspan="3"><b>Total</b></td><td class="r"><b>${fmtCOP(ct.total)}</b></td></tr></table></div><p class="hint" style="margin:6px 0 12px">Informativo: a cada persona se le paga solo lo suyo, con su propia legalización.${ct.sis ? ` Incluye ${fmtCOP(ct.sis)} pagados por Sistronic.` : ''}${ct.ret ? ' ' + costoRetTxt(ct) + '.' : ''}</p></div>`;
 }
 /* 1.97: en Gastos, quien creó el viaje ve lo que registraron los demás. No suma a lo suyo: cada persona lo legaliza aparte */
 function vGastosColab(v) {
@@ -7986,11 +7987,13 @@ function vGastosColab(v) {
   const sn = Object.entries(COP.sn[correoActual() + '__' + v.id] || {}).filter(([, a]) => !a.x && a.j), suyo = ct.filas[0].emp + ct.filas[0].sis;
   const de = e => sn.filter(([, a]) => a.por === e).map(([id, a]) => { try { return { ...JSON.parse(a.j), id }; } catch { return null; } }).filter(Boolean);
   const item = g => `<div class="item co-ajeno"><span class="t">${esc(g.sub || g.concepto || 'Gasto')}${g.proveedor ? ' · ' + esc(g.proveedor) : ''}</span><span class="a num">${fmtCOP(g.valor)}</span><span class="s" style="grid-column:1/-1">${fmtDia(g.fecha)}${g.factura ? ' · Fact. ' + esc(g.factura) : ' · sin factura'}</span></div>`;
+  const tot = `<div class="saldosB"><div class="sal-lista"><div class="sal-fila"><span>${costoTit(v)}<small>${[ct.filas.length > 1 ? `Lo suyo ${fmtCOP(suyo)} · Colaboradores ${fmtCOP(ct.total - suyo)}` : '', costoRetTxt(ct)].filter(Boolean).join('. ')}</small></span><b class="num">${fmtCOP(ct.total)}</b></div></div></div>`;
+  if (ct.filas.length < 2) return `<div class="g-colab">${tot}</div>`;
   return `<div class="g-colab"><div class="sec-h"><h2>De los colaboradores</h2></div><p class="hint">Cada persona legaliza y cobra lo suyo. Aquí solo se ven.</p>
   <div class="list">${ct.filas.filter(f => !f.propia).map(f => `<div class="day"><span>👥 ${esc(f.nombre)} · ${esc(parteTxt(f))}</span><span class="num">${fmtCOP(f.emp + f.sis)}</span></div>${coPorFecha(de(f.e)).map(item).join('')}`).join('')}</div>
-  <div class="saldosB"><div class="sal-lista"><div class="sal-fila"><span>${costoTit(v)}<small>Lo suyo ${fmtCOP(suyo)} · Colaboradores ${fmtCOP(ct.total - suyo)}</small></span><b class="num">${fmtCOP(ct.total)}</b></div></div></div></div>`;
+  ${tot}</div>`;
 }
-const costoLinea = ct => `Costo total del proyecto: ${fmtCOP(ct.total)} = ${ct.filas.map(f => `${f.nombre} ${fmtCOP(f.emp + f.sis)}${f.propia ? '' : ' (' + parteTxt(f) + ')'}`).join(' + ')}. Informativo: cada persona cobra lo suyo con su propia legalización.`;
+const costoLinea = ct => `Costo total del proyecto: ${fmtCOP(ct.total)} = ${ct.filas.map(f => `${f.nombre} ${fmtCOP(f.emp + f.sis)}${f.propia ? '' : ' (' + parteTxt(f) + ')'}`).join(' + ')}.${ct.ret ? ' ' + costoRetTxt(ct) + '.' : ''} Informativo: cada persona cobra lo suyo con su propia legalización.`;
 /* Lo escribe en el Excel: cuadro en la hoja Resumen (debajo de la gráfica) y una línea en el FO-AD-03 (fila 19). Sirve para el Excel nuevo y
    para el que ya está en Drive (enviado o revisado): solo toca ese cuadro y esa línea. Devuelve false si ya estaba igual. */
 const COSTO_XL = 'COSTO TOTAL DEL PROYECTO';
@@ -7999,7 +8002,7 @@ async function costoEnExcel(zip, ct) {
   const filasB = R.filas.filter(r => /^[BCD]\d+$/.test(r) && +r.slice(1) >= 37 && R.val(r) !== '').map(r => +r.slice(1));
   const ya = filasB.find(r => R.val('B' + r) === COSTO_XL), r0 = ya || Math.max(35, ...filasB) + 2, fin = Math.max(r0, ...filasB);
   if (!ct && !ya) return false;
-  const T = ct ? [[COSTO_XL, '', '', 26], ['Persona', 'Valor COP', 'Legalización', 27], ...ct.filas.map(f => [f.nombre, f.emp + f.sis, parteTxt(f), 2]), ['TOTAL', ct.total, '', 49], ...(ct.sis ? [['De eso, pagado por Sistronic', ct.sis, '', 52]] : [])] : [];
+  const T = ct ? [[COSTO_XL, '', '', 26], ['Persona', 'Valor COP', 'Legalización', 27], ...ct.filas.map(f => [f.nombre, f.emp + f.sis, parteTxt(f), 2]), ['TOTAL', ct.total, '', 49], ...(ct.sis ? [['De eso, pagado por Sistronic', ct.sis, '', 52]] : []), ...(ct.ret ? [['De eso, retenciones de documentos soporte', ct.ret, '', 52]] : [])] : [];
   const lin = ct ? costoLinea(ct) : '', x4 = await zip.file(p4).async('string'), b19 = String(lector(x4).val('B19') || ''), mia = /^Costo total del proyecto: /.test(b19);
   const igual = T.every(([a, b, c], i) => String(R.val('B' + (r0 + i))) === String(a) && String(R.val('C' + (r0 + i))) === String(b) && String(R.val('D' + (r0 + i))) === String(c)) && fin <= r0 + T.length - 1 && (mia || !b19 ? b19 === lin : true);
   if (igual) return false;
@@ -8027,7 +8030,7 @@ async function costoAlDia() {
   COP.xl = true;
   try {
     for (const v0 of S.viajes) {
-      const id = v0.id, xl = v0.driveVivo && v0.driveVivo.xlsxId; if (!v0.partes || !viajeBloqueado(v0) || !xl || (COP.xlT[id] || 0) > Date.now()) continue;
+      const id = v0.id, xl = v0.driveVivo && v0.driveVivo.xlsxId; if ((!v0.partes && !v0.costoXL && !retTotal(v0.gastos)) || (!DS.listo && v0.gastos.some(g => g.ds)) || !viajeBloqueado(v0) || !xl || (COP.xlT[id] || 0) > Date.now()) continue;
       const ct = costoDe(v0), h = hashStr(JSON.stringify(ct)); if (v0.costoXL === h) continue;
       const mod = async () => (await GW.api('GET', `${DRIVE}/${xl}?supportsAllDrives=true&fields=modifiedTime`)).modifiedTime;
       try {
@@ -8160,9 +8163,9 @@ function vCurso() {
     .map(x => { const g = empleadoTotal(x.v.gastos), a = anticipoReal(x.v), uv = (x.u.viajes || []).find(y => y.id === x.v.id) || {}, ult = x.v.gastos.map(y => y.fecha || '').sort().pop() || ''; return { ...x, g, a, dias: uv.pendiente > 0 && !uv.enRevision ? uv.dias || 0 : 0, ult }; })
     .sort((a, b) => (b.ult || '').localeCompare(a.ult || ''));
   const X = diasRecordatorio();
-  const tot = { g: sum(l, x => x.g), s: sum(l, x => sum(x.v.gastos.filter(g => g.pagadoPor === 'Sistronic'), g => Number(g.valor) || 0)), a: sum(l, x => x.a) };
+  const tot = { g: sum(l, x => x.g), s: sum(l, x => sum(x.v.gastos.filter(g => g.pagadoPor === 'Sistronic'), g => Number(g.valor) || 0)), a: sum(l, x => x.a), r: sum(l, x => retTotal(x.v.gastos)) };
   let h = cursoTodo() ? `<div class="note ok" style="margin:10px 0">🟢 <b>En vivo.</b> Gastos y costos de todos los viajes y servicios (sin enviar, enviados y aprobados). Cada gasto aparece aquí apenas la persona lo registra.</div>
-  <div class="adm-kpis"><div><small>Costo total</small><b class="num">${fmtCOP(tot.g + tot.s)}</b></div><div><small>Gastado (empleado)</small><b class="num">${fmtCOP(tot.g)}</b></div><div><small>Pagado por Sistronic</small><b class="num">${fmtCOP(tot.s)}</b></div><div><small>Anticipos</small><b class="num">${fmtCOP(tot.a)}</b></div></div>`
+  <div class="adm-kpis"><div><small>Costo total</small><b class="num">${fmtCOP(tot.g + tot.s + tot.r)}</b></div><div><small>Gastado (empleado)</small><b class="num">${fmtCOP(tot.g)}</b></div><div><small>Pagado por Sistronic</small><b class="num">${fmtCOP(tot.s)}</b></div>${tot.r ? `<div><small>Retenciones (doc. soporte)</small><b class="num">${fmtCOP(tot.r)}</b></div>` : ''}<div><small>Anticipos</small><b class="num">${fmtCOP(tot.a)}</b></div></div>`
     : `<div class="note ok" style="margin:10px 0">🟢 <b>En vivo.</b> Viajes y servicios de todos, según su estado. Solo para consultar: se aprueba en Legalizaciones, cuando la persona la envía.</div>`;
   const nE = f => base.filter(x => cuPasaTipo(x.v, CURSO.fT) && cuPasaEst(x.est, f)).length, nT = f => base.filter(x => cuPasaEst(x.est, fE) && cuPasaTipo(x.v, f)).length;
   h += `<div class="seg cu-seg" role="group" aria-label="Estado">${CU_EST.map(([k, t]) => `<button type="button" data-act="cu-est" data-f="${k}" aria-pressed="${fE === k}">${t} <b>${nE(k)}</b></button>`).join('')}</div>
@@ -8178,11 +8181,11 @@ function vCurso() {
   return h;
 }
 function vCursoDetalle(x, est) {
-  const v = x.v, gs = [...v.gastos].sort((a, b) => (a.fecha || '').localeCompare(b.fecha || '')), I = { g: empleadoTotal(v.gastos), s: sum(v.gastos.filter(g => g.pagadoPor === 'Sistronic'), g => Number(g.valor) || 0), a: anticipoReal(v) };
+  const v = x.v, gs = [...v.gastos].sort((a, b) => (a.fecha || '').localeCompare(b.fecha || '')), I = { g: empleadoTotal(v.gastos), s: sum(v.gastos.filter(g => g.pagadoPor === 'Sistronic'), g => Number(g.valor) || 0), a: anticipoReal(v), r: retTotal(v.gastos) };
   return `<button class="btn adm-volver" data-act="cu-volver">← Volver a la lista</button>
   <div class="card adm-cab"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:nowrap"><b>${esc(tituloViaje(v))}</b>${cuChip(est, v)}</div>
   <div class="adm-quien">${esc(x.nombre)}<small>${esc(x.e)}</small></div>
-  <div class="adm-kpis"><div><small>Gastado (empleado)</small><b class="num">${fmtCOP(I.g)}</b></div><div><small>Anticipo</small><b class="num">${fmtCOP(I.a)}</b></div><div><small>Pagado por Sistronic</small><b class="num">${fmtCOP(I.s)}</b></div></div>
+  <div class="adm-kpis"><div><small>Gastado (empleado)</small><b class="num">${fmtCOP(I.g)}</b></div><div><small>Anticipo</small><b class="num">${fmtCOP(I.a)}</b></div><div><small>Pagado por Sistronic</small><b class="num">${fmtCOP(I.s)}</b></div>${I.r ? `<div><small>Costo del proyecto</small><b class="num">${fmtCOP(I.g + I.s + I.r)}</b></div>` : ''}</div>
   <div class="hint">${esc([v.servicio && v.servicio !== SERV ? v.servicio : '', v.ciudad, v.inicio ? fechaCorta(v.inicio) + ' a ' + fechaCorta(v.fin) : ''].filter(Boolean).join(' · '))}</div></div>
   <h2>Gastos (${gs.length})</h2><div class="tbl-wrap"><table><tr><th>Fecha</th><th>Concepto</th><th>Proveedor</th><th class="r">Valor</th></tr>${gs.map(g => `<tr><td>${fechaCorta(g.fecha)}</td><td>${esc(g.sub || g.concepto || '')}</td><td>${esc(g.proveedor || '')}${g.pagadoPor === 'Sistronic' ? ' <small>(Sistronic)</small>' : ''}</td><td class="r">${fmtCOP(g.valor)}</td></tr>`).join('') || '<tr><td colspan="4">Sin gastos todavía.</td></tr>'}</table></div>
   <p class="hint">Solo para consultar. ${est === 'enviado' ? 'La legalización ya está enviada: se revisa en Legalizaciones.' : est === 'aprobado' ? 'La legalización ya está aprobada.' : est === 'cerrado' ? 'La legalización ya está cerrada, con su nota contable.' : 'Cuando la persona envíe la legalización aparecerá en Legalizaciones.'}</p>
@@ -8206,23 +8209,23 @@ function repFilas() {
 }
 const cliDeGasto = (v, g) => (visVarias(v) && g.empresa && g.empresa !== VIS_TODAS ? g.empresa : v.cliente) || ''; // 1.84
 const repClave = r => { const v = r.x.v; return REP.por === 'persona' ? r.x.nombre : REP.por === 'proyecto' ? nomViaje(v) : REP.por === 'os' ? (r.g.os || v.os || 'Sin OS') : REP.por === 'concepto' ? (r.g.concepto || 'Sin concepto') : (cliDeGasto(v, r.g) || (esServ(v) ? SERV : 'Sin cliente')); };
-function repGrupos(fs) { const m = new Map(); for (const r of fs) { const k = repClave(r), o = m.get(k) || { k, n: 0, emp: 0, sis: 0 }; o.n++; if (r.g.pagadoPor === 'Sistronic') o.sis += Number(r.g.valor) || 0; else o.emp += Number(r.g.valor) || 0; m.set(k, o); } return [...m.values()].sort((a, b) => (b.emp + b.sis) - (a.emp + a.sis)); }
+function repGrupos(fs) { const m = new Map(); for (const r of fs) { const k = repClave(r), o = m.get(k) || { k, n: 0, emp: 0, sis: 0, ret: 0 }; o.n++; o.ret += dsRetG(r.g); if (r.g.pagadoPor === 'Sistronic') o.sis += Number(r.g.valor) || 0; else o.emp += Number(r.g.valor) || 0; m.set(k, o); } return [...m.values()].sort((a, b) => (b.emp + b.sis + b.ret) - (a.emp + a.sis + a.ret)); }
 const mesTxt = m => { if (!m) return 'Todo el tiempo'; const [y, mm] = m.split('-'); return ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'][Number(mm) - 1] + ' ' + y; };
 function vReportes() {
   if (!fbListo()) return '<div class="note">Esta vista necesita la base central. Revise su conexión.</div>';
   if (REP.mes === '' && !REP._ini) { REP._ini = 1; REP.mes = todayISO().slice(0, 7); }
   const todos = cursoTodos(), meses = [...new Set([todayISO().slice(0, 7), ...todos.flatMap(x => x.v.gastos.map(g => (g.fecha || '').slice(0, 7)).filter(Boolean))])].sort().reverse();
   const per = [...new Map(todos.map(x => [x.e, x.nombre])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
-  const fs = repFilas(), G = repGrupos(fs), emp = sum(G, o => o.emp), sis = sum(G, o => o.sis);
+  const fs = repFilas(), G = repGrupos(fs), emp = sum(G, o => o.emp), sis = sum(G, o => o.sis), ret = sum(G, o => o.ret), cR = (o, b) => ret ? `<td class="r">${b ? '<b>' : ''}${fmtCOP(o)}${b ? '</b>' : ''}</td>` : '';
   const ant = sum(todos.filter(x => !REP.per || x.e === REP.per), x => sum(anticiposDe(x.v).filter(a => !REP.mes || (a.fecha || '').slice(0, 7) === REP.mes), a => Number(a.valor) || 0));
   const pend = sum(Object.entries(CURSO.usr).filter(([e]) => !REP.per || e === REP.per), ([, u]) => sum(u.viajes || [], v => Number(v.pendiente) || 0));
   const sel = (id, opts, val) => `<select id="${id}" style="flex:1;min-width:0">${opts.map(([v, t]) => `<option value="${esc(v)}" ${val === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
   let h = `<div class="card form" style="margin:10px 0"><div class="row" style="gap:8px;flex-wrap:nowrap">${sel('rp-mes', [['', 'Todo el tiempo'], ...meses.map(m => [m, mesTxt(m)])], REP.mes)}${sel('rp-por', Object.entries(REP_POR).map(([k, t]) => [k, 'Agrupar por ' + t]), REP.por)}</div>
     <div class="row" style="gap:8px;flex-wrap:nowrap">${sel('rp-per', [['', 'Todas las personas'], ...per], REP.per)}${sel('rp-est', [['', 'Todos los estados'], ['sin', 'Sin enviar'], ['enviado', 'Enviadas'], ['aprobado', 'Aprobadas'], ['devuelto', 'Devueltas']], REP.est)}</div></div>
-  <div class="adm-kpis"><div><small>Anticipos entregados</small><b class="num">${fmtCOP(ant)}</b></div><div><small>Gastado (empleado)</small><b class="num">${fmtCOP(emp)}</b></div><div><small>Pagado por Sistronic</small><b class="num">${fmtCOP(sis)}</b></div><div><small>Por legalizar hoy</small><b class="num">${fmtCOP(pend)}</b></div></div>`;
+  <div class="adm-kpis"><div><small>Anticipos entregados</small><b class="num">${fmtCOP(ant)}</b></div><div><small>Gastado (empleado)</small><b class="num">${fmtCOP(emp)}</b></div><div><small>Pagado por Sistronic</small><b class="num">${fmtCOP(sis)}</b></div>${ret ? `<div><small>Costo total</small><b class="num">${fmtCOP(emp + sis + ret)}</b></div>` : ''}<div><small>Por legalizar hoy</small><b class="num">${fmtCOP(pend)}</b></div></div>`;
   h += vCursoAlcance();
   if (!fs.length) return h + `<div class="empty">${Object.keys(CURSO.recs).length ? 'No hay gastos con estos filtros.' : '<span class="spin"></span> Cargando los datos de todos…'}</div>`;
-  h += `<h2>Por ${REP_POR[REP.por]}</h2><div class="tbl-wrap"><table><tr><th>${esc(REP_POR[REP.por][0].toUpperCase() + REP_POR[REP.por].slice(1))}</th><th class="r">Gastos</th><th class="r">Empleado</th><th class="r">Sistronic</th></tr>${G.map(o => `<tr><td>${esc(o.k)}</td><td class="r">${o.n}</td><td class="r">${fmtCOP(o.emp)}</td><td class="r">${fmtCOP(o.sis)}</td></tr>`).join('')}<tr><td><b>Total</b></td><td class="r"><b>${fs.length}</b></td><td class="r"><b>${fmtCOP(emp)}</b></td><td class="r"><b>${fmtCOP(sis)}</b></td></tr></table></div>
+  h += `<h2>Por ${REP_POR[REP.por]}</h2><div class="tbl-wrap"><table><tr><th>${esc(REP_POR[REP.por][0].toUpperCase() + REP_POR[REP.por].slice(1))}</th><th class="r">Gastos</th><th class="r">Empleado</th><th class="r">Sistronic</th>${ret ? '<th class="r">Costo</th>' : ''}</tr>${G.map(o => `<tr><td>${esc(o.k)}</td><td class="r">${o.n}</td><td class="r">${fmtCOP(o.emp)}</td><td class="r">${fmtCOP(o.sis)}</td>${cR(o.emp + o.sis + o.ret)}</tr>`).join('')}<tr><td><b>Total</b></td><td class="r"><b>${fs.length}</b></td><td class="r"><b>${fmtCOP(emp)}</b></td><td class="r"><b>${fmtCOP(sis)}</b></td>${cR(emp + sis + ret, 1)}</tr></table></div>${ret ? '<p class="hint">El costo incluye las retenciones de los documentos soporte: al proyecto se le carga el subtotal.</p>' : ''}
   <div class="row" style="margin-top:10px"><button class="btn primary block" data-act="rp-excel">⬇ Descargar Excel (${fs.length} gasto${fs.length === 1 ? '' : 's'})</button></div>
   <p class="hint">El Excel trae una hoja con cada gasto (persona, viaje, cliente, COT, OS, concepto, proveedor, NIT, factura, valor, pagado por y estado) y una hoja de resumen como esta tabla. Salen las personas que ya abrieron la versión 69 o una más nueva.</p>`;
   return h;
@@ -8231,12 +8234,12 @@ const repExcel = () => gastosExcel(repFilas(), repGrupos(repFilas()), REP_POR[RE
 // Excel con una hoja de gastos (uno por fila) y otra de resumen por grupo. Lo usan Reportes y Gastos por OS
 async function gastosExcel(fs, G, por, periodo, archivo) {
   const XLSX = await cargarXLSX();
-  const cab = ['Persona', 'Correo', 'Viaje / servicio', 'Cliente', 'COT', 'OS', 'Ciudad', 'Centro de costo', 'Fecha', 'Concepto', 'Subconcepto', 'Proveedor', 'NIT', 'Factura', 'Descripción', 'Valor', 'Pagado por', 'Soporte', 'Estado'];
-  const filas = fs.sort((a, b) => (a.x.nombre + (a.g.fecha || '')).localeCompare(b.x.nombre + (b.g.fecha || ''))).map(({ x, g, est }) => [x.nombre, x.e, nomViaje(x.v), cliDeGasto(x.v, g), x.v.cot || '', g.os || x.v.os || '', x.v.ciudad || '', x.v.centroCosto || '', xDate(g.fecha), g.concepto || '', g.sub || '', g.proveedor || '', g.nit || '', gFact(g), [g.desc, txtExtraGasto(g)].filter(Boolean).join(' · '), Number(g.valor) || 0, g.pagadoPor || '', soporteDe(g), EST_TXT[est]]);
-  const ws = XLSX.utils.aoa_to_sheet([cab, ...filas], { cellDates: true }); ws['!cols'] = cab.map((c, i) => ({ wch: [22, 26, 28, 18, 8, 8, 12, 14, 11, 16, 18, 24, 12, 10, 26, 12, 11, 10, 11][i] }));
-  for (let r = 1; r <= filas.length; r++) { const c = ws[XLSX.utils.encode_cell({ r, c: 15 })]; if (c) c.z = '#,##0'; const d = ws[XLSX.utils.encode_cell({ r, c: 8 })]; if (d) d.z = 'dd/mm/yyyy'; }
-  const res = XLSX.utils.aoa_to_sheet([[`Resumen por ${por} · ${periodo}`], [], [por[0].toUpperCase() + por.slice(1), 'Gastos', 'Empleado', 'Sistronic', 'Total'], ...G.map(o => [o.k, o.n, o.emp, o.sis, o.emp + o.sis]), ['Total', fs.length, sum(G, o => o.emp), sum(G, o => o.sis), sum(G, o => o.emp + o.sis)]]);
-  res['!cols'] = [{ wch: 30 }, { wch: 8 }, { wch: 14 }, { wch: 14 }, { wch: 14 }];
+  const cab = ['Persona', 'Correo', 'Viaje / servicio', 'Cliente', 'COT', 'OS', 'Ciudad', 'Centro de costo', 'Fecha', 'Concepto', 'Subconcepto', 'Proveedor', 'NIT', 'Factura', 'Descripción', 'Valor', 'Pagado por', 'Soporte', 'Estado', 'Costo del proyecto'], hayR = G.some(o => o.ret);
+  const filas = fs.sort((a, b) => (a.x.nombre + (a.g.fecha || '')).localeCompare(b.x.nombre + (b.g.fecha || ''))).map(({ x, g, est }) => [x.nombre, x.e, nomViaje(x.v), cliDeGasto(x.v, g), x.v.cot || '', g.os || x.v.os || '', x.v.ciudad || '', x.v.centroCosto || '', xDate(g.fecha), g.concepto || '', g.sub || '', g.proveedor || '', g.nit || '', gFact(g), [g.desc, txtExtraGasto(g)].filter(Boolean).join(' · '), Number(g.valor) || 0, g.pagadoPor || '', soporteDe(g), EST_TXT[est], costoG(g)]);
+  const ws = XLSX.utils.aoa_to_sheet([cab, ...filas], { cellDates: true }); ws['!cols'] = cab.map((c, i) => ({ wch: [22, 26, 28, 18, 8, 8, 12, 14, 11, 16, 18, 24, 12, 10, 26, 12, 11, 10, 11, 18][i] }));
+  for (let r = 1; r <= filas.length; r++) { for (const k of [15, 19]) { const c = ws[XLSX.utils.encode_cell({ r, c: k })]; if (c) c.z = '#,##0'; } const d = ws[XLSX.utils.encode_cell({ r, c: 8 })]; if (d) d.z = 'dd/mm/yyyy'; }
+  const res = XLSX.utils.aoa_to_sheet([[`Resumen por ${por} · ${periodo}`], [], [por[0].toUpperCase() + por.slice(1), 'Gastos', 'Empleado', 'Sistronic', ...(hayR ? ['Retenciones (doc. soporte)', 'Costo total'] : ['Total'])], ...G.map(o => [o.k, o.n, o.emp, o.sis, ...(hayR ? [o.ret] : []), o.emp + o.sis + o.ret]), ['Total', fs.length, sum(G, o => o.emp), sum(G, o => o.sis), ...(hayR ? [sum(G, o => o.ret)] : []), sum(G, o => o.emp + o.sis + o.ret)]]);
+  res['!cols'] = [{ wch: 30 }, { wch: 8 }, { wch: 14 }, { wch: 14 }, { wch: hayR ? 26 : 14 }, { wch: 14 }];
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Gastos'); XLSX.utils.book_append_sheet(wb, res, 'Resumen');
   const out = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
   await entregarArchivo(new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `${archivo} - ${todayISO()}.xlsx`);
@@ -8293,7 +8296,7 @@ function vDsCuenta(c, tabla) {
   return `<div class="ds-cta"><div class="rod-li"><span>Subtotal</span><b class="num">${fmtCOP(c.sub)}</b></div>
     <div class="rod-li"><span>Retención en la fuente ${c.rfv ? pct(c.rf) + ' %' : ''}</span><b class="num">${c.rfv ? '- ' : ''}${fmtCOP(c.rfv)}</b></div>
     <div class="rod-li"><span>Retención ICA ${c.icav ? `${esc(c.icam)} ${pct(c.icat)} x mil` : ''}</span><b class="num">${c.icav ? '- ' : ''}${fmtCOP(c.icav)}</b></div>
-    <div class="rod-li tot"><span>Total pagado</span><b class="num">${fmtCOP(c.total)}</b></div>${tabla ? `<p class="hint" style="margin:6px 0 0">${!c.rfv && c.base > c.sub && c.sub ? `No llega a la base de ${fmtCOP(c.base)}: no se retiene. ` : ''}Tabla de retenciones ${esc(c.anio)}.</p>` : ''}</div>`;
+    <div class="rod-li tot"><span>Total pagado</span><b class="num">${fmtCOP(c.total)}</b></div>${c.sub > c.total ? `<p class="hint" style="margin:6px 0 0">Al proyecto se le carga el subtotal, ${fmtCOP(c.sub)}. A quien pagó se le reconoce lo pagado.</p>` : ''}${tabla ? `<p class="hint" style="margin:6px 0 0">${!c.rfv && c.base > c.sub && c.sub ? `No llega a la base de ${fmtCOP(c.base)}: no se retiene. ` : ''}Tabla de retenciones ${esc(c.anio)}.</p>` : ''}</div>`;
 }
 const vDsVieja = T => T && T.vieja ? `<div class="note">⚠ Falta la tabla de retenciones de ${esc(T.pide)}. Se está usando la de ${esc(T.anio)}: Administración debe revisar los porcentajes.</div>` : '';
 
@@ -8523,8 +8526,19 @@ async function dsEnviar() {
     toast(x.gs ? `✔ Documento soporte enviado a Administración por ${fmtCOP(x.total)}, con ${x.gs.length} gastos` : '✔ Documento soporte enviado a Administración. El gasto quedó registrado por ' + fmtCOP(x.total), 4500);
   } catch (e) { console.error(e); dsAnular(x); toast('No se pudo registrar el gasto: ' + ((e && e.message) || e) + '. El documento se anuló; intente otra vez.', 5000); if (editando) { editando.ds = ''; delete editando._ds; pintarGasto(); } }
 }
+/* 2.00 (pedido de Andres): al proyecto se le carga el subtotal del documento soporte y a la persona se le reconoce lo que pagó. g.valor sigue siendo lo
+   pagado (saldo, reintegro, FO-AD-03); g.dsR es la retención de ese gasto y el costo es la suma de los dos. Con varios gastos se reparte según el valor
+   de cada uno y siempre suma exacto. Si el documento está a la vista manda él: sirve para los gastos de antes de esta versión. */
+function dsRetDe(g, x, id = g.id) {
+  const ret = x.estado === 'anulado' ? 0 : Math.max(0, (Number(x.sub) || 0) - (Number(x.total) || 0)); if (!x.gs || !ret) return ret;
+  const i = x.gs.findIndex(y => y.id === id), tot = sum(x.gs, y => y.v), hasta = n => Math.round(ret * sum(x.gs.slice(0, n), y => y.v) / tot); return i < 0 || !tot ? 0 : hasta(i + 1) - hasta(i);
+}
+function dsRetG(g) { if (!g || !g.ds || g.valor === '' || g.valor == null) return 0; const x = dsDe(g.ds); return !x || (x.estado === 'firmar' && g.dsR != null) ? Number(g.dsR) || 0 : dsRetDe(g, x); }
+const costoG = g => (Number(g.valor) || 0) + dsRetG(g), retTotal = gs => sum(gs || [], dsRetG);
+const dsLineaC = g => dsRetG(g) ? `<span class="s" style="grid-column:1/-1">Costo del proyecto: ${fmtCOP(costoG(g))}</span>` : '';
+const dsCostoTxt = g => dsRetG(g) ? `Costo del proyecto ${fmtCOP(costoG(g))} (subtotal del documento soporte)` : '';
 const dsAntes = g => ({ proveedor: g.proveedor || '', razon: g.razon || '', nit: g.nit || '', dvImpreso: g.dvImpreso || '', tipoDoc: g.tipoDoc || '', factura: g.factura || '', soporte: g.soporte || 'No' });
-const dsAGasto = (x, g) => ({ ...(x.gs ? { desc: g.desc || x.concepto } : { valor: x.total, fecha: x.fecha, desc: x.concepto }), factura: dsFactura(x), proveedor: x.nombre, razon: x.nombre, nit: soloDig(x.doc), dvImpreso: '', tipoDoc: 'Documento soporte', soporte: 'Sí' });
+const dsAGasto = (x, g, id = g.id) => ({ dsR: dsRetDe(g, x, id), ...(x.gs ? { desc: g.desc || x.concepto } : { valor: x.total, fecha: x.fecha, desc: x.concepto }), factura: dsFactura(x), proveedor: x.nombre, razon: x.nombre, nit: soloDig(x.doc), dvImpreso: '', tipoDoc: 'Documento soporte', soporte: 'Sí' });
 function dsAnular(x) {
   if (!x || /^(contabilizado|anulado)$/.test(x.estado) || x.email !== correoActual() || !fbListo()) return; x.estado = 'anulado';
   FBX.M.setDoc(FBX.M.doc(FBX.db, 'docsoporte', x._id), { estado: 'anulado', enviado: new Date().toISOString() }, { merge: true }).catch(e => console.warn('anular documento soporte', e));
@@ -8538,14 +8552,14 @@ let dsApT = 0, dsApOn = false;
 function dsAplicarPronto() { clearTimeout(dsApT); dsApT = setTimeout(() => dsAplicar().catch(e => console.warn('documento soporte en el gasto', e)), 600); }
 const dsDifiere = (g, x) => g && !/^(firmar|anulado)$/.test(x.estado) && ((!x.gs && Number(g.valor) !== x.total) || g.factura !== dsFactura(x) || soloDig(g.nit) !== soloDig(x.doc) || g.proveedor !== x.nombre);
 async function dsAplicarYa() { for (let i = 0; dsApOn && i < 60; i++) await new Promise(r => setTimeout(r, 200)); await dsAplicar().catch(e => { console.warn('documento soporte en los gastos', e); toast('El documento se envió. Los gastos se terminan de actualizar solos en un momento.', 4500); }); }
-// Qué hay que hacerle a un gasto según el documento: 'poner' (enlazarlo o ponerlo al día), 'quitar' (salió del documento o se anuló) o nada
+// Qué hay que hacerle a un gasto según el documento: 'poner' (enlazarlo o ponerlo al día), 'ret' (solo la retención), 'quitar' (salió del documento o se anuló) o nada
 function dsPaso(g, x) {
   if (x.gs && (x.estado === 'anulado' || !x.gs.some(y => y.id === g.id))) return g.ds === x._id ? 'quitar' : '';
   if (x.gs && !g.ds) return dsLibre(g) ? 'poner' : '';
-  return g.ds === x._id && dsDifiere(g, x) ? 'poner' : '';
+  return g.ds !== x._id ? '' : dsDifiere(g, x) ? 'poner' : x.estado !== 'firmar' && (Number(g.dsR) || 0) !== dsRetDe(g, x) ? 'ret' : '';
 }
-const dsPuesto = (g, x) => ({ ...g, ...(x.gs && !g.dsAntes ? { dsAntes: dsAntes(g) } : {}), ...dsAGasto(x, g), ds: x._id });
-const dsQuitado = g => { const o = { ...g, ...(g.dsAntes || dsAntes({})) }; o.ds = ''; delete o.dsAntes; return o; };
+const dsPuesto = (g, x, id = g.id) => ({ ...g, ...(x.gs && !g.dsAntes ? { dsAntes: dsAntes(g) } : {}), ...dsAGasto(x, g, id), ds: x._id });
+const dsQuitado = g => { const o = { ...g, ...(g.dsAntes || dsAntes({})) }; o.ds = ''; delete o.dsAntes; delete o.dsR; return o; };
 async function dsAplicar() {
   if (dsApOn || !S || !fbListo() || !fsDatosListos()) return; dsApOn = true; let n = 0;
   try {
@@ -8554,12 +8568,14 @@ async function dsAplicar() {
       let img = ''; const foto = async () => img || (img = await dsImagen(x));
       if (!x.k) for (const v of S.viajes) for (const g of [...v.gastos]) {
         if (!toca(g.id) && g.ds !== x._id) continue; const p = dsPaso(g, x); if (!p || bloqueado(g)) continue;
-        if (p === 'quitar') { await DB.del('foto:' + g.id); Object.assign(g, dsQuitado(g), { foto: false }); delete g.dsAntes; }
+        if (p === 'ret') { g.dsR = dsRetDe(g, x); n++; continue; }
+        if (p === 'quitar') { await DB.del('foto:' + g.id); Object.assign(g, dsQuitado(g), { foto: false }); delete g.dsAntes; delete g.dsR; }
         else { await DB.set('foto:' + g.id, await foto()); Object.assign(g, dsPuesto(g, x), { foto: true, fotoV: Date.now() }); (await metaSync()).fv[g.id] = g.fotoV; }
         quitarTraslado(g, v); n++;
       } else for (const [id, a] of Object.entries(CO.mias[x.k] || {})) {
         if (!a || a.x || !CO.lista[x.k] || viajeBloqueado(colabViaje(x.k))) continue; let g; try { g = JSON.parse(a.j); } catch { continue; } if (!toca(id) && g.ds !== x._id) continue;
-        const p = dsPaso({ ...g, id, foto: !!a.foto }, x); if (!p) continue; const M = FBX.M, q = p === 'quitar', src = q ? '' : await colabAjustarFoto(await foto()), b = { ...a, mod: Date.now(), j: JSON.stringify(q ? dsQuitado(g) : dsPuesto(g, x)), foto: !q, fv: q ? 0 : Date.now() };
+        const p = dsPaso({ ...g, id, foto: !!a.foto }, x); if (!p) continue; const M = FBX.M; if (p === 'ret') { const b = { ...a, mod: Date.now(), j: JSON.stringify({ ...g, dsR: dsRetDe(g, x, id) }) }; await M.setDoc(M.doc(FBX.db, 'colab', x.k, 'gastos', id), b); CO.mias[x.k] = { ...(CO.mias[x.k] || {}), [id]: b }; n++; continue; }
+        const q = p === 'quitar', src = q ? '' : await colabAjustarFoto(await foto()), b = { ...a, mod: Date.now(), j: JSON.stringify(q ? dsQuitado(g) : dsPuesto(g, x, id)), foto: !q, fv: q ? 0 : Date.now() };
         await M.setDoc(M.doc(FBX.db, 'colab', x.k, 'fotos', id), { por: a.por, src }); await M.setDoc(M.doc(FBX.db, 'colab', x.k, 'gastos', id), b); if (q) await DB.del('foto:' + id); else await DB.set('foto:' + id, src); CO.mias[x.k] = { ...(CO.mias[x.k] || {}), [id]: b };
       }
     }
@@ -8790,12 +8806,12 @@ function osFilas() {
 function osGrupos(fs) {
   const m = new Map();
   for (const r of fs) {
-    const v = r.x.v, o = m.get(r.os) || { k: r.os, n: 0, emp: 0, sis: 0, cli: new Map(), per: new Set(), det: new Set(), filas: [] };
+    const v = r.x.v, o = m.get(r.os) || { k: r.os, n: 0, emp: 0, sis: 0, ret: 0, cli: new Map(), per: new Set(), det: new Set(), filas: [] };
     const c = r.g.osCliente || (!esServ(v) ? v.cliente : ''); if (c && (!esServ(v) || !o.cli.has(colabBusca(c)))) o.cli.set(colabBusca(c), c.trim()); // manda el nombre del proyecto
     const d = esServ(v) ? '' : [v.servicio, v.ciudad].filter(Boolean).join(' · '); if (d) o.det.add(d);
-    o.n++; o.per.add(r.x.nombre); o.filas.push(r); if (r.g.pagadoPor === 'Sistronic') o.sis += osVal(r); else o.emp += osVal(r); m.set(r.os, o);
+    o.n++; o.ret += dsRetG(r.g); o.per.add(r.x.nombre); o.filas.push(r); if (r.g.pagadoPor === 'Sistronic') o.sis += osVal(r); else o.emp += osVal(r); m.set(r.os, o);
   }
-  return [...m.values()].map(o => ({ ...o, tot: o.emp + o.sis, cli: [...o.cli.values()] })).sort((a, b) => (a.k === SIN_OS) - (b.k === SIN_OS) || b.k.localeCompare(a.k, 'es', { numeric: true }));
+  return [...m.values()].map(o => ({ ...o, tot: o.emp + o.sis + o.ret, cli: [...o.cli.values()] })).sort((a, b) => (a.k === SIN_OS) - (b.k === SIN_OS) || b.k.localeCompare(a.k, 'es', { numeric: true }));
 }
 function osFiltradas() {
   const q = colabBusca(OSV.q).replace(/^os[\s.:#-]*(?=\d)/, '');
@@ -8806,7 +8822,8 @@ function osListaHTML() {
   const l = osFiltradas();
   if (!l.length) return `<div class="empty">${Object.keys(CURSO.recs).length ? 'No hay órdenes de servicio con estos filtros.' : '<span class="spin"></span> Cargando los datos de todos…'}</div>`;
   const nOS = l.filter(o => o.k !== SIN_OS).length;
-  return `<div class="adm-kpis"><div><small>Total gastado</small><b class="num">${fmtCOP(sum(l, o => o.tot))}</b></div><div><small>Pagó el empleado</small><b class="num">${fmtCOP(sum(l, o => o.emp))}</b></div><div><small>Pagó Sistronic</small><b class="num">${fmtCOP(sum(l, o => o.sis))}</b></div></div>
+  const ret = sum(l, o => o.ret);
+  return `<div class="adm-kpis"><div><small>${ret ? 'Costo total' : 'Total gastado'}</small><b class="num">${fmtCOP(sum(l, o => o.tot))}</b></div><div><small>Pagó el empleado</small><b class="num">${fmtCOP(sum(l, o => o.emp))}</b></div><div><small>Pagó Sistronic</small><b class="num">${fmtCOP(sum(l, o => o.sis))}</b></div>${ret ? `<div><small>Retenciones (doc. soporte)</small><b class="num">${fmtCOP(ret)}</b></div>` : ''}</div>
   <h2>${osPlural(nOS, 'orden de servicio', 'órdenes de servicio')}</h2>
   <div class="list adm-list">${l.map(o => `<button class="item adm-item" data-act="os-abrir" data-id="${esc(o.k)}"><span class="t">${o.k === SIN_OS ? '⚠ ' : ''}${esc([osNom(o.k), ...o.cli].join(' · '))}</span><span class="a num">${fmtCOP(o.tot)}</span>
     <span class="s" style="grid-column:1/-1">${esc(o.k === SIN_OS ? 'Gastos a los que les falta la orden de servicio' : [...o.det].join(' / ') || SERV)}</span>
@@ -8826,8 +8843,9 @@ function vGastosOS() {
   ${vCursoAlcance()}<div id="os-lista">${osListaHTML()}</div>`;
 }
 function osTabla(tit, fs, clave) {
-  const m = new Map(); for (const r of fs) { const k = clave(r), o = m.get(k) || { k, emp: 0, sis: 0 }; if (r.g.pagadoPor === 'Sistronic') o.sis += osVal(r); else o.emp += osVal(r); m.set(k, o); }
-  return `<h2>Por ${tit}</h2><div class="tbl-wrap"><table><tr><th>${tit[0].toUpperCase() + tit.slice(1)}</th><th class="r">Empleado</th><th class="r">Sistronic</th><th class="r">Total</th></tr>${[...m.values()].sort((a, b) => b.emp + b.sis - a.emp - a.sis).map(o => `<tr><td>${esc(o.k)}</td><td class="r">${fmtCOP(o.emp)}</td><td class="r">${fmtCOP(o.sis)}</td><td class="r"><b>${fmtCOP(o.emp + o.sis)}</b></td></tr>`).join('')}</table></div>`;
+  const m = new Map(); for (const r of fs) { const k = clave(r), o = m.get(k) || { k, emp: 0, sis: 0, ret: 0 }; o.ret += dsRetG(r.g); if (r.g.pagadoPor === 'Sistronic') o.sis += osVal(r); else o.emp += osVal(r); m.set(k, o); }
+  const hay = [...m.values()].some(o => o.ret), tt = o => o.emp + o.sis + o.ret;
+  return `<h2>Por ${tit}</h2><div class="tbl-wrap"><table><tr><th>${tit[0].toUpperCase() + tit.slice(1)}</th><th class="r">Empleado</th><th class="r">Sistronic</th><th class="r">${hay ? 'Costo' : 'Total'}</th></tr>${[...m.values()].sort((a, b) => tt(b) - tt(a)).map(o => `<tr><td>${esc(o.k)}</td><td class="r">${fmtCOP(o.emp)}</td><td class="r">${fmtCOP(o.sis)}</td><td class="r"><b>${fmtCOP(tt(o))}</b></td></tr>`).join('')}</table></div>`;
 }
 function vOSDetalle() {
   const o = osGrupos(osFilas()).find(x => x.k === OSV.abierta), volver = '<button class="btn adm-volver" data-act="os-volver">← Volver a las OS</button>';
@@ -8835,9 +8853,9 @@ function vOSDetalle() {
   const gs = [...o.filas].sort((a, b) => (b.g.fecha || '').localeCompare(a.g.fecha || ''));
   return `${volver}
   <div class="card adm-cab"><b>${esc([osNom(o.k), ...o.cli].join(' · '))}</b>${o.det.size ? `<div class="hint" style="margin:2px 0 8px">${esc([...o.det].join(' / '))}</div>` : ''}
-  <div class="adm-kpis"><div><small>Total gastado</small><b class="num">${fmtCOP(o.tot)}</b></div><div><small>Pagó el empleado</small><b class="num">${fmtCOP(o.emp)}</b></div><div><small>Pagó Sistronic</small><b class="num">${fmtCOP(o.sis)}</b></div></div>${OSV.mes ? `<div class="hint">Solo ${mesTxt(OSV.mes)}</div>` : ''}</div>
+  <div class="adm-kpis"><div><small>${o.ret ? 'Costo total' : 'Total gastado'}</small><b class="num">${fmtCOP(o.tot)}</b></div><div><small>Pagó el empleado</small><b class="num">${fmtCOP(o.emp)}</b></div><div><small>Pagó Sistronic</small><b class="num">${fmtCOP(o.sis)}</b></div>${o.ret ? `<div><small>Retenciones (doc. soporte)</small><b class="num">${fmtCOP(o.ret)}</b></div>` : ''}</div>${OSV.mes ? `<div class="hint">Solo ${mesTxt(OSV.mes)}</div>` : ''}</div>
   ${vCursoAlcance()}${osTabla('persona', o.filas, r => r.x.nombre)}${osTabla('concepto', o.filas, r => r.g.concepto || 'Sin concepto')}
-  <h2>Gastos (${o.n})</h2><div class="list os-gs">${gs.map(({ x, g, est }) => `<div class="item"><span class="t">${esc(g.sub || g.concepto || 'Gasto')}${g.proveedor ? ' · ' + esc(g.proveedor) : ''}</span><span class="a num">${fmtCOP(g.valor)}</span><span class="s" style="grid-column:1/-1">${fmtFecha(g.fecha)} · ${esc(x.nombre)}${g.pagadoPor === 'Sistronic' ? ' · Pagó Sistronic' : ''}${g.factura ? ' · Fact. ' + esc(g.factura) : ''} · ${EST_TXT[est] || ''}</span></div>`).join('')}</div>
+  <h2>Gastos (${o.n})</h2><div class="list os-gs">${gs.map(({ x, g, est }) => `<div class="item"><span class="t">${esc(g.sub || g.concepto || 'Gasto')}${g.proveedor ? ' · ' + esc(g.proveedor) : ''}</span><span class="a num">${fmtCOP(g.valor)}</span><span class="s" style="grid-column:1/-1">${fmtFecha(g.fecha)} · ${esc(x.nombre)}${g.pagadoPor === 'Sistronic' ? ' · Pagó Sistronic' : ''}${g.factura ? ' · Fact. ' + esc(g.factura) : ''} · ${EST_TXT[est] || ''}</span>${dsLineaC(g)}</div>`).join('')}</div>
   <div class="row" style="margin-top:10px"><button class="btn primary block" data-act="os-excel">⬇ Descargar Excel de ${esc(osNom(o.k))}</button></div>`;
 }
 function osExcel() {
@@ -8902,11 +8920,11 @@ function resumenesOS() {
     for (const g of conValor(v)) {
       const os = osNorm(g.os || (!esServ(v) ? v.os : '')); if (!os) continue;
       const o = M[os] = M[os] || { os, cliente: '', nombre: p.nombre || '', email: correoActual(), n: 0, emp: 0, sis: 0, total: 0, viajes: {}, gastos: [] };
-      const val = Number(g.valor) || 0, est = estGasto(v, g);
+      const val = Number(g.valor) || 0, ret = dsRetG(g), est = estGasto(v, g);
       o.cliente = o.cliente || g.osCliente || osClientes()[g.os] || (!esServ(v) ? v.cliente || '' : '');
-      o.n++; o.total += val; if (g.pagadoPor === 'Sistronic') o.sis += val; else o.emp += val;
+      o.n++; o.total += val + ret; if (ret) o.ret = (o.ret || 0) + ret; if (g.pagadoPor === 'Sistronic') o.sis += val; else o.emp += val;
       o.viajes[v.id] = { titulo: nomViaje(v), cot: v.cot || '', ciudad: v.ciudad || '' };
-      o.gastos.push({ id: g.id, viaje: v.id, fecha: g.fecha || '', concepto: g.concepto || '', sub: g.sub || '', proveedor: g.proveedor || g.razon || '', nit: soloDig(g.nit), factura: g.factura || '', valor: val, pagadoPor: g.pagadoPor || '', estado: est });
+      o.gastos.push({ id: g.id, viaje: v.id, fecha: g.fecha || '', concepto: g.concepto || '', sub: g.sub || '', proveedor: g.proveedor || g.razon || '', nit: soloDig(g.nit), factura: g.factura || '', valor: val, pagadoPor: g.pagadoPor || '', estado: est, ...(ret ? { costo: val + ret } : {}) });
     }
   }
   return M;
@@ -10094,11 +10112,11 @@ async function agregarHojaTerceros(zip, gs) {
 async function agregarHojaOS(zip, v) {
   const c = (ref, st, x) => x === '' || x == null ? `<c r="${ref}" s="${st}"/>` : typeof x === 'number' ? `<c r="${ref}" s="${st}"><v>${x}</v></c>` : `<c r="${ref}" s="${st}" t="inlineStr"><is><t xml:space="preserve">${xesc(x)}</t></is></c>`;
   const cols = [['Orden de servicio', 18], ['Cliente', 30], ['N° gastos', 11], ['Pagado por el empleado', 20], ['Pagado por Sistronic', 20], ['Total', 18]];
-  const R = resumenPorOS(v);
+  const R = resumenPorOS(v), hayR = R.some(o => o.ret); if (hayR) cols.push(['Costo del proyecto', 20]); // 2.00
   let rows = `<row r="1" ht="32" customHeight="1">${cols.map(([h], i) => c(colLetra(i) + '1', 23, h)).join('')}</row>`, r = 2;
-  for (const o of R) { rows += `<row r="${r}">${[o.os ? 'OS ' + o.os : 'Sin OS', o.cliente, o.n, o.emp, o.sis, o.emp + o.sis].map((x, i) => c(colLetra(i) + r, i >= 3 ? 172 : 171, x)).join('')}</row>`; r++; }
+  for (const o of R) { rows += `<row r="${r}">${[o.os ? 'OS ' + o.os : 'Sin OS', o.cliente, o.n, o.emp, o.sis, o.emp + o.sis, ...(hayR ? [o.emp + o.sis + o.ret] : [])].map((x, i) => c(colLetra(i) + r, i >= 3 ? 172 : 171, x)).join('')}</row>`; r++; }
   const T = k => R.reduce((s, o) => s + o[k], 0);
-  rows += `<row r="${r}">${['TOTAL', '', T('n'), T('emp'), T('sis'), T('emp') + T('sis')].map((x, i) => c(colLetra(i) + r, i >= 3 ? 172 : 23, x)).join('')}</row>`;
+  rows += `<row r="${r}">${['TOTAL', '', T('n'), T('emp'), T('sis'), T('emp') + T('sis'), ...(hayR ? [T('emp') + T('sis') + T('ret')] : [])].map((x, i) => c(colLetra(i) + r, i >= 3 ? 172 : 23, x)).join('')}</row>`;
   zip.file('xl/worksheets/sheetOS.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="${NS_MAIN}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetPr><tabColor rgb="FFE20214"/></sheetPr><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>${cols.map(([, w], i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${rows}</sheetData><pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/></worksheet>`);
   const types = await zip.file('[Content_Types].xml').async('string');
