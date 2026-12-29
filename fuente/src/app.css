@@ -812,6 +812,9 @@ main:focus { outline: none; }
 .co-us p { margin: 10px 12px; }
 .co-nota { margin: 0 0 10px; }
 .co-tot { border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; padding: 10px; }
+.g-colab { margin-top: 18px; }
+.rs + .costo { margin-top: 18px; }
+.g-colab .saldosB { margin-top: 12px; }
 .co-ajeno { cursor: default; opacity: .8; }
 .co-qa { grid-template-columns: repeat(3, 1fr); }
 .co-em { font-size: 20px; line-height: 1; }
