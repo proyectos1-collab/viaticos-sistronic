@@ -941,7 +941,7 @@ button.rs-row { cursor: pointer; }
 .cu-seg button { font-size: 13.5px; padding: 7px 11px; }
 #cu-p, #cu-c { border: 1px solid var(--line); background: var(--surface); border-radius: 10px; padding: 8px 9px; min-height: 42px; }
 /* 1.73: buscador de Gastos por OS */
-#os-q { width: 100%; border: 1px solid var(--line); background: var(--surface); border-radius: 10px; padding: 10px 11px; min-height: 44px; }
+#os-q, #ds-q { width: 100%; border: 1px solid var(--line); background: var(--surface); border-radius: 10px; padding: 10px 11px; min-height: 44px; }
 /* 1.74: fecha equivocada */
 #g-fecha.mala { border-color: #c62828; box-shadow: 0 0 0 2px rgba(198, 40, 40, .2); }
 
@@ -1009,3 +1009,26 @@ button.rs-row { cursor: pointer; }
 
 /* 1.87: facturas fuera del mes en todos los viajes */
 .fuera-todos{margin-bottom:12px}.fuera-todos .fm-g{margin-top:10px;padding-top:10px;border-top:1px solid rgba(198,40,40,.25)}.fuera-todos .row{margin-top:8px}
+
+/* 1.98: documento soporte */
+.ds-crear { margin-top: 8px; border-style: dashed; }
+.ds-g, .ds-rev { margin: 10px 0; }
+.ds-g { margin: 0; }
+.ds-g .rod-li, .ds-act .rod-li { align-items: center; }
+.ds-rev h3 { margin: 0; font-size: 16px; }
+.ds-cta { background: var(--surface-2); border-radius: 12px; padding: 10px 12px; margin: 8px 0; }
+.ds-pad { height: 170px; }
+.ds-kpis { grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); }
+.ds-kpis button { background: var(--surface-2); border: 2px solid transparent; border-radius: 10px; padding: 8px; min-width: 0; text-align: left; color: inherit; cursor: pointer; }
+.ds-kpis button.on { border-color: var(--accent); }
+.ds-chk { display: flex; align-items: center; gap: 12px; padding: 7px 0; }
+.ds-chk input { width: 24px; height: 24px; flex: none; }
+.ds-firma { margin: 10px 0; }
+.ds-firma small { display: block; color: var(--muted); }
+.ds-firma img { display: block; max-width: 100%; height: 90px; object-fit: contain; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 6px 14px; margin-top: 4px; }
+.ds-g3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; align-items: end; }
+.ds-act { margin: 0 0 10px; gap: 10px; }
+.ds-x { background: none; border: 0; color: #b3121f; font-weight: 600; cursor: pointer; padding: 6px 0; }
+.ds-num summary { font-weight: 600; cursor: pointer; }
+details.ds-num { margin-top: 12px; }
+@media (prefers-color-scheme: dark) { .ds-x { color: #ffb4b4; } }

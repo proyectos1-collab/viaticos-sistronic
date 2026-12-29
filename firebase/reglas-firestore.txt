@@ -1,5 +1,5 @@
 rules_version = '2';
-// Reglas v1.79 de la base central de Viáticos Sistronic (fases 1, 2 y 3 + solicitudes de viáticos v78 + perfiles y nota contable v80 + perfiles personalizables v85
+// Reglas v1.98 de la base central de Viáticos Sistronic (fases 1, 2 y 3 + solicitudes de viáticos v78 + perfiles y nota contable v80 + perfiles personalizables v85
 // + v97: un viaje con legalización enviada o aprobada no se puede eliminar
 // + v100: registro de tiquetes aéreos asignados, para que un tiquete no se asigne en dos cuentas
 // + v105: el bloqueo de una legalización enviada usa la hora del servidor; "aprobado por" es siempre quien aprueba;
@@ -27,6 +27,8 @@ rules_version = '2';
 // + v1.38: un colaborador puede salir del viaje de otra persona (se quita él mismo; deja constancia en colab/{k}/salidas).
 // + v1.95: sin anticipo cada colaborador legaliza lo suyo (colab/{k}.separados y colab/{k}/partes/{correo}); el responsable puede pasarle
 //   corregido un gasto que registró esa persona.
+// + v1.98: documento soporte de los gastos sin factura (docsoporte), su consecutivo DSN sin repetir (dsn) y la tabla de retenciones por
+//   año (config/retenciones). Los revisa quien tiene el permiso "Documentos soporte" (config/acceso soportes); nadie revisa el suyo.
 // Se pegan en Firebase › Firestore Database › Reglas y se tocan "Publicar".
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -317,6 +319,48 @@ service cloud.firestore {
       allow update: if pagador() && resource.data.anulado == null && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['anulado'])
         && request.resource.data.anulado.por == correo() && request.resource.data.anulado.motivo is string
         && request.resource.data.anulado.motivo.size() > 0 && request.resource.data.anulado.motivo.size() <= 300;
+      allow delete: if esAdmin();
+    }
+    // v1.98: documentos soporte. La persona crea y corrige el suyo; Administración aprueba con lista de chequeo, devuelve, corrige el valor
+    // (y vuelve a firmarse) y le pone el consecutivo DSN.
+    function soportista() { return esAdmin() || (permitido() && hayAcceso() && correo() in acceso().get('soportes', [])); }
+    match /config/retenciones {
+      allow read: if permitido();
+      allow create, update: if soportista() && request.resource.data.por == correo() && request.resource.data.anios is map && request.resource.data.anios.size() <= 40;
+    }
+    match /dsn/{n} {
+      allow read: if soportista() || lector();
+      allow create: if soportista() && n.matches('[1-9][0-9]{0,7}') && request.resource.data.por == correo() && request.resource.data.doc is string
+        && getAfter(/databases/$(database)/documents/docsoporte/$(request.resource.data.doc)).data.num == int(n);
+      allow delete: if soportista() && getAfter(/databases/$(database)/documents/docsoporte/$(resource.data.doc)).data.num != int(n);
+    }
+    match /docsoporte/{id} {
+      function dsCambia(l) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(l); }
+      function dsValores() { let d = request.resource.data;
+        return d.sub is number && d.sub > 0 && d.sub < 1000000000 && d.rfv is number && d.rfv >= 0 && d.icav is number && d.icav >= 0 && d.total == d.sub - d.rfv - d.icav; }
+      function dsFirmado() { return request.resource.data.firma is string && request.resource.data.firma.size() > 100 && request.resource.data.firma.size() < 300000; }
+      function dsRevisa() { return resource.data.email != correo() && soportista(); }
+      allow read: if (permitido() && (resource.data.email == correo() || resource.data.dueno == correo())) || soportista() || lector();
+      allow create: if resource == null && request.resource.data.estado == 'pendiente' && request.resource.data.num == 0
+        && request.resource.data.email == correo() && id.split('__')[0] == correo() && permitido() && request.resource.data.enviadoSrv == request.time && dsFirmado() && dsValores()
+        && !request.resource.data.keys().hasAny(['chk', 'corr', 'decididoPor', 'decididoEn', 'contPor', 'contEn']);
+      // Cada caso empieza por los estados: Firebase corta la regla a las 1000 comprobaciones
+      allow update: if resource.data.email == correo() && request.resource.data.estado in ['pendiente', 'anulado'] && permitido() && (
+          (resource.data.estado in ['pendiente', 'devuelto'] && request.resource.data.estado == 'pendiente' && request.resource.data.enviadoSrv == request.time && dsFirmado() && dsValores()
+            && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['email', 'dueno', 'gid', 'k', 'num', 'cod', 'chk', 'corr', 'nota', 'decididoPor', 'decididoNom', 'decididoEn', 'contPor', 'contEn']))
+          || (resource.data.estado == 'firmar' && request.resource.data.estado == 'pendiente' && request.resource.data.enviadoSrv == request.time && dsFirmado() && dsCambia(['firma', 'estado', 'enviado', 'enviadoSrv']))
+          || (resource.data.estado != 'contabilizado' && request.resource.data.estado == 'anulado' && dsCambia(['estado', 'enviado'])));
+      allow update: if resource.data.estado == 'pendiente' && request.resource.data.estado == 'aprobado' && request.resource.data.decididoPor == correo() && dsRevisa()
+        && request.resource.data.chk.size() == 4 && dsCambia(['estado', 'nota', 'chk', 'decididoPor', 'decididoNom', 'decididoEn']);
+      allow update: if request.resource.data.estado == 'devuelto' && resource.data.estado in ['pendiente', 'aprobado'] && request.resource.data.decididoPor == correo() && dsRevisa()
+        && request.resource.data.nota is string && request.resource.data.nota.size() > 0 && request.resource.data.nota.size() <= 300 && dsCambia(['estado', 'nota', 'chk', 'decididoPor', 'decididoNom', 'decididoEn']);
+      allow update: if request.resource.data.estado == 'firmar' && resource.data.estado in ['pendiente', 'aprobado'] && request.resource.data.decididoPor == correo() && dsRevisa()
+        && request.resource.data.firma == '' && dsValores() && request.resource.data.corr.por == correo() && request.resource.data.corr.motivo.size() > 0 && request.resource.data.corr.motivo.size() <= 300
+        && request.resource.data.corr.antes.sub == resource.data.sub && request.resource.data.corr.antes.total == resource.data.total
+        && dsCambia(['estado', 'nota', 'chk', 'corr', 'firma', 'act', 'actNom', 'decl', 'sub', 'base', 'anio', 'rf', 'rfv', 'icat', 'icam', 'icav', 'total', 'decididoPor', 'decididoNom', 'decididoEn']);
+      allow update: if request.resource.data.estado == 'contabilizado' && resource.data.estado in ['aprobado', 'contabilizado'] && request.resource.data.contPor == correo() && dsRevisa()
+        && request.resource.data.num is int && request.resource.data.num > 0 && dsCambia(['estado', 'num', 'pref', 'contPor', 'contNom', 'contEn'])
+        && getAfter(/databases/$(database)/documents/dsn/$(string(request.resource.data.num))).data.doc == id;
       allow delete: if esAdmin();
     }
     // v1.59: celulares y PC donde cada persona recibe avisos con la app cerrada. Cada quien ve y cambia solo los suyos;
