@@ -29,6 +29,7 @@ rules_version = '2';
 //   corregido un gasto que registró esa persona.
 // + v1.98: documento soporte de los gastos sin factura (docsoporte), su consecutivo DSN sin repetir (dsn) y la tabla de retenciones por
 //   año (config/retenciones). Los revisa quien tiene el permiso "Documentos soporte" (config/acceso soportes); nadie revisa el suyo.
+// + v2.01: el administrador principal elimina un documento soporte y libera su número DSN.
 // Se pegan en Firebase › Firestore Database › Reglas y se tocan "Publicar".
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -332,6 +333,8 @@ service cloud.firestore {
       allow read: if soportista() || lector();
       allow create: if soportista() && n.matches('[1-9][0-9]{0,7}') && request.resource.data.por == correo() && request.resource.data.doc is string
         && getAfter(/databases/$(database)/documents/docsoporte/$(request.resource.data.doc)).data.num == int(n);
+      // v2.01: el administrador principal elimina el documento y su número queda libre
+      allow delete: if esAdmin();
       allow delete: if soportista() && getAfter(/databases/$(database)/documents/docsoporte/$(resource.data.doc)).data.num != int(n);
     }
     match /docsoporte/{id} {
