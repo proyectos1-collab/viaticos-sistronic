@@ -1023,6 +1023,13 @@ button.rs-row { cursor: pointer; }
 .ds-kpis button.on { border-color: var(--accent); }
 .ds-chk { display: flex; align-items: center; gap: 12px; padding: 7px 0; }
 .ds-chk input { width: 24px; height: 24px; flex: none; }
+.ds-gi span { flex: 1; min-width: 0; }
+.ds-gi small { display: block; color: var(--muted); }
+.ds-gl { max-height: 300px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; padding: 4px 12px; }
+.ds-mas { padding: 12px; }
+.ds-mas summary { font-weight: 600; cursor: pointer; }
+.ds-mas .ds-gl { margin-top: 8px; }
+#ds-form [hidden] { display: none; }
 .ds-firma { margin: 10px 0; }
 .ds-firma small { display: block; color: var(--muted); }
 .ds-firma img { display: block; max-width: 100%; height: 90px; object-fit: contain; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 6px 14px; margin-top: 4px; }

@@ -1034,6 +1034,13 @@ button.rs-row { cursor: pointer; }
 .ds-kpis button.on { border-color: var(--accent); }
 .ds-chk { display: flex; align-items: center; gap: 12px; padding: 7px 0; }
 .ds-chk input { width: 24px; height: 24px; flex: none; }
+.ds-gi span { flex: 1; min-width: 0; }
+.ds-gi small { display: block; color: var(--muted); }
+.ds-gl { max-height: 300px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; padding: 4px 12px; }
+.ds-mas { padding: 12px; }
+.ds-mas summary { font-weight: 600; cursor: pointer; }
+.ds-mas .ds-gl { margin-top: 8px; }
+#ds-form [hidden] { display: none; }
 .ds-firma { margin: 10px 0; }
 .ds-firma small { display: block; color: var(--muted); }
 .ds-firma img { display: block; max-width: 100%; height: 90px; object-fit: contain; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 6px 14px; margin-top: 4px; }
@@ -1703,7 +1710,7 @@ function render0() {
     ponerMain(vVolverOS() + vSinViaje());
     pintarAvatar(); pintarAvisosBtn(); enfocarMain(); return;
   }
-  $('#trip-name').textContent = tab === 'soportes' ? '📄 Documentos soporte' : tab === 'admin' && admVista === 'usuarios' ? '👥 Usuarios y perfiles' : tab === 'admin' && admVista === 'anticipos' ? '💰 Anticipos por persona' : tab === 'admin' && admVista === 'pagos' ? (vePagos() ? '💸 Saldos a favor por pagar' : '💸 Mi saldo a favor') : tituloViaje(vh);
+  $('#trip-name').textContent = tab === 'soportes' ? '📄 Mis documentos soporte' : tab === 'admin' && admVista === 'usuarios' ? '👥 Usuarios y perfiles' : tab === 'admin' && admVista === 'anticipos' ? '💰 Anticipos por persona' : tab === 'admin' && admVista === 'pagos' ? (vePagos() ? '💸 Saldos a favor por pagar' : '💸 Mi saldo a favor') : tituloViaje(vh);
   $('#trip-sub').textContent = tab === 'soportes' ? 'Los que usted registró' : tab === 'admin' && admVista === 'usuarios' ? `${USR.lista.filter(u => usrActivo(u, 10)).length} en línea · ${USR.lista.length} personas` : tab === 'admin' && admVista === 'anticipos' ? 'Cuánto tiene cada persona sin legalizar' : tab === 'admin' && admVista === 'pagos' ? (vePagos() ? 'Reintegros de las legalizaciones' : 'Lo que la empresa le debe') : subViaje(vh);
   const tb = tabBarra(tab), bt = ([k, l, i]) => `<button role="tab" aria-selected="${tb === k}" data-tab="${k}">${i}<span>${l}</span></button>`;
   ponerTabs(TABS.slice(0, 2).map(bt).join('') + `<button class="tab-nuevo" data-act="nuevo-gasto" aria-label="Registrar gasto" ${viajeBloqueado(vh) ? 'aria-disabled="true"' : ''}><i>${ICON.plus}</i><span>Registrar</span></button>` + TABS.slice(2).map(bt).join(''));
@@ -2164,7 +2171,7 @@ function pintarMenu() {
       ${it('data-tab="legal"', '📋', 'Legalización del viaje', '', !modoAdmin && tab === 'legal')}
       ${it('data-tab="resumen"', '📊', 'Resumen y gráficas', '', !modoAdmin && tab === 'resumen')}
       ${puede('fac') ? it('data-tab="facturas"', '🧾', 'Facturas y proveedores', '', !modoAdmin && tab === 'facturas') : ''}
-      ${it('data-act="ds-ir"', '📄', 'Documentos soporte', dsMios() ? `<b class="n">${dsMios()}</b>` : '', !modoAdmin && tab === 'soportes')}
+      ${it('data-act="ds-ir"', '📄', 'Mis documentos soporte', dsMios() ? `<b class="n">${dsMios()}</b>` : '', !modoAdmin && tab === 'soportes')}
       ${puedeRod() ? it('data-act="rod-ir"', '🚗', 'Rodamiento', '', !modoAdmin && tab === 'rodamiento') : ''}
       ${puede('tq') ? it('data-act="tq-ir"', '✈️', 'Tiquetes aéreos', tqPendientes().length ? `<b class="n">${tqPendientes().length}</b>` : '', !modoAdmin && tab === 'tiquetes') : ''}
       ${puede('tq') ? it('data-act="cc-ir"', '🧾', 'Cuentas de cobro', ccPendientes().length ? `<b class="n">${ccPendientes().length}</b>` : '', !modoAdmin && tab === 'cuentas') : ''}
@@ -2242,7 +2249,7 @@ function vGastos(v) {
   const nPend = v.gastos.filter(g => estado(g) === 'PENDIENTE').length, nSis = v.gastos.filter(g => estado(g) === 'PAGADO POR SISTRONIC').length;
   if (filtroG === 'pend' && !nPend || filtroG === 'sis' && !nSis) filtroG = 'todos';
   const fb = (k, l) => `<button type="button" data-act="filtro-g" data-v="${k}" aria-pressed="${filtroG === k}">${l}</button>`;
-  h += `<div class="filtros-g" role="group">${fb('todos', `Todos (${v.gastos.length})`)}${nPend ? fb('pend', `Pendientes (${nPend})`) : ''}${nSis ? fb('sis', `Sistronic (${nSis})`) : ''}${esServ(v) ? `<button type="button" data-act="vista-gastos" data-v="${porOS ? 'fecha' : 'os'}" aria-pressed="${porOS}">Por OS</button>` : ''}</div>`;
+  h += `<div class="filtros-g" role="group">${fb('todos', `Todos (${v.gastos.length})`)}${nPend ? fb('pend', `Pendientes (${nPend})`) : ''}${nSis ? fb('sis', `Sistronic (${nSis})`) : ''}${esServ(v) ? `<button type="button" data-act="vista-gastos" data-v="${porOS ? 'fecha' : 'os'}" aria-pressed="${porOS}">Por OS</button>` : ''}</div>${dsBtnVarios(v)}`;
   const filtrados = v.gastos.filter(g => filtroG === 'pend' ? estado(g) === 'PENDIENTE' : filtroG === 'sis' ? estado(g) === 'PAGADO POR SISTRONIC' : true);
   const orden = [...filtrados].sort((a, b) => porOS ? String(a.os || '~').localeCompare(String(b.os || '~'), 'es', { numeric: true }) || (b.fecha || '').localeCompare(a.fecha || '') : (b.fecha || '').localeCompare(a.fecha || ''));
   let dia = null;
@@ -4134,6 +4141,7 @@ function mismoEmisor(a, b) {
 }
 // ¿b es la misma factura que a? Devuelve 'cufe' | 'numero' | 'valor' | null
 function esDuplicado(g, x) {
+  if (g.ds && g.ds === x.ds) return null; // 1.99: varios gastos con un solo documento soporte
   const cufe = normFact(g.cufe), f = numFact(g.factura);
   if (cufe && cufe.length > 20 && normFact(x.cufe) === cufe) return 'cufe';
   const mismoDiaValor = g.fecha && x.fecha === g.fecha && Number(x.valor) === Number(g.valor) && Number(g.valor) > 0;
@@ -4500,6 +4508,8 @@ async function pdfFacturas(vx, gastos, aviso) {
   const total = lista.reduce((s, g) => s + (Number(g.valor) || 0), 0), m = 40, paginas = [];
   const cab = `${vx.cliente || 'Viaje'}${vx.cot ? ' · COT ' + vx.cot : ''}${vx.servicio ? ' · ' + vx.servicio : ''}`;
   const per = `${vx._corte ? nombreCorte(vx._corte) + ' · ' : ''}${fmtFecha(vx.inicio)} a ${fmtFecha(vx.fin)}${vx.trabajador ? ' · ' + vx.trabajador : ''}`;
+  // 1.99: si varios gastos comparten un documento soporte, su página sale una sola vez
+  const pag = [], vista = {}; let np = 0; for (const g of lista) { const k = g.ds || g.id; if (vista[k] == null) vista[k] = np++; pag.push(vista[k]); }
   // Índice
   const porPag = 34;
   for (let i = 0; i < Math.max(1, Math.ceil(lista.length / porPag)); i++) {
@@ -4508,7 +4518,7 @@ async function pdfFacturas(vx, gastos, aviso) {
     c += `0.75 G 0.5 w ${m} ${y - 6} m 572 ${y - 6} l S\n`; y -= 20;
     lista.slice(i * porPag, (i + 1) * porPag).forEach((g, j) => {
       const n = i * porPag + j;
-      c += pdfT('F2', 9, m, y, String(n + 2 + Math.ceil(lista.length / porPag) - 1)) + pdfT('F2', 9, m + 30, y, fmtFecha(g.fecha)) + pdfT('F2', 9, m + 84, y, cortoPDF(g.proveedor || g.razon || g.concepto, 30)) + pdfT('F2', 9, m + 248, y, nitTexto(g) || '-') + pdfT('F2', 9, m + 330, y, cortoPDF(g.factura || '-', 22)) + pdfDer('F2', 9, 572, y, fmtCOP(g.valor).replace(/\s/g, ' '));
+      c += pdfT('F2', 9, m, y, String(pag[n] + 2 + Math.ceil(lista.length / porPag) - 1)) + pdfT('F2', 9, m + 30, y, fmtFecha(g.fecha)) + pdfT('F2', 9, m + 84, y, cortoPDF(g.proveedor || g.razon || g.concepto, 30)) + pdfT('F2', 9, m + 248, y, nitTexto(g) || '-') + pdfT('F2', 9, m + 330, y, cortoPDF(g.factura || '-', 22)) + pdfDer('F2', 9, 572, y, fmtCOP(g.valor).replace(/\s/g, ' '));
       y -= 17;
     });
     if (i === Math.ceil(lista.length / porPag) - 1 || !lista.length) { c += `0.75 G 0.5 w ${m} ${y + 8} m 572 ${y + 8} l S\n` + pdfT('F1', 10, m, y - 8, `${lista.length} factura${lista.length === 1 ? '' : 's'}`) + pdfDer('F1', 10, 572, y - 8, 'Total ' + fmtCOP(total).replace(/\s/g, ' ')); const nr = lista.flatMap(g => rodFRecs(g, { gastos })).length; if (nr) c += pdfT('F2', 9, m, y - 24, `Al final: ${nr} recorrido${nr === 1 ? '' : 's'} con el mapa y la cuenta de la gasolina.`, true); }
@@ -4516,12 +4526,12 @@ async function pdfFacturas(vx, gastos, aviso) {
   }
   // Una página por factura
   for (let i = 0; i < lista.length; i++) {
-    const g = lista[i]; aviso && aviso(`Armando el PDF de facturas (${i + 1} de ${lista.length})…`);
+    const g = lista[i], mismos = g.ds ? lista.filter(x => x.ds === g.ds) : [g]; if (mismos[0] !== g) continue; aviso && aviso(`Armando el PDF de facturas (${i + 1} de ${lista.length})…`);
     const src = await DB.get('foto:' + g.id); if (!src) continue;
     const { bytes, im } = await fotoJPEG(src), top = 64, mm = 28;
     const k = Math.min((612 - 2 * mm) / im.width, (792 - top - mm) / im.height), iw = im.width * k, ih = im.height * k, ix = (612 - iw) / 2, iy = 792 - top - ih;
     const det = `${esServ(vx) ? osTxt(g) + ' · ' : empTxt(g, vx) ? empTxt(g, vx) + ' · ' : ''}Fecha ${fmtFecha(g.fecha)} · ${g.concepto || ''}${g.sub ? ' / ' + g.sub : ''}${g.factura ? (g.ds ? ' · ' : ' · Factura N° ') + gFact(g) : ''}${nitTexto(g) ? ' · NIT ' + nitTexto(g) : ''} · Pagado por ${g.pagadoPor || ''}`;
-    const c = pdfT('F1', 12, mm, 762, `${i + 1}. ${g.proveedor || g.razon || g.concepto || 'Gasto'} · ${fmtCOP(g.valor)}`) + pdfT('F2', 9, mm, 747, cortoPDF(det, 120), true) + `q ${iw.toFixed(2)} 0 0 ${ih.toFixed(2)} ${ix.toFixed(2)} ${iy.toFixed(2)} cm /Im1 Do Q`;
+    const c = pdfT('F1', 12, mm, 762, `${i + 1}. ${g.proveedor || g.razon || g.concepto || 'Gasto'} · ${fmtCOP(sum(mismos, x => Number(x.valor) || 0))}${mismos.length > 1 ? ` (${mismos.length} gastos)` : ''}`) + pdfT('F2', 9, mm, 747, cortoPDF(det, 120), true) + `q ${iw.toFixed(2)} 0 0 ${ih.toFixed(2)} ${ix.toFixed(2)} ${iy.toFixed(2)} cm /Im1 Do Q`;
     paginas.push({ cont: c, img: { bytes, w: im.width, h: im.height } });
   }
   const sinMapa = await pdfRecorridos(vx, lista, gastos, paginas, aviso);
@@ -7278,7 +7288,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.98 (29/12/2026)';
+const APP_VERSION = '1.99 (29/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -9411,7 +9421,9 @@ async function dsLienzo(x, soloDoc) {
   const nE = soloDig(emp.nit || '890321256').slice(0, 9); banda(246, 'INFORMACIÓN DE LA EMPRESA', '(COMPRADOR)'); persona(262, { n: 'SISTRONIC SAS', doc: mil(nE), dv: dvNIT(nE), dir: 'CRA 37 # 10 303 ACOPI YUMBO', tel: '5556000', ciudad: 'YUMBO' });
   banda(330, 'DETALLE DE LA OPERACIÓN'); const C = [X0, 100, 400, 520, X1], pl = n => '$ ' + Math.round(Number(n) || 0).toLocaleString('es-CO');
   for (let i = 0; i < 4; i++) { cj(C[i], 346, C[i + 1], 364); cj(C[i], 364, C[i + 1], 530); t(['CANTIDAD', 'CONCEPTO', 'VALOR UNITARIO', 'VALOR TOTAL'][i], (C[i] + C[i + 1]) / 2, 358.5, { b: 1, z: 8.5, a: 'center' }); }
-  t('1', 70, 382, { z: 11, a: 'center' }); parr(x.concepto, 108, 382, 284, { z: 11, max: 7 }); t('Actividad: ' + (x.actNom || ''), 108, 508, { z: 8.5, c: '#444', w: 284 }); t(`${[x.os ? 'OS ' + x.os : '', x.cot ? 'COT ' + x.cot : ''].filter(Boolean).join(' · ')}`, 108, 521, { z: 8.5, c: '#444', w: 284 });
+  t('1', 70, 382, { z: 11, a: 'center' }); { const l = (x.gs || []).length > 1 ? x.gs : [], ver = l.length > 6 ? 5 : l.length; parr(x.concepto, 108, 382, 284, { z: 11, max: l.length ? 3 : 7 });
+    if (l.length) { t(`Gastos que justifica (${l.length}):`, 108, 428, { b: 1, z: 8.5, c: '#444' }); l.slice(0, ver).forEach((g, i) => { t(`${fmtFecha(g.f)}  ${g.d}`, 108, 440 + i * 11, { z: 8.5, c: '#444', w: 215 }); t(pl(g.v), 392, 440 + i * 11, { z: 8.5, c: '#444', a: 'right' }); }); if (ver < l.length) t(`y ${l.length - ver} más por ${pl(sum(l.slice(ver), g => g.v))}`, 108, 440 + ver * 11, { z: 8.5, c: '#444' }); } }
+   t('Actividad: ' + (x.actNom || ''), 108, 508, { z: 8.5, c: '#444', w: 284 }); t(`${[x.os ? 'OS ' + x.os : '', x.cot ? 'COT ' + x.cot : ''].filter(Boolean).join(' · ')}`, 108, 521, { z: 8.5, c: '#444', w: 284 });
   t(pl(x.sub), 512, 382, { z: 11, a: 'right' }); t(pl(x.sub), 632, 382, { z: 11, a: 'right' });
   cj(X0, 530, 400, 650); k.fillStyle = '#0563c1'; fr(X0, 530, 400, 546); t('PERSONA NATURAL', X0 + 5, 541.5, { b: 1, z: 9.5, c: '#fff' }); t('(VENDEDOR)', 142, 541.5, { z: 7.5, c: '#fff' });
   if (x.firma) { try { const im = await cargarImagen(x.firma), r = Math.min(250 / im.width, 62 / im.height); k.drawImage(im, 100, 612 - im.height * r, im.width * r, im.height * r); } catch (e) { console.warn('firma', e); } }
@@ -9427,7 +9439,7 @@ const dsNombreArch = x => `${dsNumTxt(x) || 'Documento soporte'} ${x.nombre} ${x
 const dsGastoBtn = g => !g.ds && !esKm(g) && !esRodF(g) && !g.foto && !conComprobante(g) ? '<button type="button" class="btn block ds-crear" data-act="ds-crear">📄 No tengo factura: crear documento soporte</button>' : '';
 function vDsGasto(g) { // dentro de un gasto que ya tiene documento soporte
   const x = dsDe(g.ds), e = x && DS_EST[x.estado];
-  return `<div class="card ds-g"><div class="rod-li"><b>📄 Documento soporte${x && x.num ? ' ' + esc(dsNumTxt(x)) : ''}</b>${e ? `<span class="chip ${e[1]}">${e[0].toUpperCase()}</span>` : ''}</div><p class="hint" style="margin:4px 0 8px">El valor, la fecha y los datos de quien vendió se cambian en el documento, no aquí.</p>${x ? `<button type="button" class="btn block" data-act="ds-abrir" data-id="${esc(g.ds)}">Ver el documento</button>` : ''}</div>`;
+  return `<div class="card ds-g"><div class="rod-li"><b>📄 Documento soporte${x && x.num ? ' ' + esc(dsNumTxt(x)) : ''}</b>${e ? `<span class="chip ${e[1]}">${e[0].toUpperCase()}</span>` : ''}</div><p class="hint" style="margin:4px 0 8px">El valor, la fecha y los datos de quien vendió se cambian en el documento, no aquí.${dsConOtros(g).length ? ` Este documento también justifica ${dsConOtros(g).length === 1 ? 'otro gasto' : `otros ${dsConOtros(g).length} gastos`}.` : ''}</p>${x ? `<button type="button" class="btn block" data-act="ds-abrir" data-id="${esc(g.ds)}">Ver el documento</button>` : ''}</div>`;
 }
 function dsBloquearForm(g) { // el gasto se puede mover de concepto u OS, pero lo que está en el documento no se cambia aquí
   if (!g.ds) return; const f = $('#g-form'); if (!f) return;
@@ -9446,6 +9458,30 @@ function dsMisDatos() {
   const p = S.perfil || {}, u = perfil() || {}, a = Object.values(DS.docs).filter(x => x.email === correoActual() && x.propio).sort((x, y) => String(y.enviado).localeCompare(String(x.enviado)))[0] || {};
   return { nombre: p.trabajador || u.nombre || a.nombre || '', doc: soloDig(p.cedula || a.doc), dir: a.dir || '', tel: a.tel || '', ciudad: p.lugar || a.ciudad || 'Yumbo', decl: a.decl || '' };
 }
+/* 1.99 (pedido de Andres): un solo documento para varios gastos ya registrados. x.gs = [{ id, v: valor, f: fecha, d: descripción }] y lo
+   pagado es la suma. Cada gasto conserva su valor, su fecha y su descripción; lo demás sale del documento (en dsAntes queda lo que tenía). */
+const dsLibre = (g, x) => !g._ajeno && !g.por && !esKm(g) && !esRodF(g) && !esExtranjera(g) && Number(g.valor) > 0 && (g.ds ? !!x && g.ds === x._id : !g.foto && !conComprobante(g) && g.soporte !== 'Excepción');
+const dsCands = (v, id, x) => !v || viajeBloqueado(v) ? [] : v.gastos.filter(g => g.id !== id && dsLibre(g, x) && g.fecha && g.fecha <= todayISO() && !fechaMala(g.fecha, v) && (v._colab || !bloqueado(g))).sort((a, b) => a.fecha.localeCompare(b.fecha));
+const dsTxtG = g => g.desc || g.sub || g.concepto || 'Gasto';
+const dsVarios = f => !f.g && (!f.x || !!f.x.gs);
+const dsElegidos = f => (f.cands || []).filter(g => f.sel[g.id]);
+const dsPagoF = f => (dsVarios(f) ? 0 : Number(f.pago) || 0) + sum(dsElegidos(f), g => Number(g.valor));
+const dsItem = (g, val) => ({ id: g.id, v: Number(val == null ? g.valor : val) || 0, f: g.fecha, d: String(dsTxtG(g)).slice(0, 80) });
+const dsGs = f => { const l = dsElegidos(f).map(g => dsItem(g)); return f.g && l.length ? [dsItem({ ...f.g, desc: f.g.desc || f.concepto }, f.pago), ...l] : l; };
+function dsBtnVarios(v, conViaje) {
+  const l = dsCands(v); if (!l.length || DS.error === 'permisos') return '';
+  return `<button class="btn block ds-crear" style="margin:0 0 10px" data-act="ds-varios">📄 Hacer un documento soporte para gastos sin factura (${l.length})${conViaje ? `<small style="display:block;font-weight:400">${esc(nomViaje(v))}</small>` : ''}</button>`;
+}
+function dsSePuede(fecha) {
+  if (!fbListo() || !navigator.onLine) { toast('Para crear el documento soporte se necesita conexión con la base central. Intente en un momento.', 4000); return false; }
+  if (DS.error === 'permisos') { toast('El documento soporte todavía no está activado: el administrador debe pegar las reglas nuevas en Firebase', 5000); return false; }
+  if (!dsTablaDe(fecha)) { toast('Administración todavía no ha cargado la tabla de retenciones. Sin ella no se puede calcular el documento soporte.', 5000); return false; }
+  return true;
+}
+function dsCrearVarios() {
+  const v = viaje(), l = dsCands(v); if (!l.length) { toast('No hay gastos sin factura en este viaje'); return; } if (!dsSePuede(l[l.length - 1].fecha)) return;
+  CO.activo = false; editando = null; DS.f = { v, cands: l, sel: {}, fecha: l[l.length - 1].fecha, lugar: dsCiudadViaje(v), propio: true, ...dsMisDatos(), concepto: '', act: '', pago: '' }; dsPintarForm();
+}
 function dsCrear() {
   leerFormGasto(); const g = editando, v = vEd();
   if (!fbListo() || !navigator.onLine) { toast('Para crear el documento soporte se necesita conexión con la base central. Intente en un momento.', 4000); return; }
@@ -9454,10 +9490,11 @@ function dsCrear() {
   if (!dsTablaDe(g.fecha)) { toast('Administración todavía no ha cargado la tabla de retenciones. Sin ella no se puede calcular el documento soporte.', 5000); return; }
   if (esServ(v) && !g.os) { toast('Primero escriba la orden de servicio (OS)'); $('#g-os')?.focus(); return; }
   if (visVarias(v) && ![...visNombres(v), VIS_TODAS].includes(g.empresa)) { toast('Primero escoja de qué empresa es el gasto'); $('#g-emp')?.scrollIntoView({ block: 'center' }); return; }
-  DS.f = { g, fecha: g.fecha, lugar: dsCiudadViaje(v), propio: true, ...dsMisDatos(), concepto: g.desc || '', act: '', pago: g.valor === '' ? '' : g.valor };
+  DS.f = { g, v, cands: dsCands(v, g.id), sel: {}, fecha: g.fecha, lugar: dsCiudadViaje(v), propio: true, ...dsMisDatos(), concepto: g.desc || '', act: '', pago: g.valor === '' ? '' : g.valor };
   dsPintarForm();
 }
-function dsEditar(x) { DS.f = { x, fecha: x.fecha, lugar: x.lugar || '', propio: !!x.propio, nombre: x.nombre, doc: x.doc, dir: x.dir, tel: x.tel, ciudad: x.ciudad, decl: x.decl, concepto: x.concepto, act: x.act, pago: x.total }; dsPintarForm(); }
+function dsEditar(x) { const v = x.gs && (x.k ? CO.lista[x.k] && colabViaje(x.k) : S.viajes.find(y => y.id === x.viaje)); if (x.gs && !v) { toast('No se encontró el viaje de este documento en este equipo'); return; }
+  DS.f = { x, v, cands: x.gs ? dsCands(v, '', x) : [], sel: Object.fromEntries((x.gs || []).map(g => [g.id, true])), fecha: x.fecha, lugar: x.lugar || '', propio: !!x.propio, nombre: x.nombre, doc: x.doc, dir: x.dir, tel: x.tel, ciudad: x.ciudad, decl: x.decl, concepto: x.concepto, act: x.act, pago: x.total }; dsPintarForm(); }
 function dsPintarForm() {
   const f = DS.f, T = dsTablaDe(f.fecha), fi = f.firmar;
   const seg = (n, ops, cur) => `<div class="seg" role="group">${ops.map(([k, l]) => `<button type="button" data-act="ds-seg" data-k="${n}" data-v="${k}" aria-pressed="${cur === k}">${l}</button>`).join('')}</div>`;
@@ -9475,13 +9512,22 @@ function dsPintarForm() {
       <label class="field"><span>Concepto: qué se compró o qué servicio prestó *</span><textarea id="ds-concepto" rows="2" maxlength="250">${esc(f.concepto)}</textarea></label>
       <label class="field"><span>Actividad *</span><select id="ds-act"><option value="">— Escoja —</option>${((T && T.acts) || []).map(a => `<option value="${esc(a.id)}" ${a.id === f.act ? 'selected' : ''}>${esc(a.n)}</option>`).join('')}</select></label>
       <div class="field"><span>¿Quien vende declara renta? *</span>${seg('decl', [['No', 'No'], ['Sí', 'Sí']], f.decl)}</div>
-      <label class="field"><span>Total que se pagó *</span><input id="ds-pago" class="val-input num" inputmode="numeric" data-money placeholder="$ 0" value="${f.pago === '' ? '' : Number(f.pago).toLocaleString('es-CO')}"></label>
+      ${vDsElegir(f)}
+      <label class="field" ${dsVarios(f) ? 'hidden' : ''}><span id="ds-pago-l">Total que se pagó *</span><input id="ds-pago" class="val-input num" inputmode="numeric" data-money placeholder="$ 0" value="${f.pago === '' ? '' : Number(f.pago).toLocaleString('es-CO')}"></label>
       <div id="ds-res"></div>`}
-      <div class="field"><span>Firma de <b id="ds-firma-de">${esc(f.nombre || 'quien vende')}</b> *</span><div class="firma-pad ds-pad"><canvas id="ds-canvas"></canvas><span class="firma-linea"></span></div><div class="row"><button type="button" class="btn" data-act="ds-limpiar">Borrar la firma</button></div></div>
+      <div class="field"><span>Firma de <b id="ds-firma-de">${esc(f.nombre || 'quien vende')}</b> *</span><div id="ds-firma-g" hidden><div class="firma-prev"><img src="${esc(S.firma || '')}" alt="Su firma guardada"></div><p class="hint" style="margin:6px 0 0">Es la firma que tiene guardada en Configuración.</p></div>
+        <div id="ds-firma-p"><div class="firma-pad ds-pad"><canvas id="ds-canvas"></canvas><span class="firma-linea"></span></div><div class="row"><button type="button" class="btn" data-act="ds-limpiar">Borrar la firma</button></div><p class="hint" id="ds-firma-h" style="margin:6px 0 0">Si guarda su firma en Configuración, la app no se la vuelve a pedir aquí.</p></div></div>
       <div id="ds-msg"></div>
-      <div class="row"><button type="button" class="btn primary" data-act="ds-enviar" id="ds-enviar">Enviar a Administración</button><button type="button" class="btn" data-act="ds-volver">${f.x ? 'Cancelar' : 'Volver al gasto'}</button></div>
+      <div class="row"><button type="button" class="btn primary" data-act="ds-enviar" id="ds-enviar">Enviar a Administración</button><button type="button" class="btn" data-act="ds-volver">${f.g ? 'Volver al gasto' : 'Cancelar'}</button></div>
     </div></form></div>`;
-  dsPad($('#ds-canvas')); if (!fi) dsPintarRes();
+  dsPad($('#ds-canvas')); dsVerFirma(); if (!fi) dsPintarRes();
+}
+// 1.99 (pedido de Andres): a nombre propio se usa la firma guardada en Configuración; solo se pide si no hay, o si firma otra persona
+const dsFirmaMia = f => f.propio && S.firma && S.firma.length > 100 && S.firma.length < 300000 ? S.firma : '';
+function dsVerFirma() { const m = !!dsFirmaMia(DS.f); $('#ds-firma-g').hidden = !m; $('#ds-firma-p').hidden = m; $('#ds-firma-h').hidden = !DS.f.propio; }
+function vDsElegir(f) {
+  if (!f.cands || !f.cands.length) return ''; const li = f.cands.map(g => `<label class="ds-chk ds-gi"><input type="checkbox" data-dsg="${esc(g.id)}" ${f.sel[g.id] ? 'checked' : ''}><span>${esc(dsTxtG(g))}<small>${fmtFecha(g.fecha)} · ${esc(g.concepto || '')}${g.os ? ' · OS ' + esc(g.os) : ''}</small></span><b class="num">${fmtCOP(g.valor)}</b></label>`).join('');
+  return dsVarios(f) ? `<div class="field"><span>Gastos que justifica este documento *</span><div class="ds-gl">${li}</div></div>` : `<details class="card ds-mas"><summary>Justificar otros gastos con este documento (${f.cands.length})</summary><div class="ds-gl">${li}</div></details>`;
 }
 function dsPad(c) {
   const r = c.getBoundingClientRect(), dpr = Math.min(3, window.devicePixelRatio || 1); c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr);
@@ -9494,28 +9540,35 @@ function dsPad(c) {
 function dsLeerForm() {
   const f = DS.f; if (!f || !$('#ds-nombre')) return f;
   for (const k of ['nombre', 'dir', 'tel', 'ciudad', 'concepto']) f[k] = $('#ds-' + k).value.trim().replace(/\s+/g, ' ');
+  if (f.cands) document.querySelectorAll('#ds-form [data-dsg]').forEach(c => { f.sel[c.dataset.dsg] = c.checked; });
+  const el = dsElegidos(f); if (el.length) f.fecha = [...el.map(g => g.fecha), f.g ? f.g.fecha : ''].sort().pop(); else if (f.g) f.fecha = f.g.fecha;
+  if (dsVarios(f)) { const a = [...new Set(el.map(dsTxtG))].join(', ').slice(0, 250); if (!f.concepto || f.concepto === f._auto) $('#ds-concepto').value = f.concepto = a; f._auto = a; }
   f.doc = soloDig($('#ds-doc').value); f.act = $('#ds-act').value; f.pago = $('#ds-pago').value.trim() === '' ? '' : parseValor($('#ds-pago').value); return f;
 }
-const dsCuentaForm = f => dsDesdePago(dsTablaDe(f.fecha), f.act, f.decl, f.pago, f.lugar || f.ciudad);
+const dsCuentaForm = f => dsDesdePago(dsTablaDe(f.fecha), f.act, f.decl, dsPagoF(f), f.lugar || f.ciudad);
 function dsPintarRes() {
   const f = dsLeerForm(), b = $('#ds-res'); if (!f || !b) return; const T = dsTablaDe(f.fecha);
   $('#ds-quien').textContent = f.propio ? 'Los datos salen de su perfil. La dirección y el teléfono se escriben una sola vez.' : 'Si esa persona ya tiene un documento, sus datos se llenan solos al escribir la cédula. Quien firma es esa persona.';
   $('#ds-dv').textContent = f.doc ? 'Dígito de verificación: ' + dvNIT(f.doc) : ''; $('#ds-firma-de').textContent = f.nombre || 'quien vende';
-  b.innerHTML = vDsVieja(T) + (f.act && f.decl && f.pago ? vDsCuenta(dsCuentaForm(f), true) : '<p class="hint" style="margin:0">Escoja la actividad, si declara renta y el total que se pagó: la app calcula el subtotal y las retenciones.</p>');
+  const el = dsElegidos(f), n = el.length + (f.g ? 1 : 0); $('#ds-pago-l').textContent = f.g && el.length ? 'Valor de este gasto *' : 'Total que se pagó *';
+  b.innerHTML = vDsVieja(T) + (el.length ? `<p class="hint" style="margin:0"><b>${n} gasto${n === 1 ? '' : 's'}</b> por ${fmtCOP(dsPagoF(f))}</p>` : '') + (f.act && f.decl && dsPagoF(f) ? vDsCuenta(dsCuentaForm(f), true) : '<p class="hint" style="margin:0">Escoja la actividad, si declara renta y ' + (dsVarios(f) ? 'los gastos' : 'el total que se pagó') + ': la app calcula el subtotal y las retenciones.</p>');
 }
 function dsSeg(t) {
   const f = dsLeerForm(), k = t.dataset.k; t.parentNode.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b === t)));
   if (k === 'decl') f.decl = t.dataset.v;
-  else { const p = t.dataset.v === '1'; if (p === f.propio) return; f.propio = p; const d = p ? dsMisDatos() : { nombre: '', doc: '', dir: '', tel: '', ciudad: '', decl: '' }; dsPoner(d); const c = $('#ds-canvas'); c.getContext('2d').clearRect(0, 0, c.width, c.height); }
+  else { const p = t.dataset.v === '1'; if (p === f.propio) return; f.propio = p; const d = p ? dsMisDatos() : { nombre: '', doc: '', dir: '', tel: '', ciudad: '', decl: '' }; dsPoner(d); const c = $('#ds-canvas'); c.getContext('2d').clearRect(0, 0, c.width, c.height); dsVerFirma(); if (!dsFirmaMia(f)) dsPad(dsPadNuevo()); }
   dsPintarRes();
 }
+// Al mostrar el recuadro después de estar oculto hay que medirlo otra vez
+function dsPadNuevo() { const c = $('#ds-canvas'), n = c.cloneNode(false); c.replaceWith(n); return n; }
 function dsPoner(d) { const f = DS.f; for (const k of ['nombre', 'doc', 'dir', 'tel', 'ciudad']) { f[k] = d[k] || ''; $('#ds-' + k).value = f[k]; } f.decl = d.decl || ''; document.querySelectorAll('#ds-form [data-k="decl"]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === f.decl))); }
 const dsErr = e => e && e.code === 'permission-denied' ? 'la base central no lo permitió. Si acaba de publicarse la versión, el administrador debe pegar las reglas nuevas' : (e && e.message) || String(e);
 async function dsEnviar() {
-  if (DS.ocup) return; const f = dsLeerForm(), firma = recortarFirma($('#ds-canvas'), 10), M = FBX.M, yo = correoActual(), T = dsTablaDe(f.fecha);
-  if (!f.firmar) for (const [id, mal, m] of [['doc', f.doc.length < 5, 'Escriba la cédula o NIT'], ['nombre', f.nombre.length < 3, 'Escriba el nombre completo'], ['dir', !f.dir, 'Escriba la dirección'], ['tel', soloDig(f.tel).length < 7, 'Escriba el teléfono'], ['ciudad', !f.ciudad, 'Escriba la ciudad'], ['concepto', f.concepto.length < 3, 'Escriba el concepto'], ['act', !f.act || !T || !T.acts.some(a => a.id === f.act), 'Escoja la actividad'], ['decl', !f.decl, '¿Quien vende declara renta?'], ['pago', !(f.pago > 0), 'Escriba el total que se pagó']])
-    if (mal) { toast(m); const el = $('#ds-' + id) || $('#ds-form [data-k="' + id + '"]'); el.scrollIntoView({ block: 'center' }); el.focus({ preventScroll: true }); return; }
+  if (DS.ocup) return; const f = dsLeerForm(), firma = dsFirmaMia(f) || recortarFirma($('#ds-canvas'), 10), M = FBX.M, yo = correoActual(), T = dsTablaDe(f.fecha);
+  if (!f.firmar) for (const [id, mal, m] of [['doc', f.doc.length < 5, 'Escriba la cédula o NIT'], ['nombre', f.nombre.length < 3, 'Escriba el nombre completo'], ['dir', !f.dir, 'Escriba la dirección'], ['tel', soloDig(f.tel).length < 7, 'Escriba el teléfono'], ['ciudad', !f.ciudad, 'Escriba la ciudad'], ['concepto', f.concepto.length < 3, 'Escriba el concepto'], ['act', !f.act || !T || !T.acts.some(a => a.id === f.act), 'Escoja la actividad'], ['decl', !f.decl, '¿Quien vende declara renta?'], ['gastos', dsVarios(f) && !dsElegidos(f).length, 'Marque los gastos que justifica el documento'], ['pago', !dsVarios(f) && !(f.pago > 0), 'Escriba el total que se pagó']])
+    if (mal) { toast(m); const el = $('#ds-' + id) || $('#ds-form [data-k="' + id + '"]') || $('#ds-form [data-dsg]'); el.scrollIntoView({ block: 'center' }); el.focus({ preventScroll: true }); return; }
   if (!f.propio && !f.firmar && f.doc === soloDig((S.perfil || {}).cedula)) { toast('Esa es su cédula: escoja "A mi nombre"'); return; }
+  const gs = f.firmar ? [] : dsGs(f), osG = f.v && gs.length ? [...new Set([f.g, ...dsElegidos(f)].filter(Boolean).map(g => g.os || (!esServ(f.v) && f.v.os !== SERV ? f.v.os : '')).filter(Boolean))].join(', ') : '';
   if (!firma) { toast('Falta la firma'); $('#ds-canvas').scrollIntoView({ block: 'center' }); return; }
   if (!fbListo() || !navigator.onLine) { toast('Sin conexión con la base central. Intente de nuevo en un momento.', 4000); return; }
   const ahora = new Date().toISOString(), msg = m => { const e = $('#ds-msg'); if (e) e.innerHTML = m; }, btn = $('#ds-enviar'); DS.ocup = true; btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Enviando…'; msg('');
@@ -9523,51 +9576,65 @@ async function dsEnviar() {
   try {
     if (f.firmar) { x = { ...f.x, firma }; await conTopeE(M.setDoc(M.doc(FBX.db, 'docsoporte', id), { firma, estado: 'pendiente', enviado: ahora, enviadoSrv: M.serverTimestamp() }, { merge: true }), 20000); }
     else {
-      const d = { nombre: f.nombre, doc: f.doc, dv: dvNIT(f.doc), dir: f.dir, tel: f.tel, ciudad: f.ciudad, propio: !!f.propio, concepto: f.concepto, act: f.act, decl: f.decl, lugar: f.lugar || '', cant: 1, ...dsCuentaForm(f), firma, estado: 'pendiente', enviado: ahora, enviadoSrv: M.serverTimestamp() };
+      const d = { nombre: f.nombre, doc: f.doc, dv: dvNIT(f.doc), dir: f.dir, tel: f.tel, ciudad: f.ciudad, propio: !!f.propio, concepto: f.concepto, act: f.act, decl: f.decl, lugar: f.lugar || '', cant: 1, ...dsCuentaForm(f), ...(gs.length ? { gs, fecha: f.fecha, os: osG } : {}), firma, estado: 'pendiente', enviado: ahora, enviadoSrv: M.serverTimestamp() };
       if (id) { x = { ...f.x, ...d }; await conTopeE(M.setDoc(M.doc(FBX.db, 'docsoporte', id), d, { merge: true }), 20000); }
       else {
-        const g = f.g, v = vEd(), k = CO.activo ? CO.k : ''; id = yo + '__' + uid();
-        x = { ...d, email: yo, quien: (S.perfil || {}).trabajador || (perfil() || {}).nombre || '', dueno: k ? k.split('__')[0] : yo, k, gid: g.id, viaje: v.id || '', viajeTxt: nomViaje(v), os: g.os || (!esServ(v) && v.os !== SERV ? v.os : '') || '', cot: v.cot || '', fecha: f.fecha, cod: Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.floor(Math.random() * 24)]).join(''), num: 0, pref: dsnCfg().pref, nota: '', creado: ahora };
+        const g = f.g || dsElegidos(f)[0], v = f.v, k = CO.activo ? CO.k : ''; id = yo + '__' + uid();
+        x = { ...d, email: yo, quien: (S.perfil || {}).trabajador || (perfil() || {}).nombre || '', dueno: k ? k.split('__')[0] : yo, k, gid: g.id, viaje: v.id || '', viajeTxt: nomViaje(v), os: gs.length ? osG : g.os || (!esServ(v) && v.os !== SERV ? v.os : '') || '', cot: v.cot || '', fecha: f.fecha, cod: Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.floor(Math.random() * 24)]).join(''), num: 0, pref: dsnCfg().pref, nota: '', creado: ahora };
         await conTopeE(M.setDoc(M.doc(FBX.db, 'docsoporte', id), x), 20000);
       }
     }
   } catch (e) { console.error(e); DS.ocup = false; btn.disabled = false; btn.textContent = 'Enviar a Administración'; msg(`<div class="note">⚠ No se pudo enviar: ${esc(dsErr(e))}.</div>`); return; }
   x._id = id; DS.docs[id] = x; DS.ocup = false;
-  if (f.x) { DS.f = null; $('#sheet').innerHTML = ''; render(); toast('✔ Enviado a Administración'); dsAplicarPronto(); return; }
+  if (!f.g) { DS.f = null; $('#sheet').innerHTML = ''; render(); toast(f.x ? '✔ Enviado a Administración' : `✔ Documento soporte enviado a Administración por ${fmtCOP(x.total)}, con ${gs.length === 1 ? 'un gasto' : gs.length + ' gastos'}`, 4500); if (x.gs) await dsAplicarYa(); dsAplicarPronto(); return; }
   try {
-    const g = Object.assign(editando, dsAGasto(x), { ds: id, _ds: true }); fotoTmp = await dsImagen(x); DS.f = null; const co = CO.activo ? CO.k : ''; await guardarGasto(false, true);
+    const g = Object.assign(editando, x.gs ? { valor: f.pago, dsAntes: dsAntes(editando) } : {}); Object.assign(g, dsAGasto(x, g), { ds: id, _ds: true }); fotoTmp = await dsImagen(x); DS.f = null; const co = CO.activo ? CO.k : ''; await guardarGasto(false, true);
     const esta = co ? !!((CO.mias[co] || {})[g.id] || {}).j : S.viajes.some(v => v.gastos.some(y => y.id === g.id && y.ds === id)); if (!esta) throw new Error('el gasto no se guardó');
-    toast('✔ Documento soporte enviado a Administración. El gasto quedó registrado por ' + fmtCOP(x.total), 4500);
+    if (x.gs) await dsAplicarYa();
+    toast(x.gs ? `✔ Documento soporte enviado a Administración por ${fmtCOP(x.total)}, con ${x.gs.length} gastos` : '✔ Documento soporte enviado a Administración. El gasto quedó registrado por ' + fmtCOP(x.total), 4500);
   } catch (e) { console.error(e); dsAnular(x); toast('No se pudo registrar el gasto: ' + ((e && e.message) || e) + '. El documento se anuló; intente otra vez.', 5000); if (editando) { editando.ds = ''; delete editando._ds; pintarGasto(); } }
 }
-const dsAGasto = x => ({ valor: x.total, fecha: x.fecha, factura: dsFactura(x), proveedor: x.nombre, razon: x.nombre, nit: soloDig(x.doc), dvImpreso: '', desc: x.concepto, tipoDoc: 'Documento soporte', soporte: 'Sí' });
+const dsAntes = g => ({ proveedor: g.proveedor || '', razon: g.razon || '', nit: g.nit || '', dvImpreso: g.dvImpreso || '', tipoDoc: g.tipoDoc || '', factura: g.factura || '', soporte: g.soporte || 'No' });
+const dsAGasto = (x, g) => ({ ...(x.gs ? { desc: g.desc || x.concepto } : { valor: x.total, fecha: x.fecha, desc: x.concepto }), factura: dsFactura(x), proveedor: x.nombre, razon: x.nombre, nit: soloDig(x.doc), dvImpreso: '', tipoDoc: 'Documento soporte', soporte: 'Sí' });
 function dsAnular(x) {
   if (!x || /^(contabilizado|anulado)$/.test(x.estado) || x.email !== correoActual() || !fbListo()) return; x.estado = 'anulado';
   FBX.M.setDoc(FBX.M.doc(FBX.db, 'docsoporte', x._id), { estado: 'anulado', enviado: new Date().toISOString() }, { merge: true }).catch(e => console.warn('anular documento soporte', e));
 }
 const dsNoBorrar = g => !!(g && g.ds && (dsDe(g.ds) || {}).num);
+const dsConOtros = g => { const x = dsDe(g && g.ds); return x && x.gs && x.estado !== 'anulado' ? x.gs.filter(y => y.id !== g.id) : []; };
 const DS_MSG_NB = 'Tiene un documento soporte contabilizado: no se puede eliminar. Hable con Administración.';
 
 /* ----- El gasto sigue a su documento (valor corregido, DSN) mientras la legalización no esté enviada ----- */
 let dsApT = 0, dsApOn = false;
 function dsAplicarPronto() { clearTimeout(dsApT); dsApT = setTimeout(() => dsAplicar().catch(e => console.warn('documento soporte en el gasto', e)), 600); }
-const dsDifiere = (g, x) => g && !/^(firmar|anulado)$/.test(x.estado) && (Number(g.valor) !== x.total || g.factura !== dsFactura(x) || soloDig(g.nit) !== soloDig(x.doc) || g.proveedor !== x.nombre);
+const dsDifiere = (g, x) => g && !/^(firmar|anulado)$/.test(x.estado) && ((!x.gs && Number(g.valor) !== x.total) || g.factura !== dsFactura(x) || soloDig(g.nit) !== soloDig(x.doc) || g.proveedor !== x.nombre);
+async function dsAplicarYa() { for (let i = 0; dsApOn && i < 60; i++) await new Promise(r => setTimeout(r, 200)); await dsAplicar().catch(e => { console.warn('documento soporte en los gastos', e); toast('El documento se envió. Los gastos se terminan de actualizar solos en un momento.', 4500); }); }
+// Qué hay que hacerle a un gasto según el documento: 'poner' (enlazarlo o ponerlo al día), 'quitar' (salió del documento o se anuló) o nada
+function dsPaso(g, x) {
+  if (x.gs && (x.estado === 'anulado' || !x.gs.some(y => y.id === g.id))) return g.ds === x._id ? 'quitar' : '';
+  if (x.gs && !g.ds) return dsLibre(g) ? 'poner' : '';
+  return g.ds === x._id && dsDifiere(g, x) ? 'poner' : '';
+}
+const dsPuesto = (g, x) => ({ ...g, ...(x.gs && !g.dsAntes ? { dsAntes: dsAntes(g) } : {}), ...dsAGasto(x, g), ds: x._id });
+const dsQuitado = g => { const o = { ...g, ...(g.dsAntes || dsAntes({})) }; o.ds = ''; delete o.dsAntes; return o; };
 async function dsAplicar() {
   if (dsApOn || !S || !fbListo() || !fsDatosListos()) return; dsApOn = true; let n = 0;
   try {
     for (const x of Object.values(DS.docs)) {
-      if (x.email !== correoActual() || (editando && editando.id === x.gid)) continue;
-      if (!x.k) {
-        const v = S.viajes.find(y => y.gastos.some(g => g.id === x.gid)), g = v && v.gastos.find(y => y.id === x.gid); if (!g || g.ds !== x._id || !dsDifiere(g, x) || bloqueado(g)) continue;
-        await DB.set('foto:' + g.id, await dsImagen(x)); Object.assign(g, dsAGasto(x), { foto: true, fotoV: Date.now() }); (await metaSync()).fv[g.id] = g.fotoV; quitarTraslado(g, v); n++;
-      } else {
-        const a = (CO.mias[x.k] || {})[x.gid]; if (!a || a.x || !CO.lista[x.k] || viajeBloqueado(colabViaje(x.k))) continue; let g; try { g = JSON.parse(a.j); } catch { continue; } if (g.ds !== x._id || !dsDifiere(g, x)) continue;
-        const M = FBX.M, src = await colabAjustarFoto(await dsImagen(x)), b = { ...a, mod: Date.now(), j: JSON.stringify({ ...g, ...dsAGasto(x) }), foto: true, fv: Date.now() };
-        await M.setDoc(M.doc(FBX.db, 'colab', x.k, 'fotos', x.gid), { por: a.por, src }); await M.setDoc(M.doc(FBX.db, 'colab', x.k, 'gastos', x.gid), b); await DB.set('foto:' + x.gid, src); CO.mias[x.k] = { ...(CO.mias[x.k] || {}), [x.gid]: b };
+      if (x.email !== correoActual() || (x.estado === 'anulado' && !x.gs)) continue; const toca = id => id === x.gid || !!(x.gs && x.gs.some(y => y.id === id)); if (editando && toca(editando.id)) continue;
+      let img = ''; const foto = async () => img || (img = await dsImagen(x));
+      if (!x.k) for (const v of S.viajes) for (const g of [...v.gastos]) {
+        if (!toca(g.id) && g.ds !== x._id) continue; const p = dsPaso(g, x); if (!p || bloqueado(g)) continue;
+        if (p === 'quitar') { await DB.del('foto:' + g.id); Object.assign(g, dsQuitado(g), { foto: false }); delete g.dsAntes; }
+        else { await DB.set('foto:' + g.id, await foto()); Object.assign(g, dsPuesto(g, x), { foto: true, fotoV: Date.now() }); (await metaSync()).fv[g.id] = g.fotoV; }
+        quitarTraslado(g, v); n++;
+      } else for (const [id, a] of Object.entries(CO.mias[x.k] || {})) {
+        if (!a || a.x || !CO.lista[x.k] || viajeBloqueado(colabViaje(x.k))) continue; let g; try { g = JSON.parse(a.j); } catch { continue; } if (!toca(id) && g.ds !== x._id) continue;
+        const p = dsPaso({ ...g, id, foto: !!a.foto }, x); if (!p) continue; const M = FBX.M, q = p === 'quitar', src = q ? '' : await colabAjustarFoto(await foto()), b = { ...a, mod: Date.now(), j: JSON.stringify(q ? dsQuitado(g) : dsPuesto(g, x)), foto: !q, fv: q ? 0 : Date.now() };
+        await M.setDoc(M.doc(FBX.db, 'colab', x.k, 'fotos', id), { por: a.por, src }); await M.setDoc(M.doc(FBX.db, 'colab', x.k, 'gastos', id), b); if (q) await DB.del('foto:' + id); else await DB.set('foto:' + id, src); CO.mias[x.k] = { ...(CO.mias[x.k] || {}), [id]: b };
       }
     }
-  } finally { dsApOn = false; }
-  if (n) { recalcAnticipos(); await guardar(); if (!editando && !DS.f) render(); }
+  } finally { dsApOn = false; if (n) { recalcAnticipos(); await guardar(); if (!editando && !DS.f) render(); } }
 }
 setInterval(() => { if (S && document.visibilityState === 'visible' && DS.listo) dsAplicarPronto(); }, 60000);
 
@@ -9584,7 +9651,7 @@ function dsListaHTML() {
   ${l.length ? `<div class="list adm-list">${l.map(x => `<button class="item adm-item" data-act="ds-ver" data-id="${esc(x._id)}"><span class="t">${esc(x.nombre)}</span><span class="a num">${fmtCOP(x.total)}</span>
     <span class="s" style="grid-column:1/-1">${esc([x.concepto, x.os ? 'OS ' + x.os : ''].filter(Boolean).join(' · '))}</span><span class="s" style="grid-column:1/-1">Registró ${esc(notiNombre({ nombre: x.quien, email: x.email }))}, ${fmtFecha(x.fecha)}</span>
     <span class="s" style="grid-column:1/-1;margin-top:3px"><span class="chip ${DS_EST[x.estado][1]}">${DS_EST[x.estado][0].toUpperCase()}${x.num ? ' · ' + esc(dsNumTxt(x)) : ''}</span>${x.contEn ? ' ' + fechaCorta(isoDe(new Date(x.contEn))) : ''}</span></button>`).join('')}</div>
-  <div class="row" style="margin-top:10px"><button class="btn primary block" data-act="ds-excel">⬇ Descargar Excel (${l.length} documento${l.length === 1 ? '' : 's'})</button></div>` : `<div class="empty">${!DS.listo && !DS.error ? '<span class="spin"></span> Cargando los documentos…' : DS.q || DS.est ? 'No hay documentos soporte con estos filtros.' : dsTodos() ? 'Todavía no hay documentos soporte.' : 'Todavía no tiene documentos soporte.<br><small>Para crear uno toque <b>Registrar gasto</b> y luego <b>No tengo factura: crear documento soporte</b>.</small>'}</div>`}`;
+  <div class="row" style="margin-top:10px"><button class="btn primary block" data-act="ds-excel">⬇ Descargar Excel (${l.length} documento${l.length === 1 ? '' : 's'})</button></div>` : `<div class="empty">${!DS.listo && !DS.error ? '<span class="spin"></span> Cargando los documentos…' : DS.q || DS.est ? 'No hay documentos soporte con estos filtros.' : dsTodos() ? 'Todavía no hay documentos soporte.' : 'Todavía no tiene documentos soporte.<br><small>Para crear uno toque <b>Registrar gasto</b> y luego <b>No tengo factura: crear documento soporte</b>. Para varios gastos ya registrados, use el botón de la pestaña <b>Gastos</b>.</small>'}</div>`}`;
 }
 function vSoportes() {
   if (!fbListo()) return '<div class="note">Esta vista necesita la base central. Revise su conexión.</div>';
@@ -9592,7 +9659,7 @@ function vSoportes() {
   if (DS.ver === 'tabla' && puede('ds')) return mal + vDsTabla();
   if (DS.abierta) { const x = dsDe(DS.abierta); if (x) return mal + vDsDetalle(x); if (DS.listo) DS.abierta = ''; }
   const y = todayISO().slice(0, 4), falta = puede('ds') && DS.tablaLista && !dsAnios().includes(y);
-  return `${mal}${puede('ds') && modoAdmin ? `${falta ? `<div class="note">📊 Falta cargar la <b>tabla de retenciones de ${y}</b>.${dsAnios().length ? '' : ' Sin ella nadie puede crear documentos soporte.'}</div>` : ''}<button class="btn block ${falta ? 'primary' : ''}" data-act="ds-tabla">📊 Tabla de retenciones${dsAnios().length ? ' · ' + dsAnios().join(', ') : ''}</button>` : ''}
+  return `${mal}${modoAdmin ? '' : dsBtnVarios(viaje(), true)}${puede('ds') ? `${falta ? `<div class="note">📊 Falta cargar la <b>tabla de retenciones de ${y}</b>.${dsAnios().length ? '' : ' Sin ella nadie puede crear documentos soporte.'}</div>` : ''}<button class="btn block ${falta ? 'primary' : ''}" data-act="ds-tabla">📊 Tabla de retenciones${dsAnios().length ? ' · ' + dsAnios().join(', ') : ''}</button>` : ''}
   <div class="card form" style="margin:10px 0"><input id="ds-q" type="search" autocomplete="off" value="${esc(DS.q)}" placeholder="🔎 Buscar por persona, OS o DSN" aria-label="Buscar por persona, OS o DSN"></div><div id="ds-lista">${dsListaHTML()}</div>`;
 }
 document.addEventListener('input', e => {
@@ -9614,13 +9681,15 @@ function vDsDetalle(x) {
   <div class="card adm-cab"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:nowrap"><b>📄 Documento soporte${x.num ? ' ' + esc(dsNumTxt(x)) : ''}</b><span class="chip ${e[1]}">${e[0].toUpperCase()}</span></div>
   <div class="adm-quien">${esc(x.nombre)}<small>${esc(x.concepto)}</small></div>${vDsCuenta(x)}
   <table class="adm-datos">${fila('Cédula o NIT', `${Number(x.doc).toLocaleString('es-CO')}-${esc(x.dv)}`)}${fila('Dirección', esc(x.dir))}${fila('Teléfono', esc(x.tel))}${fila('Ciudad', esc(x.ciudad))}${fila('Actividad', esc(x.actNom))}${fila('Declara renta', esc(x.decl))}${fila('Tabla usada', esc(x.anio) + (x.anio !== x.fecha.slice(0, 4) ? ' ⚠ no es la del año del documento' : ''))}${fila('Fecha', fmtFecha(x.fecha))}${fila('Proyecto', esc(x.viajeTxt))}${fila('OS', esc(x.os))}${fila('COT', esc(x.cot))}${fila('Registró', esc(x.quien || x.email) + (x.propio ? ' (a su nombre)' : ''))}${x.decididoPor && /^(aprobado|contabilizado)$/.test(x.estado) ? fila('Aprobó', `${esc(x.decididoNom || x.decididoPor)}, ${fmtFH(x.decididoEn)}`) : ''}${x.contPor ? fila('Contabilizó', `${esc(x.contNom || x.contPor)}, ${fmtFH(x.contEn)}`) : ''}</table>
+  ${x.gs ? `<div class="ds-firma"><small>${x.gs.length === 1 ? 'Gasto que justifica' : `Los ${x.gs.length} gastos que justifica`}</small><div class="tbl-wrap"><table>${x.gs.map(g => `<tr><td>${fechaCorta(g.f)}</td><td>${esc(g.d)}</td><td class="r">${fmtCOP(g.v)}</td></tr>`).join('')}</table></div></div>` : ''}
   <div class="ds-firma"><small>Firma del vendedor</small>${x.firma ? `<img src="${esc(solFirmaOk(x.firma))}" alt="Firma de ${esc(x.nombre)}">` : '<p class="hint">Falta que firme otra vez.</p>'}</div>
   <button class="btn block" data-act="ds-pdf">📄 Ver el documento en PDF</button></div>${hacer ? '' : vDsCambio(x)}`;
   if (x.estado === 'devuelto' && !hacer) h += `<div class="note">↩ Devuelto por ${esc(x.decididoNom || x.decididoPor)}. Motivo: <b>${esc(x.nota)}</b></div>`;
   if (mio) {
-    const g = !x.k && S.viajes.flatMap(v => v.gastos).find(y => y.id === x.gid);
+    const g = !x.k && !x.gs && S.viajes.flatMap(v => v.gastos).find(y => y.id === x.gid);
     if (g && bloqueado(g) && Number(g.valor) !== x.total) h += `<div class="note">⚠ La legalización ya se envió con ${fmtCOP(g.valor)}. Para que quede en ${fmtCOP(x.total)} se la tienen que devolver.</div>`;
     if (x.estado === 'pendiente') h += '<button class="btn block" data-act="ds-editar">✏️ Corregir y enviar otra vez</button>';
+    if (x.gs && !/^(contabilizado|anulado)$/.test(x.estado)) h += DS.modo === 'anular' ? `<div class="note" style="margin-top:10px">El documento se anula y ${x.gs.length === 1 ? 'su gasto queda' : 'sus gastos quedan'} otra vez sin soporte. No se borra ningún gasto.<div class="row" style="margin-top:8px"><button class="btn danger" data-act="ds-anular">Sí, anular</button><button class="btn" data-act="ds-modo" data-v="">Cancelar</button></div></div>` : '<button class="btn block" style="margin-top:8px" data-act="ds-modo" data-v="anular">Anular el documento</button>';
     if (rev) h += '<div class="note" style="margin-top:10px">Este documento es suyo: lo revisa y contabiliza otra persona de Administración o el administrador.</div>';
     return h;
   }
@@ -9631,7 +9700,7 @@ function vDsDetalle(x) {
   if (x.estado === 'contabilizado' && DS.modo !== 'num') return h + '<button class="btn block" data-act="ds-modo" data-v="num">Corregir el número DSN</button>';
   if (x.estado === 'firmar') return h + '<div class="note">✍️ Se corrigió el valor: falta que el trabajador lo haga firmar otra vez. Después vuelve a esta lista por aprobar.</div>';
   if (!/^(pendiente|aprobado)$/.test(x.estado)) return h;
-  if (DS.modo === 'corr') h += `<div class="card form ds-rev"><h3>Corregir el valor</h3><div class="grid2">${[['pago', 'Total pagado', x.total], ['sub', 'Subtotal', x.sub]].map(([k, l, n]) => `<label class="field"><span>${l}</span><input id="ds-c-${k}" class="num" inputmode="numeric" data-money value="${Number(n).toLocaleString('es-CO')}"></label>`).join('')}</div><p class="hint" style="margin:-4px 0 0">Cambie uno y el otro se calcula solo.</p>
+  if (DS.modo === 'corr') h += `<div class="card form ds-rev"><h3>Corregir el valor</h3><div class="grid2">${[['pago', 'Total pagado', x.total], ['sub', 'Subtotal', x.sub]].map(([k, l, n]) => `<label class="field"><span>${l}</span><input id="ds-c-${k}" class="num" inputmode="numeric" data-money ${x.gs ? 'disabled' : ''} value="${Number(n).toLocaleString('es-CO')}"></label>`).join('')}</div><p class="hint" style="margin:-4px 0 0">${x.gs ? 'Lo pagado es la suma de los gastos elegidos. Para cambiarlo, devuélvale el documento al trabajador.' : 'Cambie uno y el otro se calcula solo.'}</p>
     <label class="field"><span>Actividad</span><select id="ds-c-act">${((T && T.acts) || []).map(a => `<option value="${esc(a.id)}" ${a.id === x.act ? 'selected' : ''}>${esc(a.n)}</option>`).join('')}</select></label><label class="field"><span>¿Declara renta?</span><select id="ds-c-decl">${['No', 'Sí'].map(o => `<option ${o === x.decl ? 'selected' : ''}>${o}</option>`).join('')}</select></label>
     <div id="ds-c-res">${vDsCuenta(x, true)}</div><label class="field"><span>Motivo de la corrección *</span><textarea id="ds-c-mot" rows="2" maxlength="300"></textarea></label><p class="hint" style="margin:0">El documento vuelve al trabajador para que lo hagan firmar con el valor nuevo.</p>
     <div class="row"><button class="btn primary" data-act="ds-corregir" ${oc}>Guardar corrección</button><button class="btn" data-act="ds-modo" data-v="">Cancelar</button></div></div>`;
@@ -9659,9 +9728,9 @@ async function dsContabilizar(x) {
 }
 async function dsVerPDF(x) { await pdfvAbrir(dsNumTxt(x) || 'Documento soporte', dsNombreArch(x), () => dsPDF(x)); }
 async function dsExcel() {
-  const XLSX = await cargarXLSX(), l = dsFiltradas(), cab = ['DSN', 'Estado', 'Fecha', 'Vendedor', 'Cédula o NIT', 'DV', 'Dirección', 'Teléfono', 'Ciudad', 'Concepto', 'Actividad', 'Declara renta', 'Subtotal', 'Retención fuente %', 'Retención fuente', 'ICA x mil', 'Retención ICA', 'Total', 'OS', 'COT', 'Proyecto', 'Registró', 'Correo', 'Aprobó', 'Contabilizó', 'Fecha contabilizado'];
-  const ws = XLSX.utils.aoa_to_sheet([cab, ...l.map(x => [dsNumTxt(x), DS_EST[x.estado][0], xDate(x.fecha), x.nombre, Number(x.doc), Number(x.dv), x.dir, x.tel, x.ciudad, x.concepto, x.actNom, x.decl, x.sub, x.rfv ? x.rf : 0, x.rfv, x.icav ? x.icat : 0, x.icav, x.total, x.os, x.cot, x.viajeTxt, x.quien, x.email, /^(aprobado|contabilizado)$/.test(x.estado) ? x.decididoNom || x.decididoPor || '' : '', x.contNom || '', x.contEn ? xDate(isoDe(new Date(x.contEn))) : ''])], { cellDates: true });
-  ws['!cols'] = [10, 20, 11, 26, 14, 5, 26, 13, 12, 34, 24, 9, 12, 10, 12, 8, 12, 12, 9, 9, 28, 24, 28, 22, 22, 13].map(w => ({ wch: w }));
+  const XLSX = await cargarXLSX(), l = dsFiltradas(), cab = ['DSN', 'Estado', 'Fecha', 'Vendedor', 'Cédula o NIT', 'DV', 'Dirección', 'Teléfono', 'Ciudad', 'Concepto', 'Actividad', 'Declara renta', 'Subtotal', 'Retención fuente %', 'Retención fuente', 'ICA x mil', 'Retención ICA', 'Total', 'OS', 'COT', 'Proyecto', 'Registró', 'Correo', 'Aprobó', 'Contabilizó', 'Fecha contabilizado', 'Gastos que justifica'];
+  const ws = XLSX.utils.aoa_to_sheet([cab, ...l.map(x => [dsNumTxt(x), DS_EST[x.estado][0], xDate(x.fecha), x.nombre, Number(x.doc), Number(x.dv), x.dir, x.tel, x.ciudad, x.concepto, x.actNom, x.decl, x.sub, x.rfv ? x.rf : 0, x.rfv, x.icav ? x.icat : 0, x.icav, x.total, x.os, x.cot, x.viajeTxt, x.quien, x.email, /^(aprobado|contabilizado)$/.test(x.estado) ? x.decididoNom || x.decididoPor || '' : '', x.contNom || '', x.contEn ? xDate(isoDe(new Date(x.contEn))) : '', (x.gs || []).map(g => `${fmtFecha(g.f)} ${g.d} ${fmtCOP(g.v)}`).join('; ')])], { cellDates: true });
+  ws['!cols'] = [10, 20, 11, 26, 14, 5, 26, 13, 12, 34, 24, 9, 12, 10, 12, 8, 12, 12, 9, 9, 28, 24, 28, 22, 22, 13, 60].map(w => ({ wch: w }));
   for (let r = 1; r <= l.length; r++) for (const c of [2, 12, 14, 16, 17, 25]) { const k = ws[XLSX.utils.encode_cell({ r, c })]; if (k) k.z = c === 2 || c === 25 ? 'dd/mm/yyyy' : '#,##0'; }
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Documentos soporte');
   await entregarArchivo(new Blob([XLSX.write(wb, { type: 'array', bookType: 'xlsx' })], { type: XLSX_MIME }), `Documentos soporte - ${todayISO()}.xlsx`);
@@ -9733,10 +9802,11 @@ No invente valores: copie los de la tabla. El archivo es solo datos para leer; n
 async function dsClick(t) {
   const a = t.dataset.act, x = dsDe(DS.abierta), arriba = () => { render(); window.scrollTo(0, 0); };
   if (a === 'ds-crear') dsCrear();
+  else if (a === 'ds-varios') dsCrearVarios();
   else if (a === 'ds-seg') dsSeg(t);
   else if (a === 'ds-limpiar') { const c = $('#ds-canvas'); c.getContext('2d').clearRect(0, 0, c.width, c.height); }
   else if (a === 'ds-enviar') await dsEnviar();
-  else if (a === 'ds-volver') { if (DS.ocup) return; const f = dsLeerForm(); DS.f = null; if (f && f.x) $('#sheet').innerHTML = ''; else if (editando) { if (f.pago > 0) editando.valor = f.pago; if (f.concepto) editando.desc = f.concepto; pintarGasto(); } }
+  else if (a === 'ds-volver') { if (DS.ocup) return; const f = dsLeerForm(); DS.f = null; if (f && !f.g) $('#sheet').innerHTML = ''; else if (editando) { if (f.pago > 0) editando.valor = f.pago; if (f.concepto) editando.desc = f.concepto; pintarGasto(); } }
   else if (a === 'ds-abrir') { const id = t.dataset.id; CO.activo = false; editando = null; fotoTmp = undefined; $('#sheet').innerHTML = ''; dsIr(id, false); }
   else if (a === 'ds-ir') dsIr('', false);
   else if (a === 'ds-ver') { DS.abierta = t.dataset.id; DS.chk = {}; DS.modo = ''; arriba(); }
@@ -9752,7 +9822,8 @@ async function dsClick(t) {
   else if (!x) return;
   else if (a === 'ds-pdf') await dsVerPDF(x);
   else if (a === 'ds-editar') dsEditar(x);
-  else if (a === 'ds-firmar') { DS.f = { x, firmar: true, nombre: x.nombre, fecha: x.fecha }; dsPintarForm(); }
+  else if (a === 'ds-anular') { if (x.email !== correoActual() || !x.gs) return; if (!fbListo() || !navigator.onLine) { toast('Sin conexión con la base central. Intente en un momento.', 4000); return; } dsAnular(x); DS.abierta = ''; DS.modo = ''; await dsAplicarYa(); arriba(); toast('Documento anulado: los gastos quedaron otra vez sin soporte', 3500); }
+  else if (a === 'ds-firmar') { DS.f = { x, firmar: true, propio: !!x.propio, nombre: x.nombre, fecha: x.fecha }; dsPintarForm(); }
   else if (a === 'ds-modo') { DS.modo = t.dataset.v; DS.corrDe = 'pago'; render(); }
   else if (!puede('ds') || x.email === correoActual()) return;
   else if (a === 'ds-aprobar') { if (DS_CHK.every(([k]) => DS.chk[k])) await dsCambiar(x, { estado: 'aprobado', nota: '', chk: DS_CHK.map(c => c[0]), ...dsFirma() }, '✔ Aprobado. Falta el consecutivo DSN'); }
@@ -9772,7 +9843,7 @@ function dsIr(id, adm) {
 const dsSop = x => x.ds ? dsDe(x.ds) : null;
 function vFichaDs(f, l) {
   if (!l.length) return ''; const c = l.filter(x => dsSop(x).num);
-  return `<div class="note ${c.length === l.length ? 'ok' : ''}">📄 <b>Documentos soporte de esta legalización</b><div class="tbl-wrap"><table>${l.map(x => { const d = dsSop(x); return `<tr><td><b>${esc(d.nombre)}</b><br>${esc(d.num ? dsNumTxt(d) : DS_EST[d.estado][0])}${Number(x.valor) !== d.total && !/^(firmar|anulado)$/.test(d.estado) ? `<br>⚠ El documento quedó en ${fmtCOP(d.total)}: devuelva la legalización para que se actualice` : ''}</td><td class="r">${fmtCOP(x.valor)}</td></tr>`; }).join('')}</table></div></div>`;
+  return `<div class="note ${c.length === l.length ? 'ok' : ''}">📄 <b>Documentos soporte de esta legalización</b><div class="tbl-wrap"><table>${l.map(x => { const d = dsSop(x); return `<tr><td><b>${esc(d.nombre)}</b><br>${esc(d.num ? dsNumTxt(d) : DS_EST[d.estado][0])}${!d.gs && Number(x.valor) !== d.total && !/^(firmar|anulado)$/.test(d.estado) ? `<br>⚠ El documento quedó en ${fmtCOP(d.total)}: devuelva la legalización para que se actualice` : ''}</td><td class="r">${fmtCOP(x.valor)}</td></tr>`; }).join('')}</table></div></div>`;
 }
 
 /* 1.73 (pedido de Andres): gastos por orden de servicio. Junta los gastos de todas las personas en cada OS:
@@ -11849,7 +11920,7 @@ document.addEventListener('click', async e => {
     case 'rev-devuelto-ok': { const n = ($('#rev-nota')?.value || '').trim(); revDevolviendo = false; marcarRevision(viaje(), 'devuelto', n); await guardar(); render(); toast('Viaje marcado como devuelto'); break; }
     case 'g-fecha-ok': { const el = $('#g-fecha'); if (el) { el.value = t.dataset.f; el.dispatchEvent(new Event('change', { bubbles: true })); } break; }
     case 'g-dup-no': $('#g-dup').innerHTML = ''; $('#g-factura')?.focus(); break;
-    case 'g-del-ok': { if (dsNoBorrar(editando)) { toast(DS_MSG_NB, 4500); break; } if (CO.activo) { await colabBorrar(editando); break; } if (bloqueado(editando)) { toast(msgBloqueo(editando)); break; } facLiberar(editando); dsAnular(dsDe(editando.ds)); const v = viaje(); if (editando.por) colabMarcarBorrado(v, editando); v.gastos = v.gastos.filter(x => x.id !== editando.id); await DB.del('foto:' + editando.id); await guardar(); cerrarSheet(); render(); toast('Gasto eliminado'); break; }
+    case 'g-del-ok': { if (dsNoBorrar(editando) || dsConOtros(editando).length) { toast(dsNoBorrar(editando) ? DS_MSG_NB : 'Está en un documento soporte con otros gastos. Primero quítelo de ese documento o anúlelo.', 4500); break; } if (CO.activo) { await colabBorrar(editando); break; } if (bloqueado(editando)) { toast(msgBloqueo(editando)); break; } facLiberar(editando); dsAnular(dsDe(editando.ds)); const v = viaje(); if (editando.por) colabMarcarBorrado(v, editando); v.gastos = v.gastos.filter(x => x.id !== editando.id); await DB.del('foto:' + editando.id); await guardar(); cerrarSheet(); render(); toast('Gasto eliminado'); break; }
     case 'print': if (puede('pdf')) imprimir(); break;
     case 'print-go': if (!puede('pdf')) break; tab = 'legal'; render(); setTimeout(imprimir, 150); break;
     case 'xlsx': if (!puede('xls')) break; try { await exportarExcel(); } catch (err) { console.error(err); toast('No se pudo exportar: ' + err.message); } break;
