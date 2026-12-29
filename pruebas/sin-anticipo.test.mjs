@@ -57,6 +57,12 @@ t('queda abierto en su viaje', vl.activo && !vl.sheet);
 await pl.evaluate(() => { tab = 'inicio'; render(); }); await shot(pl, '1-luis-inicio');
 await pl.evaluate(() => { tab = 'legal'; render(); }); await shot(pl, '2-luis-legalizacion');
 t('Ana ve el costo total con lo de Luis', await espera(pa, id => { const c = costoDe(S.viajes.find(v => v.id === id)); return c && c.total === 578000; }, V1), JSON.stringify(await pa.evaluate(id => S.viajes.find(v => v.id === id).partes, V1)));
+// 1.97: Andres no veía el gasto de Sebastián: el total estaba solo en Legalizar y en la ventana de colaboradores
+const verTab = (p, x) => p.evaluate(x => { tab = x; render(); return $('#main').innerText.replace(/\s+/g, ' '); }, x);
+let vt = await verTab(pa, 'inicio'); t('Ana lo ve en Inicio', /Costo total del proyecto/i.test(vt) && /578\.000/.test(vt) && /Luis Pérez \$ ?38\.000/.test(vt), vt.slice(0, 400)); await shot(pa, '7-ana-inicio');
+vt = await verTab(pa, 'gastos'); t('…en Gastos, con la factura de Luis', /De los colaboradores/i.test(vt) && /Restaurante El Paso/.test(vt) && /FE-991/.test(vt) && /578\.000/.test(vt), vt.slice(0, 500)); await shot(pa, '8-ana-gastos');
+vt = await verTab(pa, 'resumen'); t('…y en Resumen', /578\.000/.test(vt)); await shot(pa, '9-ana-resumen');
+vt = await verTab(pl, 'inicio'); t('a Luis no le sale costo total en lo suyo', !/Costo total/i.test(vt));
 const va = await pa.evaluate(id => { const v = S.viajes.find(x => x.id === id); return { n: v.gastos.length, saldo: indicadores(v).saldo, arch: nombreArchivoViaje(v), carp: carpetaProyecto(v) }; }, V1);
 t('el gasto de Luis no entra en la cuenta de Ana ni en su saldo', va.n === 1 && va.saldo === -540000, JSON.stringify(va));
 t('misma carpeta de Drive; el archivo de Luis lleva su nombre y el de Ana queda igual', va.carp === vl.carp && vl.arch === va.arch + ' - Luis Pérez' && !/Ana/.test(va.arch), va.arch + ' | ' + vl.arch);
@@ -125,8 +131,9 @@ t('ningún gasto queda en dos cuentas (reportes y Gastos por OS)', Object.keys(v
 
 console.log('\n8. Eliminar un gasto y reglas');
 const V3 = await nuevoDe(pa, { ...base, cot: '70-1', cliente: 'Bime', gastos: [] }), K3 = ANA + '__' + V3; await espera(pl, k => CO.lista[k] && esSeparado(CO.lista[k]), K3);
-await gastoLuis(K3, 10000, 'Peaje', 'P-101'); await espera(pl, k => !!propioDe(k), K3); await gastoLuis(K3, 7000, 'Peaje Dos', 'P-102');
+await gastoLuis(K3, 10000, 'Peaje', 'P-101'); await espera(pl, k => !!propioDe(k), K3); await pa.evaluate(id => { S.activo = id; tab = 'inicio'; render(); abrirColabGestion(); }, V3); await gastoLuis(K3, 7000, 'Peaje Dos', 'P-102');
 t('Luis suma otro gasto', await espera(pa, id => S.viajes.find(v => v.id === id).partes?.[0]?.emp === 17000, V3));
+await pa.evaluate(() => cerrarSheet()); t('si llegó con una ventana abierta, Ana lo ve al cerrarla', await espera(pa, () => /17\.000/.test($('#main').innerText), null, 9000));
 t('…y le queda en su viaje', await espera(pl, k => propioDe(k).gastos.length === 2, K3));
 await duerme(3000); await pl.evaluate(async k => { const v = propioDe(k); v.gastos = v.gastos.filter(g => g.factura !== 'P-102'); await guardar(); }, K3);
 t('si lo elimina, sale del costo total y no vuelve', await espera(pa, id => S.viajes.find(v => v.id === id).partes?.[0]?.emp === 10000, V3) && (await duerme(6000), await pl.evaluate(k => propioDe(k).gastos.length === 1, K3)), JSON.stringify(await pl.evaluate(k => ({ tiene: propioDe(k).gastos.map(g => [g.id, g.factura]), copia: Object.entries(CO.mias[k] || {}).map(([i, a]) => [i, a.x, (FBX.recs['g:' + i] || {}).x, SM.del['g:' + i]]), pend: SM.pendiente }), K3)));

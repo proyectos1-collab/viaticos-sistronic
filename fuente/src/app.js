@@ -687,7 +687,7 @@ function vInicio(v) {
   const ult = [...v.gastos].sort((a, b) => (b.fecha || '').localeCompare(a.fecha || '')).slice(0, esPC() ? 7 : 3), bloq = viajeBloqueado(v);
   const tarjetas = [
     `<div class="tj hero ${I.saldo < 0 ? 'neg' : ''}"><div class="l">Saldo disponible</div><div class="v num">${fmtCOP(I.saldo)}</div><div class="meter"><i style="width:${pct}%"></i></div><div class="f"><span>Anticipo ${fmtCOP(I.anticipo)}</span><span>${fmtPct(I.ejecutado)} usado</span></div>${I.usado ? `<div class="f usado-l">↪ ${fmtCOP(I.usado)} usado en otros proyectos</div>` : ''}${vCruceL(I)}</div>`,
-    `<div class="tj"><div class="l">Total gastado en este viaje</div><div class="v num">${fmtCOP(I.total)}</div><div class="f"><span>Empleado <b class="num">${fmtCOP(I.gastado)}</b></span><span>Sistronic <b class="num">${fmtCOP(I.sistronic)}</b></span></div><div class="f"><span>${conValor(v).length} gastos · ${diasServicio(v) || 0} días</span></div>${(ct => ct ? `<div class="f"><span>👥 Costo total con colaboradores <b class="num">${fmtCOP(ct.total)}</b></span></div>` : '')(costoDe(v))}</div>`,
+    `<div class="tj"><div class="l">Total gastado en este viaje</div><div class="v num">${fmtCOP(I.total)}</div><div class="f"><span>Empleado <b class="num">${fmtCOP(I.gastado)}</b></span><span>Sistronic <b class="num">${fmtCOP(I.sistronic)}</b></span></div><div class="f"><span>${conValor(v).length} gastos · ${diasServicio(v) || 0} días</span></div></div>`,
     `<div class="tj ${I.pendiente ? 'warn' : ''}"><div class="l">Pendiente de soporte</div><div class="v num">${fmtCOP(I.pendiente)}</div><div class="f"><span>Con soporte <b class="num">${fmtCOP(I.conSoporte)}</b></span></div><div class="f"><span>${I.pendiente ? 'Agregue el N° de factura o comprobante de esos gastos' : '✔ Todo tiene soporte'}</span></div></div>`,
     `<div class="tj"><div class="l">Sus viajes y servicios en curso (${abiertos.length})</div><div class="v num ${ant - con < 0 ? 'neg' : ''}">${fmtCOP(ant - con)}</div><div class="f"><span>Anticipos <b class="num">${fmtCOP(ant)}</b></span><span>Consumido <b class="num">${fmtCOP(con)}</b></span></div><div class="f"><span>Sin contar los enviados a revisión ni los aprobados</span></div></div>`];
   const qa = (act, ic, l, cls = '') => `<button class="qa-b ${cls}" data-act="${act}"><i>${ic}</i><span>${l}</span></button>`;
@@ -711,6 +711,7 @@ function vSaldos(v, I, ant, con, cruAb = 0) {
     <div class="tj hero ${I.saldo < 0 ? 'neg' : ''}"><div class="l">Saldo disponible</div><div class="v num">${fmtCOP(I.saldo)}</div><div class="meter"><i style="width:${pct}%"></i></div><div class="f"><span>Anticipo ${fmtCOP(I.anticipo)}</span><span>${fmtPct(I.ejecutado)} usado</span></div>${I.usado ? `<div class="f usado-l">↪ ${fmtCOP(I.usado)} usado en otros proyectos</div>` : ''}${vCruceL(I)}</div>
     <div class="sal-lista">
       ${fila('Gastado en este viaje', `Empleado ${nw(I.gastado)} · Sistronic ${nw(I.sistronic)}`, I.total)}
+      ${(ct => ct ? fila('👥 ' + costoTit(v), ct.filas.map(f => `${esc(f.propia ? 'Usted' : f.nombre)} ${nw(f.emp + f.sis)}`).join(' · '), ct.total) : '')(costoDe(v))}
       ${fila(I.pendiente ? '⚠️ Pendiente de soporte' : '✔ Pendiente de soporte', I.pendiente ? 'Falta el N° de factura o comprobante, o el soporte' : 'Todo tiene soporte', I.pendiente, I.pendiente ? 'warn' : '')}
     </div>
     <h2 class="sal-tit">Todos sus viajes</h2>
@@ -1168,7 +1169,7 @@ function vGastos(v) {
     <div><div class="l">Sistronic</div><div class="v num">${fmtCOP(I.sistronic)}</div></div>
     <div class="${I.pendiente ? 'warn' : ''}"><div class="l">Sin soporte</div><div class="v num">${fmtCOP(I.pendiente)}</div></div>
   </div>`;
-  if (!v.gastos.length) return h + `<div class="empty">Todavía no hay gastos en este viaje.<br>Toque <b>Registrar</b> para agregar el primero.</div>`;
+  if (!v.gastos.length) return h + `<div class="empty">Todavía no hay gastos en este viaje.<br>Toque <b>Registrar</b> para agregar el primero.</div>` + vGastosColab(v);
   const porOS = esServ(v) && vistaGastos === 'os';
   const nPend = v.gastos.filter(g => estado(g) === 'PENDIENTE').length, nSis = v.gastos.filter(g => estado(g) === 'PAGADO POR SISTRONIC').length;
   if (filtroG === 'pend' && !nPend || filtroG === 'sis' && !nSis) filtroG = 'todos';
@@ -1192,7 +1193,7 @@ function vGastos(v) {
       <span class="s">${fechaMala(g.fecha, v) ? '⛔ Revise la fecha · ' : fueraDeMes(g, viajeDeGasto(g) || v) ? '<b class="fuera-txt">⛔ Fuera del mes</b> · ' : ''}${esServ(v) ? (porOS ? fmtFecha(g.fecha) + ' · ' : (g.os ? 'OS ' + esc(g.os) + ' · ' : '⚠ Sin OS · ')) : visVarias(v) ? (empTxt(g, v) ? '🤝 ' + esc(empTxt(g, v)) : '⚠ Sin empresa') + ' · ' : ''}${esc(g.desc || g.concepto)}${rodNota(g)}${g.factura ? ' · Fact. ' + esc(g.factura) : ''}${g.foto ? ' · 📷' : ''}${g.por ? ' · 👥 ' + esc(porNombre(g)) : ''}${g.corte && corteDeGasto(g) ? ' · 🔒 Corte ' + corteDeGasto(g).n : ''}</span><span class="chip ${chipClass(e)}">${e === 'PAGADO POR SISTRONIC' ? 'SISTRONIC' : e}</span>
     ${trasVale(g, viajeDeGasto(g)) ? `<span class="s ant-de" style="grid-column:1/-1">${esc(textoAntDe(g))}</span>` : ''}</button>`;
   }
-  return h + '</div>';
+  return h + '</div>' + vGastosColab(v);
 }
 
 /* Estado de revisión del viaje */
@@ -1309,8 +1310,8 @@ function resProveedores(R) {
 function vResumen(v) {
   if (RES.vid !== v.id) Object.assign(RES, { vid: v.id, pag: '', cat: '', dia: '', provTodos: false });
   const R = resumen(v), gs = conValor(v);
-  if (!gs.length) return `${resAnticipo(v, R, gs)}<div class="empty">Todavía no hay gastos en este viaje.<br>Cuando registre gastos, aquí verá en qué se gastó y cuánto le queda.</div>`;
-  return `<div class="rs">${resAnticipo(v, R, gs)}${resAvisos(v, R, gs)}${resCategorias(v, R, gs)}${resDias(v, R, gs)}${resProveedores(R)}</div>`;
+  if (!gs.length) return `${resAnticipo(v, R, gs)}<div class="empty">Todavía no hay gastos en este viaje.<br>Cuando registre gastos, aquí verá en qué se gastó y cuánto le queda.</div>${vCosto(costoDe(v), costoTit(v))}`;
+  return `<div class="rs">${resAnticipo(v, R, gs)}${resAvisos(v, R, gs)}${resCategorias(v, R, gs)}${resDias(v, R, gs)}${resProveedores(R)}</div>${vCosto(costoDe(v), costoTit(v))}`;
 }
 
 function vFacturas(v) {
@@ -6195,7 +6196,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '1.96 (28/12/2026)';
+const APP_VERSION = '1.97 (29/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -7472,6 +7473,7 @@ function colabRefrescar(k) {
 // Responsable: publica sus viajes con colaboradores y trae los gastos que ellos registran
 setInterval(() => { try { colabRevisar(); } catch (e) { console.error(e); } }, 5000);
 function colabRevisar() {
+  if (COP.pinta && S && !editando && !hojaAbierta() && !escribiendo()) { COP.pinta = false; render(); } // 1.97: llegó algo con una ventana abierta: se ve al cerrarla
   if (!fbListo() || !S || !FBX.email || FBX.email !== correoActual()) return;
   const M = FBX.M, quiero = new Set(), sal = new Set();
   for (const v of S.viajes) {
@@ -7800,7 +7802,7 @@ async function colabAparteRevisar(v, k) {
   }
   const ps = partesCalc(v, k);
   if (canon(ps) !== canon(v.partes || [])) { v.partes = ps; cambio = true; }
-  if (cambio) { await guardar(); colabPublicar(v, k); if (!editando && !hojaAbierta() && !escribiendo()) render(); else if (colabGestionAbierta()) colabGestionAlDia(); }
+  if (cambio) { await guardar(); colabPublicar(v, k); if (!editando && !hojaAbierta() && !escribiendo()) render(); else { COP.pinta = true; if (colabGestionAbierta()) colabGestionAlDia(); } }
 }
 const conTopeE = (pr, ms) => Promise.race([pr, new Promise((r, j) => setTimeout(() => j(new Error('sin respuesta del servidor')), ms))]);
 function partesCalc(v, k) {
@@ -7955,6 +7957,16 @@ const costoTit = d => 'Costo total del ' + (d && d.tipo === 'visita' ? 'servicio
 function vCosto(ct, tit) {
   if (!ct) return '';
   return `<div class="costo"><h2>${esc(tit || 'Costo total del proyecto')}</h2><div class="tbl-wrap"><table><tr><th>Persona</th><th>Legalización</th><th class="r">Gastos</th><th class="r">Valor</th></tr>${ct.filas.map(f => `<tr><td>${esc(f.nombre)}</td><td>${esc(parteTxt(f))}</td><td class="r">${f.n}</td><td class="r">${fmtCOP(f.emp + f.sis)}</td></tr>`).join('')}<tr class="tot"><td colspan="3"><b>Total</b></td><td class="r"><b>${fmtCOP(ct.total)}</b></td></tr></table></div><p class="hint" style="margin:6px 0 12px">Informativo: a cada persona se le paga solo lo suyo, con su propia legalización.${ct.sis ? ` Incluye ${fmtCOP(ct.sis)} pagados por Sistronic.` : ''}</p></div>`;
+}
+/* 1.97: en Gastos, quien creó el viaje ve lo que registraron los demás. No suma a lo suyo: cada persona lo legaliza aparte */
+function vGastosColab(v) {
+  const ct = costoDe(v); if (!ct) return '';
+  const sn = Object.entries(COP.sn[correoActual() + '__' + v.id] || {}).filter(([, a]) => !a.x && a.j), suyo = ct.filas[0].emp + ct.filas[0].sis;
+  const de = e => sn.filter(([, a]) => a.por === e).map(([id, a]) => { try { return { ...JSON.parse(a.j), id }; } catch { return null; } }).filter(Boolean);
+  const item = g => `<div class="item co-ajeno"><span class="t">${esc(g.sub || g.concepto || 'Gasto')}${g.proveedor ? ' · ' + esc(g.proveedor) : ''}</span><span class="a num">${fmtCOP(g.valor)}</span><span class="s" style="grid-column:1/-1">${fmtDia(g.fecha)}${g.factura ? ' · Fact. ' + esc(g.factura) : ' · sin factura'}</span></div>`;
+  return `<div class="g-colab"><div class="sec-h"><h2>De los colaboradores</h2></div><p class="hint">Cada persona legaliza y cobra lo suyo. Aquí solo se ven.</p>
+  <div class="list">${ct.filas.filter(f => !f.propia).map(f => `<div class="day"><span>👥 ${esc(f.nombre)} · ${esc(parteTxt(f))}</span><span class="num">${fmtCOP(f.emp + f.sis)}</span></div>${coPorFecha(de(f.e)).map(item).join('')}`).join('')}</div>
+  <div class="saldosB"><div class="sal-lista"><div class="sal-fila"><span>${costoTit(v)}<small>Lo suyo ${fmtCOP(suyo)} · Colaboradores ${fmtCOP(ct.total - suyo)}</small></span><b class="num">${fmtCOP(ct.total)}</b></div></div></div></div>`;
 }
 const costoLinea = ct => `Costo total del proyecto: ${fmtCOP(ct.total)} = ${ct.filas.map(f => `${f.nombre} ${fmtCOP(f.emp + f.sis)}${f.propia ? '' : ' (' + parteTxt(f) + ')'}`).join(' + ')}. Informativo: cada persona cobra lo suyo con su propia legalización.`;
 /* Lo escribe en el Excel: cuadro en la hoja Resumen (debajo de la gráfica) y una línea en el FO-AD-03 (fila 19). Sirve para el Excel nuevo y
