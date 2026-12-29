@@ -42,13 +42,16 @@ t('Administración guarda la tabla del año', await espera(ana, () => /Guardada\
 const C = await ju.evaluate(y => { const T = dsTablaDe(y), c = (...a) => { const r = dsCalc(T, ...a); return [r.rfv, r.icav, r.total].join(); }; return [c('servicios', 'No', 150000, 'Yumbo'), c('servicios', 'Sí', 150000, 'Yumbo'), c('servicios', 'No', 104999, 'Yumbo'), c('servicios', 'No', 105000, ''), c('honorarios', 'No', 100000, 'YUMBO '), c('honorarios', 'No', 100000, 'Cali'), c('compras', 'No', 500000, 'Yumbo'), c('compras', 'No', 524000, 'Yumbo')]; }, hoy);
 t('calcula por actividad, base mínima, declarante e ICA del municipio', JSON.stringify(C) === JSON.stringify(['9000,0,141000', '6000,0,144000', '0,0,104999', '6300,0,98700', '10000,966,89034', '10000,0,90000', '0,0,500000', '18340,0,505660']), JSON.stringify(C));
 
+const P = await ju.evaluate(y => { const T = dsTablaDe(y), c = (...a) => { const r = dsDesdePago(T, ...a); return [r.sub, r.total].join(); }; let mal = 0; for (const a of T.acts) for (const d of ['No', 'Sí']) for (const l of ['Yumbo', 'Cali']) for (let n = 1; n < 1200000; n += 1009) if (dsDesdePago(T, a.id, d, n, l).total !== n) mal++; return [mal, c('servicios', 'No', 141000, 'Yumbo'), c('servicios', 'Sí', 144000, 'Yumbo'), c('honorarios', 'No', 89034, 'Yumbo'), c('servicios', 'No', 60000, 'Yumbo'), c('servicios', 'No', 100000, 'Yumbo'), c('compras', 'No', 505660, 'Yumbo')]; }, hoy);
+t('de lo pagado devuelve el subtotal exacto, con cualquier valor', JSON.stringify(P) === JSON.stringify([0, '150000,141000', '150000,144000', '100000,89034', '60000,60000', '100000,100000', '505660,505660']), JSON.stringify(P));
+
 console.log('El trabajador lo llena');
 await ju.evaluate(() => $('.ds-crear').scrollIntoView({ block: 'center' })); await foto(ju, '2-boton-en-registrar-gasto', '.ds-crear');
 await ju.click('[data-act="ds-crear"]');
 t('a su nombre se llena con su perfil', await ju.inputValue('#ds-nombre') === 'Juan Prueba' && await ju.inputValue('#ds-doc') === '16234567' && await ju.inputValue('#ds-ciudad') === 'Yumbo');
 await ju.click('#ds-enviar'); t('pide lo que falta', /dirección/.test(await txt(ju, '#toast')) && !(await ju.evaluate(() => Object.keys(DS.docs).length)));
-await ju.fill('#ds-dir', 'Calle 5 # 10-20'); await ju.fill('#ds-tel', '3000000000'); await ju.fill('#ds-concepto', 'Descargue de tableros'); await ju.selectOption('#ds-act', 'servicios'); await ju.click('[data-k="decl"][data-v="No"]'); await ju.fill('#ds-sub', '150000');
-await ju.waitForTimeout(80); t('muestra retención y total a pagar', /Retención en la fuente 6 %\s*- \$ 9\.000/.test(await txt(ju, '#ds-res')) && /Total a pagar\s*\$ 141\.000/.test(await txt(ju, '#ds-res')), await txt(ju, '#ds-res'));
+await ju.fill('#ds-dir', 'Calle 5 # 10-20'); await ju.fill('#ds-tel', '3000000000'); await ju.fill('#ds-concepto', 'Descargue de tableros'); await ju.selectOption('#ds-act', 'servicios'); await ju.click('[data-k="decl"][data-v="No"]'); await ju.fill('#ds-pago', '141000');
+await ju.waitForTimeout(80); t('de lo pagado saca el subtotal y la retención', /Subtotal\s*\$ 150\.000/.test(await txt(ju, '#ds-res')) && /Retención en la fuente 6 %\s*- \$ 9\.000/.test(await txt(ju, '#ds-res')) && /Total pagado\s*\$ 141\.000/.test(await txt(ju, '#ds-res')), await txt(ju, '#ds-res'));
 await ju.click('#ds-enviar'); t('sin firma no se envía', /Falta la firma/.test(await txt(ju, '#toast')));
 await firmar(ju); if (OUT) { await ju.evaluate(() => { $('#ds-form').scrollTop = 0; }); await foto(ju, '3-formulario'); await foto(ju, '4-calculo-y-firma', '#ds-enviar'); }
 await ju.click('#ds-enviar');
@@ -58,9 +61,9 @@ await ju.fill('#g-obs', 'nota'); await ju.click('#g-form button[type="submit"]')
 
 console.log('Otra persona');
 await ju.evaluate(() => { tab = 'gastos'; render(); abrirGasto(); }); await ju.click('[data-act="ds-crear"]'); t('la segunda vez ya trae dirección y teléfono', await ju.inputValue('#ds-dir') === 'Calle 5 # 10-20' && await ju.inputValue('#ds-tel') === '3000000000');
-const llenar = async (p, d) => { for (const k of ['doc', 'nombre', 'dir', 'tel', 'ciudad', 'concepto', 'sub']) if (d[k]) await p.fill('#ds-' + k, d[k]); await p.selectOption('#ds-act', d.act); if (d.decl) await p.click(`#ds-form [data-k="decl"][data-v="${d.decl}"]`); await firmar(p); await p.click('#ds-enviar'); };
+const llenar = async (p, d) => { for (const k of ['doc', 'nombre', 'dir', 'tel', 'ciudad', 'concepto', 'pago']) if (d[k]) await p.fill('#ds-' + k, d[k]); await p.selectOption('#ds-act', d.act); if (d.decl) await p.click(`#ds-form [data-k="decl"][data-v="${d.decl}"]`); await firmar(p); await p.click('#ds-enviar'); };
 await ju.click('[data-k="propio"][data-v=""]'); t('los datos quedan en blanco', await ju.inputValue('#ds-nombre') === '');
-await llenar(ju, { doc: '31456789', nombre: 'Marta Díaz', dir: 'Cra 3 # 4-5', tel: '3111111111', ciudad: 'Yumbo', concepto: 'Lavado de uniformes', act: 'servicios', decl: 'No', sub: '60000' }); await espera(ju, () => S.viajes[0].gastos.length === 2 && !DS.f && !editando);
+await llenar(ju, { doc: '31456789', nombre: 'Marta Díaz', dir: 'Cra 3 # 4-5', tel: '3111111111', ciudad: 'Yumbo', concepto: 'Lavado de uniformes', act: 'servicios', decl: 'No', pago: '60000' }); await espera(ju, () => S.viajes[0].gastos.length === 2 && !DS.f && !editando);
 await ju.evaluate(() => { tab = 'gastos'; render(); abrirGasto(); }); await ju.click('[data-act="ds-crear"]'); await ju.click('[data-k="propio"][data-v=""]'); await ju.fill('#ds-doc', '31456789');
 t('la próxima vez se llena sola con la cédula', await ju.inputValue('#ds-nombre') === 'Marta Díaz' && await ju.inputValue('#ds-dir') === 'Cra 3 # 4-5'); await ju.click('#ds-form .x'); t('se puede volver al gasto', await ju.locator('#g-form').count() === 1); await ju.evaluate(() => cerrarSheet());
 
@@ -69,7 +72,9 @@ await espera(ana, () => Object.keys(DS.docs).length === 2); await ana.evaluate((
 const id = n => ana.evaluate(n => Object.values(DS.docs).find(x => x.nombre === n)._id, n), ID = await id('Juan Prueba'), ID2 = await id('Marta Díaz');
 await ana.click(`[data-act="ds-ver"][data-id="${ID}"]`); t('Aprobar está apagado sin la lista de chequeo', await ana.isDisabled('#ds-aprobar')); await foto(ana, '6-revisar');
 for (const c of await ana.locator('[data-dschk]').all()) await c.check(); t('con todo marcado se activa', await ana.isEnabled('#ds-aprobar')); await foto(ana, '7-lista-de-chequeo', '#ds-aprobar');
-await ana.click('[data-act="ds-modo"][data-v="corr"]'); await ana.fill('#ds-c-sub', '200000'); await ana.waitForTimeout(80); t('al corregir recalcula', /\$ 188\.000/.test(await txt(ana, '#ds-c-res')), await txt(ana, '#ds-c-res'));
+await ana.click('[data-act="ds-modo"][data-v="corr"]'); await ana.fill('#ds-c-sub', '200000'); await ana.waitForTimeout(80); t('al corregir el subtotal calcula lo pagado', await ana.inputValue('#ds-c-pago') === '188.000' && /\$ 188\.000/.test(await txt(ana, '#ds-c-res')), await txt(ana, '#ds-c-res'));
+await ana.fill('#ds-c-pago', '141000'); await ana.selectOption('#ds-c-act', 'honorarios'); await ana.waitForTimeout(80); t('al cambiar la actividad lo pagado no cambia y el subtotal sí', await ana.inputValue('#ds-c-pago') === '141.000' && await ana.evaluate(() => { const c = dsCorrCalc(dsDe(DS.abierta)); return c.total === 141000 && c.sub > 156000 && $('#ds-c-sub').value === c.sub.toLocaleString('es-CO'); }), await txt(ana, '#ds-c-res'));
+await ana.selectOption('#ds-c-act', 'servicios'); await ana.fill('#ds-c-sub', '200000'); await ana.waitForTimeout(80);
 await ana.click('[data-act="ds-corregir"]'); t('el motivo es obligatorio', /motivo/.test(await txt(ana, '#toast'))); await ana.fill('#ds-c-mot', 'El acuerdo fue por 200.000'); await foto(ana, '8-corregir-subtotal', '#ds-c-mot'); await ana.click('[data-act="ds-corregir"]');
 t('vuelve al trabajador para firmar', await espera(ju, i => DS.docs[i].estado === 'firmar', ID) && await ju.evaluate(i => DS.docs[i].corr.antes.sub === 150000 && DS.docs[i].corr.por.startsWith('administracion'), ID));
 await ju.evaluate(i => dsIr(i, false), ID); await foto(ju, '9-firmar-otra-vez'); await ju.click('[data-act="ds-firmar"]'); await firmar(ju); await ju.click('#ds-enviar');
@@ -94,7 +99,7 @@ t('y quien revisa la legalización lo ve', /DSN-502/.test(await ana.evaluate(i =
 await ju.evaluate(async () => { S.viajes[0].revision = null; await guardar(); abrirGasto(S.viajes[0].gastos[0].id); }); await ju.click('[data-act="g-del"]'); await ju.click('[data-act="g-del-ok"]'); t('un gasto contabilizado no se elimina', await ju.evaluate(() => S.viajes[0].gastos.length === 2)); await ju.evaluate(() => cerrarSheet());
 
 console.log('Devolver, borrar y Excel');
-await ju.evaluate(() => { tab = 'gastos'; render(); abrirGasto(); }); await ju.click('[data-act="ds-crear"]'); await ju.click('[data-k="propio"][data-v=""]'); await llenar(ju, { doc: '94555666', nombre: 'Luis Gómez', dir: 'Cra 9 # 1-2', tel: '3222222222', ciudad: 'Cali', concepto: 'Transporte de equipos', act: 'carga', decl: 'No', sub: '110000' });
+await ju.evaluate(() => { tab = 'gastos'; render(); abrirGasto(); }); await ju.click('[data-act="ds-crear"]'); await ju.click('[data-k="propio"][data-v=""]'); await llenar(ju, { doc: '94555666', nombre: 'Luis Gómez', dir: 'Cra 9 # 1-2', tel: '3222222222', ciudad: 'Cali', concepto: 'Transporte de equipos', act: 'carga', decl: 'No', pago: '108900' });
 await espera(ana, () => Object.keys(DS.docs).length === 3); const ID3 = await id('Luis Gómez'); await ana.evaluate(i => dsIr(i, true), ID3); await ana.click('[data-act="ds-modo"][data-v="dev"]'); await ana.fill('#ds-nota', 'La cédula no coincide'); await ana.click('[data-act="ds-devolver"]');
 t('al devolver le llega el motivo', await espera(ju, i => DS.docs[i].estado === 'devuelto' && DS.docs[i].nota === 'La cédula no coincide', ID3)); await ju.evaluate(i => dsIr(i, false), ID3); await ju.click('[data-act="ds-editar"]'); await ju.fill('#ds-doc', '94555667'); await firmar(ju); await ju.click('#ds-enviar');
 t('lo corrige y vuelve a quedar por aprobar', await espera(ana, i => DS.docs[i].estado === 'pendiente' && DS.docs[i].doc === '94555667', ID3) && await espera(ju, i => S.viajes[0].gastos.find(g => g.ds === i).nit === '94555667', ID3));
@@ -113,7 +118,7 @@ console.log('Colaborador en el viaje de otro');
 const lu = await abrir(LU, 'Lucía Prueba');
 await libre(async d => { await setDoc(doc(d, 'colab', JU + '__vC'), { email: JU, nombre: 'Juan Prueba', vid: 'vC', cliente: 'Lafrancol', servicio: 'X', cot: '1-1', os: '3300', ciudad: 'Yumbo', inicio: AN + '-01-01', fin: AN + '-12-31', colab: [LU], agregado: {}, estado: 'abierto', separados: [], resumen: [], mod: 1 }); });
 await espera(lu, k => !!CO.lista[k], JU + '__vC'); await lu.evaluate(k => { S.perfil = { trabajador: 'Lucía Prueba', cedula: '29111222', lugar: 'Yumbo' }; colabPreparar(k); abrirGasto(); }, JU + '__vC'); await lu.click('[data-act="ds-crear"]');
-await llenar(lu, { dir: 'Calle 1', tel: '3333333333', concepto: 'Aseo del sitio', act: 'servicios', decl: 'No', sub: '200000' });
+await llenar(lu, { dir: 'Calle 1', tel: '3333333333', concepto: 'Aseo del sitio', act: 'servicios', decl: 'No', pago: '188000' });
 t('queda en el viaje del responsable', await espera(lu, k => Object.values(CO.mias[k] || {}).some(a => /DS en trámite/.test(a.j) && JSON.parse(a.j).valor === 188000), JU + '__vC')); const ID4 = await lu.evaluate(() => Object.keys(DS.docs)[0]);
 t('y el responsable ve ese documento', await espera(ju, i => !!DS.docs[i] && DS.docs[i].quien === 'Lucía Prueba', ID4), await ju.evaluate(i => JSON.stringify([i, Object.keys(DS.docs), DS.error]), ID4));
 

@@ -8240,10 +8240,10 @@ async function gastosExcel(fs, G, por, periodo, archivo) {
 }
 /* 1.98 (pedido de Andres): documento soporte (DSN) para los gastos sin factura, con el formato "00 V2 FORMATO DOCUM SOPORTE".
    La persona lo llena desde Registrar gasto; la retención en la fuente y el ICA salen de la tabla del año (config/retenciones), que cargan
-   Administración o el administrador; Administración lo revisa con lista de chequeo, puede corregir el subtotal (vuelve a firmar) y le pone el
+   Administración o el administrador; Administración lo revisa con lista de chequeo, puede corregir lo pagado o el subtotal (vuelve a firmar) y le pone el
    consecutivo DSN: ahí queda Contabilizado y el gasto cuenta como soportado. La transmisión a la DIAN la sigue haciendo Contabilidad.
    docsoporte/{correo__id}: estado pendiente | aprobado | contabilizado | devuelto | firmar | anulado. dsn/{número}: para que ninguno se repita. */
-const DS = { docs: {}, listo: false, error: '', tabla: null, tablaLista: false, f: null, abierta: '', ver: '', q: '', est: '', chk: {}, modo: '', ocup: false, tab: null };
+const DS = { docs: {}, listo: false, error: '', tabla: null, tablaLista: false, f: null, abierta: '', ver: '', q: '', est: '', chk: {}, modo: '', corrDe: 'pago', ocup: false, tab: null };
 const DS_EST = { pendiente: ['Por aprobar', 'st-PENDIENTE'], aprobado: ['Aprobado, falta DSN', 'st-SIS'], contabilizado: ['Contabilizado', 'st-LEGALIZADO'], devuelto: ['Devuelto', 'st-PENDIENTE'], firmar: ['Falta firmar otra vez', 'st-PENDIENTE'], anulado: ['Anulado', 'st-SIS'] };
 const DS_CHK = [['datos', 'Datos y cédula del vendedor'], ['act', 'Actividad y porcentaje correctos'], ['valor', 'Valor y retenciones correctos'], ['firma', 'Firma del vendedor']];
 const DSN_DEF = { pref: 'DSN', desde: 501, hasta: 1000, fecha: '2025-11-27', vence: '2027-11-27', aut: '18764102197939' };
@@ -8279,11 +8279,18 @@ function dsCalc(T, act, decl, sub, lugar) {
   }
   r.total = sub - r.rfv - r.icav; return r;
 }
+/* Al vendedor siempre se le paga el total (pedido de Andres): se escribe lo pagado y de ahí sale el subtotal; 141.000 al 6 % da 150.000.
+   Se prueba con y sin cada retención (por las bases mínimas) y queda el menor subtotal cuyo total es exactamente lo pagado. */
+function dsDesdePago(T, act, decl, pago, lugar) {
+  pago = Math.round(Number(pago) || 0); const cal = n => dsCalc(T, act, decl, n, lugar), g = cal(1e9), rf = g.rf / 100, ic = g.icat / 1000; if (!(pago > 0)) return cal(0);
+  const l = []; for (const q of [0, ic, rf, rf + ic]) { const x = pago / (1 - q), m = Math.round(x), c = [m, m - 1, m + 1, m - 2, m + 2].filter(n => n > 0 && cal(n).total === pago).sort((a, b) => (a % 100 ? 1 : 0) - (b % 100 ? 1 : 0) || Math.abs(a - x) - Math.abs(b - x))[0]; if (c) l.push(c); }
+  return cal(l.length ? Math.min(...l) : pago);
+}
 function vDsCuenta(c, tabla) {
   return `<div class="ds-cta"><div class="rod-li"><span>Subtotal</span><b class="num">${fmtCOP(c.sub)}</b></div>
     <div class="rod-li"><span>Retención en la fuente ${c.rfv ? pct(c.rf) + ' %' : ''}</span><b class="num">${c.rfv ? '- ' : ''}${fmtCOP(c.rfv)}</b></div>
     <div class="rod-li"><span>Retención ICA ${c.icav ? `${esc(c.icam)} ${pct(c.icat)} x mil` : ''}</span><b class="num">${c.icav ? '- ' : ''}${fmtCOP(c.icav)}</b></div>
-    <div class="rod-li tot"><span>Total a pagar</span><b class="num">${fmtCOP(c.total)}</b></div>${tabla ? `<p class="hint" style="margin:6px 0 0">${!c.rfv && c.base > c.sub && c.sub ? `No llega a la base de ${fmtCOP(c.base)}: no se retiene. ` : ''}Tabla de retenciones ${esc(c.anio)}.</p>` : ''}</div>`;
+    <div class="rod-li tot"><span>Total pagado</span><b class="num">${fmtCOP(c.total)}</b></div>${tabla ? `<p class="hint" style="margin:6px 0 0">${!c.rfv && c.base > c.sub && c.sub ? `No llega a la base de ${fmtCOP(c.base)}: no se retiene. ` : ''}Tabla de retenciones ${esc(c.anio)}.</p>` : ''}</div>`;
 }
 const vDsVieja = T => T && T.vieja ? `<div class="note">⚠ Falta la tabla de retenciones de ${esc(T.pide)}. Se está usando la de ${esc(T.anio)}: Administración debe revisar los porcentajes.</div>` : '';
 
@@ -8383,10 +8390,10 @@ function dsCrear() {
   if (!dsTablaDe(g.fecha)) { toast('Administración todavía no ha cargado la tabla de retenciones. Sin ella no se puede calcular el documento soporte.', 5000); return; }
   if (esServ(v) && !g.os) { toast('Primero escriba la orden de servicio (OS)'); $('#g-os')?.focus(); return; }
   if (visVarias(v) && ![...visNombres(v), VIS_TODAS].includes(g.empresa)) { toast('Primero escoja de qué empresa es el gasto'); $('#g-emp')?.scrollIntoView({ block: 'center' }); return; }
-  DS.f = { g, fecha: g.fecha, lugar: dsCiudadViaje(v), propio: true, ...dsMisDatos(), concepto: g.desc || '', act: '', sub: g.valor === '' ? '' : g.valor };
+  DS.f = { g, fecha: g.fecha, lugar: dsCiudadViaje(v), propio: true, ...dsMisDatos(), concepto: g.desc || '', act: '', pago: g.valor === '' ? '' : g.valor };
   dsPintarForm();
 }
-function dsEditar(x) { DS.f = { x, fecha: x.fecha, lugar: x.lugar || '', propio: !!x.propio, nombre: x.nombre, doc: x.doc, dir: x.dir, tel: x.tel, ciudad: x.ciudad, decl: x.decl, concepto: x.concepto, act: x.act, sub: x.sub }; dsPintarForm(); }
+function dsEditar(x) { DS.f = { x, fecha: x.fecha, lugar: x.lugar || '', propio: !!x.propio, nombre: x.nombre, doc: x.doc, dir: x.dir, tel: x.tel, ciudad: x.ciudad, decl: x.decl, concepto: x.concepto, act: x.act, pago: x.total }; dsPintarForm(); }
 function dsPintarForm() {
   const f = DS.f, T = dsTablaDe(f.fecha), fi = f.firmar;
   const seg = (n, ops, cur) => `<div class="seg" role="group">${ops.map(([k, l]) => `<button type="button" data-act="ds-seg" data-k="${n}" data-v="${k}" aria-pressed="${cur === k}">${l}</button>`).join('')}</div>`;
@@ -8404,7 +8411,7 @@ function dsPintarForm() {
       <label class="field"><span>Concepto: qué se compró o qué servicio prestó *</span><textarea id="ds-concepto" rows="2" maxlength="250">${esc(f.concepto)}</textarea></label>
       <label class="field"><span>Actividad *</span><select id="ds-act"><option value="">— Escoja —</option>${((T && T.acts) || []).map(a => `<option value="${esc(a.id)}" ${a.id === f.act ? 'selected' : ''}>${esc(a.n)}</option>`).join('')}</select></label>
       <div class="field"><span>¿Quien vende declara renta? *</span>${seg('decl', [['No', 'No'], ['Sí', 'Sí']], f.decl)}</div>
-      <label class="field"><span>Valor total, antes de retenciones *</span><input id="ds-sub" class="val-input num" inputmode="numeric" data-money placeholder="$ 0" value="${f.sub === '' ? '' : Number(f.sub).toLocaleString('es-CO')}"></label>
+      <label class="field"><span>Total que se pagó *</span><input id="ds-pago" class="val-input num" inputmode="numeric" data-money placeholder="$ 0" value="${f.pago === '' ? '' : Number(f.pago).toLocaleString('es-CO')}"></label>
       <div id="ds-res"></div>`}
       <div class="field"><span>Firma de <b id="ds-firma-de">${esc(f.nombre || 'quien vende')}</b> *</span><div class="firma-pad ds-pad"><canvas id="ds-canvas"></canvas><span class="firma-linea"></span></div><div class="row"><button type="button" class="btn" data-act="ds-limpiar">Borrar la firma</button></div></div>
       <div id="ds-msg"></div>
@@ -8423,14 +8430,14 @@ function dsPad(c) {
 function dsLeerForm() {
   const f = DS.f; if (!f || !$('#ds-nombre')) return f;
   for (const k of ['nombre', 'dir', 'tel', 'ciudad', 'concepto']) f[k] = $('#ds-' + k).value.trim().replace(/\s+/g, ' ');
-  f.doc = soloDig($('#ds-doc').value); f.act = $('#ds-act').value; f.sub = $('#ds-sub').value.trim() === '' ? '' : parseValor($('#ds-sub').value); return f;
+  f.doc = soloDig($('#ds-doc').value); f.act = $('#ds-act').value; f.pago = $('#ds-pago').value.trim() === '' ? '' : parseValor($('#ds-pago').value); return f;
 }
-const dsCuentaForm = f => dsCalc(dsTablaDe(f.fecha), f.act, f.decl, f.sub, f.lugar || f.ciudad);
+const dsCuentaForm = f => dsDesdePago(dsTablaDe(f.fecha), f.act, f.decl, f.pago, f.lugar || f.ciudad);
 function dsPintarRes() {
   const f = dsLeerForm(), b = $('#ds-res'); if (!f || !b) return; const T = dsTablaDe(f.fecha);
   $('#ds-quien').textContent = f.propio ? 'Los datos salen de su perfil. La dirección y el teléfono se escriben una sola vez.' : 'Si esa persona ya tiene un documento, sus datos se llenan solos al escribir la cédula. Quien firma es esa persona.';
   $('#ds-dv').textContent = f.doc ? 'Dígito de verificación: ' + dvNIT(f.doc) : ''; $('#ds-firma-de').textContent = f.nombre || 'quien vende';
-  b.innerHTML = vDsVieja(T) + (f.act && f.decl && f.sub ? vDsCuenta(dsCuentaForm(f), true) : '<p class="hint" style="margin:0">Escoja la actividad, si declara renta y el valor: la app calcula las retenciones.</p>');
+  b.innerHTML = vDsVieja(T) + (f.act && f.decl && f.pago ? vDsCuenta(dsCuentaForm(f), true) : '<p class="hint" style="margin:0">Escoja la actividad, si declara renta y el total que se pagó: la app calcula el subtotal y las retenciones.</p>');
 }
 function dsSeg(t) {
   const f = dsLeerForm(), k = t.dataset.k; t.parentNode.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b === t)));
@@ -8442,7 +8449,7 @@ function dsPoner(d) { const f = DS.f; for (const k of ['nombre', 'doc', 'dir', '
 const dsErr = e => e && e.code === 'permission-denied' ? 'la base central no lo permitió. Si acaba de publicarse la versión, el administrador debe pegar las reglas nuevas' : (e && e.message) || String(e);
 async function dsEnviar() {
   if (DS.ocup) return; const f = dsLeerForm(), firma = recortarFirma($('#ds-canvas'), 10), M = FBX.M, yo = correoActual(), T = dsTablaDe(f.fecha);
-  if (!f.firmar) for (const [id, mal, m] of [['doc', f.doc.length < 5, 'Escriba la cédula o NIT'], ['nombre', f.nombre.length < 3, 'Escriba el nombre completo'], ['dir', !f.dir, 'Escriba la dirección'], ['tel', soloDig(f.tel).length < 7, 'Escriba el teléfono'], ['ciudad', !f.ciudad, 'Escriba la ciudad'], ['concepto', f.concepto.length < 3, 'Escriba el concepto'], ['act', !f.act || !T || !T.acts.some(a => a.id === f.act), 'Escoja la actividad'], ['decl', !f.decl, '¿Quien vende declara renta?'], ['sub', !(f.sub > 0), 'Escriba el valor total']])
+  if (!f.firmar) for (const [id, mal, m] of [['doc', f.doc.length < 5, 'Escriba la cédula o NIT'], ['nombre', f.nombre.length < 3, 'Escriba el nombre completo'], ['dir', !f.dir, 'Escriba la dirección'], ['tel', soloDig(f.tel).length < 7, 'Escriba el teléfono'], ['ciudad', !f.ciudad, 'Escriba la ciudad'], ['concepto', f.concepto.length < 3, 'Escriba el concepto'], ['act', !f.act || !T || !T.acts.some(a => a.id === f.act), 'Escoja la actividad'], ['decl', !f.decl, '¿Quien vende declara renta?'], ['pago', !(f.pago > 0), 'Escriba el total que se pagó']])
     if (mal) { toast(m); const el = $('#ds-' + id) || $('#ds-form [data-k="' + id + '"]'); el.scrollIntoView({ block: 'center' }); el.focus({ preventScroll: true }); return; }
   if (!f.propio && !f.firmar && f.doc === soloDig((S.perfil || {}).cedula)) { toast('Esa es su cédula: escoja "A mi nombre"'); return; }
   if (!firma) { toast('Falta la firma'); $('#ds-canvas').scrollIntoView({ block: 'center' }); return; }
@@ -8527,12 +8534,15 @@ function vSoportes() {
 document.addEventListener('input', e => {
   const x = e.target; if (x.id === 'ds-q') { DS.q = x.value; const el = $('#ds-lista'); if (el) el.innerHTML = dsListaHTML(); return; }
   if (DS.f && x.closest('#ds-form')) { if (x.id === 'ds-doc' && !DS.f.propio) { const d = dsVendedor(x.value); if (d && d.doc !== DS.f._doc) { DS.f._doc = d.doc; dsPoner(d); toast('Datos de ' + d.nombre + ' llenados'); } } setTimeout(dsPintarRes, 0); return; }
-  if (/^ds-c-/.test(x.id)) { setTimeout(() => { const b = $('#ds-c-res'), y = dsDe(DS.abierta); if (b && y) b.innerHTML = vDsCuenta(dsCorrCalc(y), true); }, 0); return; }
+  if (/^ds-c-(pago|sub|act|decl)$/.test(x.id)) { // el total pagado y el subtotal van unidos: al cambiar uno se calcula el otro
+    if (/pago|sub/.test(x.id)) DS.corrDe = x.id.slice(5);
+    setTimeout(() => { const b = $('#ds-c-res'), y = dsDe(DS.abierta); if (!b || !y) return; const c = dsCorrCalc(y), o = DS.corrDe === 'sub' ? ['pago', c.total] : ['sub', c.sub]; $('#ds-c-' + o[0]).value = o[1] ? o[1].toLocaleString('es-CO') : ''; b.innerHTML = vDsCuenta(c, true); }, 0); return;
+  }
   if (x.dataset && x.dataset.dst) dsTabInput(x);
 });
 document.addEventListener('change', e => { const x = e.target; if (x.dataset && x.dataset.dschk) { DS.chk[x.dataset.dschk] = x.checked; const b = $('#ds-aprobar'); if (b) b.disabled = !DS_CHK.every(([k]) => DS.chk[k]); } if (x.id === 'ds-t-file' && x.files[0]) { const f = x.files[0]; x.value = ''; dsLeerPDF(f); } });
 document.addEventListener('submit', e => { if (e.target.id === 'ds-form') e.preventDefault(); });
-const vDsCambio = x => x.corr ? `<div class="note" style="margin:10px 0">✏️ ${esc(x.corr.nombre || x.corr.por)} corrigió el documento el ${fmtFH(x.corr.fecha)}.<br>Subtotal: antes ${fmtCOP(x.corr.antes.sub)}, ahora <b>${fmtCOP(x.sub)}</b>.${x.corr.antes.actNom !== x.actNom ? ` Actividad: antes ${esc(x.corr.antes.actNom)}, ahora <b>${esc(x.actNom)}</b>.` : ''}${x.corr.antes.decl !== x.decl ? ` Declara renta: ahora <b>${esc(x.decl)}</b>.` : ''}<br>Motivo: ${esc(x.corr.motivo)}</div>` : '';
+const vDsCambio = x => x.corr ? `<div class="note" style="margin:10px 0">✏️ ${esc(x.corr.nombre || x.corr.por)} corrigió el documento el ${fmtFH(x.corr.fecha)}.<br>Subtotal: antes ${fmtCOP(x.corr.antes.sub)}, ahora <b>${fmtCOP(x.sub)}</b>. Total pagado: ${x.corr.antes.total !== x.total ? `antes ${fmtCOP(x.corr.antes.total)}, ahora <b>${fmtCOP(x.total)}</b>` : `sigue en <b>${fmtCOP(x.total)}</b>`}.${x.corr.antes.actNom !== x.actNom ? ` Actividad: antes ${esc(x.corr.antes.actNom)}, ahora <b>${esc(x.actNom)}</b>.` : ''}${x.corr.antes.decl !== x.decl ? ` Declara renta: ahora <b>${esc(x.decl)}</b>.` : ''}<br>Motivo: ${esc(x.corr.motivo)}</div>` : '';
 function vDsDetalle(x) {
   const e = DS_EST[x.estado], mio = x.email === correoActual(), rev = puede('ds') && modoAdmin, fila = (k, v) => v ? `<tr><td>${k}</td><td><b>${v}</b></td></tr>` : '';
   const hacer = !mio ? '' : x.estado === 'firmar' ? `${vDsCambio(x)}<button class="btn primary block" data-act="ds-firmar" style="margin-bottom:10px">✍️ Firmar otra vez y enviar</button>` : x.estado === 'devuelto' ? `<div class="note">↩ Devuelto por ${esc(x.decididoNom || x.decididoPor)}. Motivo: <b>${esc(x.nota)}</b></div><button class="btn primary block" data-act="ds-editar" style="margin:10px 0">✏️ Corregir y enviar otra vez</button>` : '';
@@ -8557,15 +8567,15 @@ function vDsDetalle(x) {
   if (x.estado === 'contabilizado' && DS.modo !== 'num') return h + '<button class="btn block" data-act="ds-modo" data-v="num">Corregir el número DSN</button>';
   if (x.estado === 'firmar') return h + '<div class="note">✍️ Se corrigió el valor: falta que el trabajador lo haga firmar otra vez. Después vuelve a esta lista por aprobar.</div>';
   if (!/^(pendiente|aprobado)$/.test(x.estado)) return h;
-  if (DS.modo === 'corr') h += `<div class="card form ds-rev"><h3>Corregir el valor</h3><label class="field"><span>Subtotal correcto</span><input id="ds-c-sub" class="num" inputmode="numeric" data-money value="${Number(x.sub).toLocaleString('es-CO')}"></label>
+  if (DS.modo === 'corr') h += `<div class="card form ds-rev"><h3>Corregir el valor</h3><div class="grid2">${[['pago', 'Total pagado', x.total], ['sub', 'Subtotal', x.sub]].map(([k, l, n]) => `<label class="field"><span>${l}</span><input id="ds-c-${k}" class="num" inputmode="numeric" data-money value="${Number(n).toLocaleString('es-CO')}"></label>`).join('')}</div><p class="hint" style="margin:-4px 0 0">Cambie uno y el otro se calcula solo.</p>
     <label class="field"><span>Actividad</span><select id="ds-c-act">${((T && T.acts) || []).map(a => `<option value="${esc(a.id)}" ${a.id === x.act ? 'selected' : ''}>${esc(a.n)}</option>`).join('')}</select></label><label class="field"><span>¿Declara renta?</span><select id="ds-c-decl">${['No', 'Sí'].map(o => `<option ${o === x.decl ? 'selected' : ''}>${o}</option>`).join('')}</select></label>
-    <div id="ds-c-res">${vDsCuenta(dsCalc(T, x.act, x.decl, x.sub, x.lugar || x.ciudad), true)}</div><label class="field"><span>Motivo de la corrección *</span><textarea id="ds-c-mot" rows="2" maxlength="300"></textarea></label><p class="hint" style="margin:0">El documento vuelve al trabajador para que lo hagan firmar con el valor nuevo.</p>
+    <div id="ds-c-res">${vDsCuenta(x, true)}</div><label class="field"><span>Motivo de la corrección *</span><textarea id="ds-c-mot" rows="2" maxlength="300"></textarea></label><p class="hint" style="margin:0">El documento vuelve al trabajador para que lo hagan firmar con el valor nuevo.</p>
     <div class="row"><button class="btn primary" data-act="ds-corregir" ${oc}>Guardar corrección</button><button class="btn" data-act="ds-modo" data-v="">Cancelar</button></div></div>`;
   else if (DS.modo === 'dev') h += `<div class="card form ds-rev"><h3>Devolver al trabajador</h3><label class="field"><span>Motivo *</span><textarea id="ds-nota" rows="2" maxlength="300"></textarea></label><div class="row"><button class="btn danger" data-act="ds-devolver" ${oc}>Devolver</button><button class="btn" data-act="ds-modo" data-v="">Cancelar</button></div></div>`;
-  else h += '<div class="card form ds-rev"><h3>Si algo está mal</h3><div class="row"><button class="btn" data-act="ds-modo" data-v="corr">✏️ Corregir el subtotal</button><button class="btn" data-act="ds-modo" data-v="dev">↩ Devolver al trabajador</button></div></div>';
+  else h += '<div class="card form ds-rev"><h3>Si algo está mal</h3><div class="row"><button class="btn" data-act="ds-modo" data-v="corr">✏️ Corregir el valor</button><button class="btn" data-act="ds-modo" data-v="dev">↩ Devolver al trabajador</button></div></div>';
   return h;
 }
-const dsCorrCalc = x => dsCalc(dsTablaDe(x.fecha), $('#ds-c-act').value, $('#ds-c-decl').value, parseValor($('#ds-c-sub').value), x.lugar || x.ciudad);
+const dsCorrCalc = x => { const s = DS.corrDe === 'sub'; return (s ? dsCalc : dsDesdePago)(dsTablaDe(x.fecha), $('#ds-c-act').value, $('#ds-c-decl').value, parseValor($(s ? '#ds-c-sub' : '#ds-c-pago').value), x.lugar || x.ciudad); };
 const dsSiguiente = () => { const D = dsnCfg(), m = Math.max(0, ...Object.values(DS.docs).map(x => Number(x.num) || 0)); return Math.min(D.hasta, m >= D.desde && m < D.hasta ? m + 1 : D.desde); };
 async function dsCambiar(x, d, msg, extra) {
   if (DS.ocup) return false; if (!fbListo() || !navigator.onLine) { toast('Sin conexión con la base central. Intente en un momento.', 4000); return false; }
@@ -8662,7 +8672,7 @@ async function dsClick(t) {
   else if (a === 'ds-seg') dsSeg(t);
   else if (a === 'ds-limpiar') { const c = $('#ds-canvas'); c.getContext('2d').clearRect(0, 0, c.width, c.height); }
   else if (a === 'ds-enviar') await dsEnviar();
-  else if (a === 'ds-volver') { if (DS.ocup) return; const f = dsLeerForm(); DS.f = null; if (f && f.x) $('#sheet').innerHTML = ''; else if (editando) { if (f.sub > 0) editando.valor = f.sub; if (f.concepto) editando.desc = f.concepto; pintarGasto(); } }
+  else if (a === 'ds-volver') { if (DS.ocup) return; const f = dsLeerForm(); DS.f = null; if (f && f.x) $('#sheet').innerHTML = ''; else if (editando) { if (f.pago > 0) editando.valor = f.pago; if (f.concepto) editando.desc = f.concepto; pintarGasto(); } }
   else if (a === 'ds-abrir') { const id = t.dataset.id; CO.activo = false; editando = null; fotoTmp = undefined; $('#sheet').innerHTML = ''; dsIr(id, false); }
   else if (a === 'ds-ir') dsIr('', false);
   else if (a === 'ds-ver') { DS.abierta = t.dataset.id; DS.chk = {}; DS.modo = ''; arriba(); }
@@ -8679,12 +8689,12 @@ async function dsClick(t) {
   else if (a === 'ds-pdf') await dsVerPDF(x);
   else if (a === 'ds-editar') dsEditar(x);
   else if (a === 'ds-firmar') { DS.f = { x, firmar: true, nombre: x.nombre, fecha: x.fecha }; dsPintarForm(); }
-  else if (a === 'ds-modo') { DS.modo = t.dataset.v; render(); }
+  else if (a === 'ds-modo') { DS.modo = t.dataset.v; DS.corrDe = 'pago'; render(); }
   else if (!puede('ds') || x.email === correoActual()) return;
   else if (a === 'ds-aprobar') { if (DS_CHK.every(([k]) => DS.chk[k])) await dsCambiar(x, { estado: 'aprobado', nota: '', chk: DS_CHK.map(c => c[0]), ...dsFirma() }, '✔ Aprobado. Falta el consecutivo DSN'); }
   else if (a === 'ds-devolver') { const n = $('#ds-nota').value.trim(); if (!n) { toast('Escriba el motivo'); $('#ds-nota').focus(); return; } await dsCambiar(x, { estado: 'devuelto', nota: n, chk: [], ...dsFirma() }, '↩ Devuelto al trabajador'); }
   else if (a === 'ds-corregir') {
-    const c = dsCorrCalc(x), m = $('#ds-c-mot').value.trim(), act = $('#ds-c-act').value, decl = $('#ds-c-decl').value; if (!(c.sub > 0)) { toast('Escriba el subtotal correcto'); return; } if (!m) { toast('Escriba el motivo de la corrección'); $('#ds-c-mot').focus(); return; }
+    const c = dsCorrCalc(x), m = $('#ds-c-mot').value.trim(), act = $('#ds-c-act').value, decl = $('#ds-c-decl').value; if (!(c.sub > 0)) { toast('Escriba el valor correcto'); return; } if (!m) { toast('Escriba el motivo de la corrección'); $('#ds-c-mot').focus(); return; }
     if (c.sub === x.sub && act === x.act && decl === x.decl && c.total === x.total) { toast('No cambió ningún valor'); return; }
     const antes = {}; for (const k of ['sub', 'act', 'actNom', 'decl', 'rf', 'rfv', 'icat', 'icam', 'icav', 'total']) antes[k] = x[k];
     await dsCambiar(x, { ...c, act, decl, estado: 'firmar', firma: '', chk: [], nota: '', corr: { antes, motivo: m, por: correoActual(), nombre: (perfil() || {}).nombre || '', fecha: new Date().toISOString() }, ...dsFirma() }, '✔ Corregido. El trabajador debe hacerlo firmar otra vez');
