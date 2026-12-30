@@ -6217,7 +6217,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '2.01 (29/12/2026)';
+const APP_VERSION = '2.05 (30/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -11990,16 +11990,14 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 /* ---------- Inicio ---------- */
 (async function init() {
-  const t0 = Date.now();
   let volver = null; try { volver = JSON.parse(sessionStorage.getItem('act:volver') || 'null'); sessionStorage.removeItem('act:volver'); } catch {}
   if (volver) { const sp = $('#splash'); if (sp) sp.remove(); } // 1.89: recarga por versión nueva: sin logo
-  try { $('#splash-logo').src = LOGO; $('#hdr-logo').src = LOGO; } catch {}
   await cargar(); await cargarIA(); try { await metaSync(); } catch {} iaCodigoCalc().catch(() => {});
   try { aplicarCentral(); } catch (e) { console.error(e); }
   try { const em = window.Android && Android.web && GW.ls('email'); if (em && !(await correoPermitido(em))) { Android.logoutSilencioso(); loginEstado = { cargando: false, msg: `La cuenta ${em} no tiene acceso. ${textoAcceso()}`, config: false }; } } catch {}
   try { pintarLogin(); } catch {}
   try { const p = perfil(); if (p && (!p.name || Android.web) && Android.refreshProfile) Android.refreshProfile(); } catch {}
-  setTimeout(() => { const sp = $('#splash'); if (sp) { sp.classList.add('out'); setTimeout(() => sp.remove(), 400); } }, Math.max(0, 700 - (Date.now() - t0)));
+  { const sp = $('#splash'); if (sp) { sp.classList.add('out'); setTimeout(() => sp.remove(), 400); } } // 2.05: el logo dura solo lo que tarda en abrir
   $('#trip-btn').addEventListener('click', () => { if (document.body.classList.contains('modo-admin')) abrirMenu(); else abrirViajes(vistaViajes()); }); // en el panel, el título abre el menú con las secciones
   { const ti = $('#trip-ic'); if (ti) ti.innerHTML = ICON.viaje; }
   $('#fab').addEventListener('click', () => { if (coVista()) { if (colabPreparar(coVista())) abrirGasto(); } else abrirGasto(); });

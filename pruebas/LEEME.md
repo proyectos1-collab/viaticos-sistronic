@@ -52,3 +52,4 @@ Si se cambian las reglas, se cambia solo `firebase/reglas-firestore.txt`. Al pub
 - `actualizar.test.mjs`: 1.89, una versión nueva entra solo cuando la app no está a la vista y no hay nada a medias, sin logo y volviendo a la misma pantalla; al llegar datos o subir a Drive cambia solo lo distinto, sin borrar lo que se está escribiendo.
 - En `comercial.test.mjs`, desde la 1.88: Gerencia y Líder comercial también usan la solicitud corta.
 - `colaboro-propio.test.mjs`: 1.96, el viaje donde se colabora sale en la lista de viajes con la marca COLABORA y se abre con las mismas pestañas que uno propio; registrar, corregir, recargar, el bloqueo al enviar y volver al viaje propio sin mezclar gastos.
+- `abrir-rapido.test.mjs`: 2.05, la app abre primero la copia guardada (con señal muy débil y sin conexión), la versión nueva se instala por detrás, y `index.html` corresponde a `fuente/src` (si falla, falta correr `python3 fuente/build.py`).

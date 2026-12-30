@@ -145,6 +145,8 @@ t('hay una sola carpeta de cada tipo', R5.tipos === 3, JSON.stringify(R5));
 t('al eliminar una visita se encuentra su carpeta dentro del tipo', R5.papelera, JSON.stringify(R5));
 
 console.log('1.93: nombre nuevo de las visitas, también en las ya enviadas');
+// el código publicado va compacto: la función se toma de la fuente para quitarle los permisos
+await p.evaluate(x => { window.limpFuente = x; }, fs.readFileSync(path.join(RAIZ, 'fuente/src/app.js'), 'utf8').match(/async function limpBuscar\(\) \{[\s\S]*?\n\}/)[0]);
 const R6 = await p.evaluate(async () => {
   const D = DRV, F = 'application/vnd.google-apps.folder', x = { mime: 'x', ro: true }, comun = D.add('Comun 3', null, { owner: 'andres' }), a = D.add('2026', comun, { owner: 'andres' }), pr = D.add('Proyectos', a, { owner: 'andres' }), vi = D.add('Visitas comerciales', a, { owner: 'andres' });
   ponerCentral({ ...central(), driveComun: { id: comun, nombre: 'Comun 3' }, actualizado: new Date(Date.now() + 9000).toISOString() }); localStorage.setItem(migcKey(), 'x');
@@ -166,7 +168,7 @@ const R6 = await p.evaluate(async () => {
   await correrVivo(); r.unaVez = Object.values(D.f).length === total && lug(cg) === r.g;
   // Limpieza: una visita con nombre nuevo cuyo viaje ya no existe se ofrece; la de un viaje vivo y lo creado a mano en Proyectos, no
   const huerf = D.add('2026-10-01 Vieja - Hamilton', vi); // limpBuscar sin los permisos ni la base central, que esta prueba no tiene
-  await eval('(' + limpBuscar.toString().replace('if (!esAdminPrincipal()) return;', '').replace(/if \(!fbListo\(\)\)[^\n]*/, '').replace('await limpEsperarDatos();', '') + ')')();
+  await eval('(' + limpFuente.replace('if (!esAdminPrincipal()) return;', '').replace(/if \(!fbListo\(\)\)[^\n]*/, '').replace('await limpEsperarDatos();', '') + ')')();
   r.limp = LIMP.lista.map(f => f.id).filter(i => i === huerf || [cg, cn, cs, ck, co, ce, mano].includes(i)); r.limpOk = r.limp.length === 1 && r.limp[0] === huerf; r.limpEst = LIMP.estado + ' ' + LIMP.msg;
   return r;
 });
