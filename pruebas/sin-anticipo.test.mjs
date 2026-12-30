@@ -144,6 +144,17 @@ await duerme(3000); await pl.evaluate(async k => { const v = propioDe(k); v.gast
 t('si lo elimina, sale del costo total y no vuelve', await espera(pa, id => S.viajes.find(v => v.id === id).partes?.[0]?.emp === 10000, V3) && (await duerme(6000), await pl.evaluate(k => propioDe(k).gastos.length === 1, K3)), JSON.stringify(await pl.evaluate(k => ({ tiene: propioDe(k).gastos.map(g => [g.id, g.factura]), copia: Object.entries(CO.mias[k] || {}).map(([i, a]) => [i, a.x, (FBX.recs['g:' + i] || {}).x, SM.del['g:' + i]]), pend: SM.pendiente }), K3)));
 await pa.evaluate(async ([id, e]) => { S.activo = id; await colabQuitar(e); }, [V3, LUIS]); await duerme(3000);
 t('si Ana lo quita, Luis conserva su viaje para legalizar', await pl.evaluate(k => !CO.lista[k] && !!propioDe(k), K3));
+
+console.log('\n9. Corte de mes del colaborador (2.14)');
+const V4 = await nuevoDe(pa, { ...base, cot: '80-1', cliente: 'Corte SA', gastos: [] }), K4 = ANA + '__' + V4; await espera(pl, k => CO.lista[k] && esSeparado(CO.lista[k]), K4);
+await gastoLuis(K4, 30000, 'Hotel Uno', 'C-101'); await espera(pl, k => !!propioDe(k), K4); await subido(pl, 'co' + V4);
+await pl.evaluate(async k => { const v = propioDe(k), c = { id: uid(), n: 1, desde: v.inicio, hasta: v.gastos[0].fecha, adicional: 0, creado: new Date().toISOString(), revision: { estado: 'enviado', fecha: new Date().toISOString() } }; cortesDe(v).push(c); v.gastos.forEach(g => { g.corte = c.id; }); await guardar(); }, K4);
+const parteTx = (id, x) => espera(pa, ([id, x]) => { const p = (S.viajes.find(v => v.id === id).partes || [])[0]; return p && parteTxt(p) === x; }, [id, x]);
+t('con corte de mes, Ana ve "Con cortes" y no "Enviada"', await parteTx(V4, 'Con cortes'), JSON.stringify(await pa.evaluate(id => S.viajes.find(v => v.id === id).partes, V4)));
+await pl.evaluate(k => { S.activo = propioDe(k).id; tab = 'inicio'; render(); abrirGasto(); }, K4); await pl.fill('#g-valor', '15000'); await pl.fill('#g-prov', 'Taxi Dos'); await pl.fill('#g-factura', 'C-102'); await pl.evaluate(f => { fotoTmp = f; editando.concepto = 'Transporte'; }, FOTO); await pl.evaluate(() => guardarGasto());
+t('Luis sigue registrando y el costo total suma', await espera(pa, id => costoDe(S.viajes.find(v => v.id === id)).total === 45000, V4));
+await pl.evaluate(async k => { cortesDe(propioDe(k))[0].revision = { estado: 'devuelto', fecha: new Date().toISOString() }; await guardar(); }, K4); t('si le devuelven el corte, dice "Devuelta"', await espera(pa, id => /Devuelta/.test(parteTxt(S.viajes.find(v => v.id === id).partes[0])), V4));
+
 const dbL = env.authenticatedContext('luis', { email: LUIS, email_verified: true }).firestore(), dbO = env.authenticatedContext('otro', { email: 'otro@sistronic.com.co', email_verified: true }).firestore(), dbA = env.authenticatedContext('ana', { email: ANA, email_verified: true }).firestore();
 const parte = { estado: 'abierto', cons: '', nombre: 'X', n: 1, emp: 1, sis: 0, fijo: false, mod: 1 }, no = async p => { try { await assertFails(p); return true; } catch { return false; } }, si = async p => { try { await assertSucceeds(p); return true; } catch { return false; } };
 t('nadie escribe la parte de otra persona', await no(setDoc(doc(dbL, `colab/${K1}/partes/${ANA}`), parte)) && await no(setDoc(doc(dbA, `colab/${K1}/partes/${LUIS}`), parte)));
