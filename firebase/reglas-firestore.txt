@@ -35,6 +35,7 @@ rules_version = '2';
 // + v2.04: historial de movimientos (historial): cada aprobación, devolución, nota contable, pago, cruce, anulación, eliminación y cambio de
 //   perfiles o permisos lleva su línea en la misma escritura; sin la línea, la acción no se acepta. Una línea no se cambia ni se borra,
 //   ni siquiera el administrador principal, que es el único que lo consulta.
+// + v2.12: ajustes de anticipos sin legalizar (ajustes), con motivo: los hace quien tiene ese permiso (config/acceso ajustadores).
 // Se pegan en Firebase › Firestore Database › Reglas y se tocan "Publicar".
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -84,10 +85,10 @@ service cloud.firestore {
         return (d.acc == 'eliminar' && esAdmin() && (d.col == 'datos' || (d.col in ['legalizaciones', 'solicitudes', 'docsoporte', 'pagosSaldo']
             && get(/databases/$(database)/documents/$(d.col)/$(d.id)).data.email == d.email && !existsAfter(/databases/$(database)/documents/$(d.col)/$(d.id)))))
           || (d.acc == 'cambio' && d.col == 'config' && d.id in ['empresa', 'acceso'] && (esAdmin() || delegado()) && getAfter(/databases/$(database)/documents/config/$(d.id)).data.hist == h)
-          || (d.acc != 'eliminar' && d.col in ['legalizaciones', 'solicitudes', 'docsoporte', 'pagosSaldo'] && lineaDe(h, d, getAfter(/databases/$(database)/documents/$(d.col)/$(d.id)).data));
+          || (d.acc != 'eliminar' && d.col in ['legalizaciones', 'solicitudes', 'docsoporte', 'pagosSaldo', 'ajustes'] && lineaDe(h, d, getAfter(/databases/$(database)/documents/$(d.col)/$(d.id)).data));
       }
       function lineaDe(h, d, x) {
-        return x.hist == h && x.email == d.email && (d.col == 'pagosSaldo'
+        return x.hist == h && x.email == d.email && (d.col == 'ajustes' ? (d.acc == 'anulado' ? x.anulado.por == correo() : d.acc == 'ajuste' && x.anulado == null && x.por == correo() && x.valor == d.valor && x.motivo == d.mot) : d.col == 'pagosSaldo'
           ? (d.acc == 'anulado' ? x.anulado.por == correo() : d.acc == (x.medio == 'Cruce con anticipo' ? 'cruce' : 'pago') && x.anulado == null && x.por == correo() && x.valor == d.valor)
           : d.acc == 'nc' ? d.col == 'legalizaciones' && x.nc.por == correo()
           : d.acc == 'sinnc' ? d.col == 'legalizaciones' && esAdmin() && x.get('nc', null) == null
@@ -101,7 +102,7 @@ service cloud.firestore {
         'revisores', 'revPerfiles', 'revFijos', 'revLeg', 'revLegPers', 'revLegDe', 'revLegTodos', 'areas', 'areaDe', 'aprobadores', 'bloqueados', 'histOculto']) || anotado('config', 'empresa');
     }
     function accesoAnotado() {
-      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['aprobadores', 'contadores', 'lectores', 'pagadores', 'soportes', 'admins', 'bloqueados', 'externos']) || anotado('config', 'acceso');
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['aprobadores', 'contadores', 'lectores', 'pagadores', 'ajustadores', 'soportes', 'admins', 'bloqueados', 'externos']) || anotado('config', 'acceso');
     }
 
     // Configuración de la empresa: la leen todos los que tienen cuenta (así una cuenta bloqueada se entera al instante)
@@ -392,6 +393,40 @@ service cloud.firestore {
         && request.resource.data.anulado.por == correo() && request.resource.data.anulado.motivo is string
         && request.resource.data.anulado.motivo.size() > 0 && request.resource.data.anulado.motivo.size() <= 300;
       allow delete: if esAdmin() && eliminado('pagosSaldo', id);
+    }
+    // v2.12: ajustes de anticipos sin legalizar. Quien tiene el permiso "Ajustar anticipos" (config/acceso ajustadores) le quita un valor al anticipo de
+    // otra persona, con el motivo, mientras la legalización de ese viaje no se haya enviado. Siempre con su línea en el historial. No se edita ni se
+    // borra: se anula con motivo. Quien registra el costo en su viaje (demail) solo escribe reg.
+    function ajustador() { return esAdmin() || (permitido() && hayAcceso() && correo() in acceso().get('ajustadores', [])); }
+    function legSinEnviar(e, viaje) {
+      return legAbierta(e + '__' + viaje + ':viaje') && legAbierta(e + '__' + viaje + ':final');
+    }
+    function legAbierta(k) {
+      let p = /databases/$(database)/documents/legalizaciones/$(k);
+      return !exists(p) || get(p).data.estado == 'devuelto';
+    }
+    match /ajustes/{id} {
+      allow read: if (permitido() && (resource.data.email == correo() || resource.data.demail == correo())) || lector() || ajustador();
+      allow create: if ajustador() && ajusteOk(request.resource.data) && lineaDeAhora('ajustes', id);
+      allow update: if (resource.data.demail == correo() && permitido() && resource.data.anulado == null
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reg']) && regOk(request.resource.data.reg))
+        || (ajustador() && resource.data.email != correo() && resource.data.anulado == null && resource.data.reg.gasto == ''
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['anulado', 'hist'])
+          && request.resource.data.anulado.keys().hasOnly(['por', 'en', 'motivo']) && request.resource.data.anulado.por == correo()
+          && request.resource.data.anulado.motivo is string && request.resource.data.anulado.motivo.size() > 0 && request.resource.data.anulado.motivo.size() <= 300
+          && legSinEnviar(resource.data.email, resource.data.viaje) && lineaDeAhora('ajustes', id));
+      allow delete: if false;
+      function ajusteOk(d) {
+        return d.keys().hasOnly(['email', 'nombre', 'viaje', 'viaje_txt', 'antes', 'valor', 'destino', 'motivo', 'demail', 'dnombre', 'dviaje', 'dviaje_txt', 'reg', 'por', 'porNombre', 'creado', 'anulado', 'hist'])
+          && d.por == correo() && d.email is string && d.email != correo() && d.creado == request.time && d.anulado == null && d.reg.gasto == ''
+          && d.valor is int && d.valor > 0 && d.antes is int && d.valor <= d.antes && d.antes < 1000000000 && d.destino in ['empleado', 'tarjeta']
+          && d.motivo is string && d.motivo.size() >= 5 && d.motivo.size() <= 300 && d.demail is string && d.dviaje is string && d.dviaje.size() <= 100
+          && d.viaje is string && d.viaje.size() > 0 && d.viaje.size() <= 100 && legSinEnviar(d.email, d.viaje);
+      }
+      function regOk(r) {
+        return r.keys().hasOnly(['gasto', 'valor', 'viaje_txt', 'en']) && r.gasto is string && r.gasto.size() <= 100 && r.valor is number
+          && r.viaje_txt is string && r.viaje_txt.size() <= 150;
+      }
     }
     // v1.98: documentos soporte. La persona crea y corrige el suyo; Administración aprueba con lista de chequeo, devuelve, corrige el valor
     // (y vuelve a firmarse) y le pone el consecutivo DSN.
