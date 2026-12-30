@@ -251,7 +251,7 @@ async function cargar() {
     await guardar();
   }
   if (!S.listas) S.listas = JSON.parse(JSON.stringify(LISTAS_DEF));
-  if (quitarViajesVacios()) await guardar();
+  { const q = quitarViajesVacios(), a = anticiposAlDia(); if (q || a) await guardar(); }
   try { sincronizarProveedores(); } catch (e) { console.error(e); }
 }
 let saveTimer = null;
@@ -272,6 +272,16 @@ const viaje = () => S.viajes.find(v => v.id === S.activo) || S.viajes[0]; // 1.3
 /* 1.39: el "Viaje sin nombre" que antes se creaba solo (en blanco, sin gastos, sin anticipo, sin solicitud ni envío) se quita */
 function viajeVacio(v) {
   return !!v && viajeDeRelleno(v) && !esServ(v) && !v.solicitud && !v.revision && !(v.cortes && v.cortes.length) && !(v.colab && v.colab.length) && !(v.anticipos || []).some(a => Number(a.valor) > 0);
+}
+/* 2.10: el anticipo de una solicitud aprobada después de las 7 PM quedó con la fecha del día siguiente. Se corrige solo en los viajes sin enviar,
+   y solo si nadie cambió esa fecha. */
+function anticiposAlDia() {
+  let n = 0;
+  for (const v of S.viajes) {
+    const ap = String((v.solicitud && v.solicitud.aprobada) || ''), mala = ap.slice(0, 10), buena = diaLocal(ap); if (!buena || buena === mala || !viajeAbierto(v) || (v.cortes || []).length) continue;
+    for (const a of v.anticipos || []) if (a.sol === v.solicitud.id && a.fecha === mala) { a.fecha = buena; n++; }
+  }
+  return n > 0;
 }
 function quitarViajesVacios() {
   const antes = S.viajes.length; S.viajes = S.viajes.filter(v => !viajeVacio(v));
@@ -3124,7 +3134,7 @@ const facMarcados = () => { try { return new Set(JSON.parse(localStorage.getItem
 function facMarcar(id) { const m = facMarcados(); m.add(id); try { localStorage.setItem('freg:' + correoActual(), JSON.stringify([...m].slice(-3000))); } catch {} }
 async function facRegistrarMios() {
   if (!S || !fbListo() || !navigator.onLine) return false;
-  const m = facMarcados(), desde = new Date(Date.now() - 92 * 864e5).toISOString().slice(0, 10);
+  const m = facMarcados(), desde = toISO(new Date(Date.now() - 92 * 864e5));
   for (const v of S.viajes) if (!v.deColab) for (const g of v.gastos) {
     if (m.has(g.id) || g.fdup || !facLlave(g) || String(g.fecha || '') < desde) continue;
     const r = await facLeer(facLlave(g));
@@ -5790,7 +5800,10 @@ function vAdmSwitch() {
   return `<div class="adm-switch no-print" id="adm-switch"><button class="${modoAdmin ? 'on' : ''}" data-act="adm-modo" data-m="aprob">${esAdmin() ? '✅ Aprobaciones' : '🧾 Contabilidad'}${n ? ` <b class="adm-n">${n}</b>` : ''}</button><button class="${modoAdmin ? '' : 'on'}" data-act="adm-modo" data-m="mis">🧾 Mis viáticos</button></div>`;
 }
 function pintarAdmSwitch() { const el = $('#adm-switch'); if (el) el.outerHTML = vAdmSwitch(); try { pintarAvisosBtn(); } catch {} }
-const fechaCorta = iso => iso ? fmtFecha(String(iso).slice(0, 10)) : '';
+/* 2.10: la hora se guarda en UTC, que va 5 horas adelante de Colombia. Cortar los 10 primeros caracteres daba el día siguiente después de las 7 PM.
+   diaLocal da el día de aquí; una fecha sin hora (la de una factura) se deja igual. */
+const diaLocal = s => /T\d/.test(s || '') ? diaDe(s) : String(s || '').slice(0, 10);
+const fechaCorta = iso => fmtFecha(diaLocal(iso));
 const tituloFicha = d => d.servicios ? `🧰 ${SERV}` : [d.cliente || 'Sin cliente', d.cot ? 'COT ' + d.cot : ''].filter(Boolean).join(' · ');
 const ADM_EST = { pendiente: ['Pendiente', 'st-PENDIENTE'], aprobado: ['Aprobada', 'st-LEGALIZADO'], devuelto: ['Devuelta', 'st-DEV'] };
 // v81: cada sección del panel es una pantalla aparte (se cambia desde el menú ☰): legalizaciones, solicitudes, en curso y reportes
@@ -6197,7 +6210,7 @@ async function admDecidir(estado, nota) {
     if (nueva && estado === 'devuelto') await fsDecidirLeg(f, props, null, false, true); // 2.04: primero la base central, con su línea en el historial
     if (estado === 'aprobado') { // firma de quien aprueba (o revisa) en el Excel de la legalización
       const xs = (f.d.archivos || []).filter(a => a.id && !a.pdf && /\.xlsx$/i.test(a.nombre || '') && !/^Resumen de cortes/i.test(a.nombre || ''));
-      const texto = `${nueva ? 'Revisó' : 'Aprobó'}: ${yoNombre} · ${fmtFecha(ahora.slice(0, 10))}`;
+      const texto = `${nueva ? 'Revisó' : 'Aprobó'}: ${yoNombre} · ${fechaCorta(ahora)}`;
       let ok = 0; for (const a of xs) { try { await editarExcelDrive(a.id, async zip => { if (nueva) await sopCorregir(zip); if (nueva) await firmaRevisadoEnExcel(zip, S.firma, texto, f.cons); else await firmaAprobadoEnExcel(zip, S.firma, texto); await obsRevisionEnExcel(zip, props.nota); }); ok++; } catch (e) { console.warn('firma', e); } }
       props.firmado = xs.length ? (ok === xs.length ? 'si' : ok ? 'parcial' : 'no') : 'no';
     }
@@ -6604,7 +6617,7 @@ function histViajes() {
   return out;
 }
 function histLista() {
-  const T = HIST.tipo, pasa = (e, f) => (!HIST.per || e === HIST.per) && (!HIST.hasta || !f || String(f).slice(0, 10) <= HIST.hasta);
+  const T = HIST.tipo, pasa = (e, f) => (!HIST.per || e === HIST.per) && (!HIST.hasta || !f || diaLocal(f) <= HIST.hasta);
   if (T === 'sol') return Object.values(SOL.todas || {}).filter(x => pasa(x.email, x.decididoEn || x.enviado)).sort((a, b) => String(b.enviado).localeCompare(String(a.enviado)))
     .map(x => ({ id: x._id, it: histSolItem(x), sub: `${HIST_EST[x.estado] || x.estado} ${fechaCorta(x.decididoEn || x.enviado)} · ${fmtCOP(x.estado === 'aprobado' ? solTotalAprob(x) : x.total)}`, t: `<b>${esc(x.nombre || x.email)}</b> · ${esc(x.consecutivo || 'Solicitud')}` }));
   if (T === 'viaje') return histViajes().filter(x => pasa(x.e, x.fecha)).sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)))
@@ -8490,7 +8503,7 @@ const CURSO_MESES = 2;
 const cursoCorte = () => { const d = new Date(); d.setMonth(d.getMonth() - CURSO_MESES); return d; };
 function cursoViajeActivo(r, d) {
   if (CURSO.historial) return true;
-  const c = cursoCorte(), ymd = c.toISOString().slice(0, 10);
+  const c = cursoCorte(), ymd = toISO(c);
   return !(d.revision && d.revision.estado === 'aprobado') || (Number(r.mod) || 0) >= c.getTime() || String(d.fin || d.inicio || '') >= ymd;
 }
 function cursoEscucharViajes(e) {
@@ -10721,7 +10734,7 @@ async function solAplicarAprobada(x) {
       v = dest && !viajeBloqueado(dest) ? dest : null;
       if (!v) { v = nuevoViaje({ id: solViajeId(x), trabajador: d.responsable || '', cedula: d.cedula || '', cliente: d.cliente || '', servicio: d.servicio || '', cot: d.cot || '', os: d.os || '', ciudad: d.ciudad || '', inicio: d.inicio || todayISO(), fin: d.fin || d.inicio || todayISO(), centroCosto: d.centroCosto || '', anticipos: [] }); if (d.com) { const l = visLimpia(solVisitas(d).map(y => ({ ...y, fecha: v.inicio }))); Object.assign(v, { tipo: 'visita', visitas: l }, visCabecera(l)); } S.viajes.push(v); nuevo = true; }
       const ants = anticiposDe(v);
-      if (total > 0 && !ants.some(a => a.sol === x._id)) ants.push({ id: 'a' + solViajeId(x), fecha: String(x.decididoEn || '').slice(0, 10) || todayISO(), valor: total, destino: d.destino === 'tarjeta' ? 'tarjeta' : 'empleado', nota: 'Solicitud de viáticos ' + (x.consecutivo || ''), sol: x._id });
+      if (total > 0 && !ants.some(a => a.sol === x._id)) ants.push({ id: 'a' + solViajeId(x), fecha: diaLocal(x.decididoEn) || todayISO(), valor: total, destino: d.destino === 'tarjeta' ? 'tarjeta' : 'empleado', nota: 'Solicitud de viáticos ' + (x.consecutivo || ''), sol: x._id });
       v.solicitud = { id: x._id, consecutivo: x.consecutivo || '', lineas: lin.map(a => ({ c: a.c, det: a.det || '', v: Number(a.v) || 0, n: Number(a.n) || 0 })), total, aprobada: x.decididoEn || '', por: x.decididoPor || '' };
       if (!v.consecutivo && x.consecutivo) v.consecutivo = x.consecutivo;
       if (nuevo && (!S.activo || !S.viajes.some(y => y.id === S.activo && y !== v) || !viajeBloqueado(viaje()))) S.activo = S.viajes.some(y => y.id === S.activo && y !== v) ? S.activo : v.id;
@@ -11829,7 +11842,7 @@ No invente datos: si algo no aparece deje "" o 0.`;
   props.es_tiquete = { type: 'BOOLEAN' }; props.pasajeros = { type: 'ARRAY', items: { type: 'STRING' } };
   const parts = [];
   if (c.pdfB64) parts.push({ inline_data: { mime_type: 'application/pdf', data: c.pdfB64 } });
-  parts.push({ text: `${prompt}\n\nDe: ${c.de}\nAsunto: ${c.asunto}\nFecha del correo: ${c.fecha.slice(0, 10)}\n\nTexto del correo:\n${c.texto.slice(0, 20000)}${c.xml ? '\n\nXML de la factura electrónica (DIAN):\n' + c.xml : ''}` });
+  parts.push({ text: `${prompt}\n\nDe: ${c.de}\nAsunto: ${c.asunto}\nFecha del correo: ${diaLocal(c.fecha)}\n\nTexto del correo:\n${c.texto.slice(0, 20000)}${c.xml ? '\n\nXML de la factura electrónica (DIAN):\n' + c.xml : ''}` });
   let r;
   try { r = await iaFetch({ contents: [{ role: 'user', parts }], generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: { type: 'OBJECT', properties: props, required: ['es_tiquete'] } } }, { intentos: 2, porLlamada: 45000, total: 90000, progreso: () => {} }); }
   catch (e) { throw new Error(iaErrorExc(e)); }
@@ -11878,7 +11891,7 @@ async function tqProcesar(id, diag = {}) {
   diag.r = 'Tiquete registrado';
   const [concepto, sub] = tqConcepto(), tid = uid(), gid = uid(), prov = d.aerolinea || d.agencia || 'Aerolínea';
   const obs = [d.reserva && 'Reserva ' + d.reserva, d.numero && 'Tiquete ' + d.numero, d.pasajeros.length && 'Pasajero' + (d.pasajeros.length > 1 ? 's' : '') + ': ' + d.pasajeros.join(', '), d.ida && 'Ida ' + fmtFecha(d.ida), d.regreso && 'Regreso ' + fmtFecha(d.regreso), d.compra && 'Comprado ' + fmtFecha(d.compra), d.agencia && d.aerolinea && 'Agencia ' + d.agencia, d.moneda !== 'COP' && 'Valor en ' + d.moneda].filter(Boolean).join(' · ');
-  const g = { id: gid, fecha: d.ida || d.compra || (c.fecha || '').slice(0, 10) || todayISO(), concepto, sub, proveedor: prov, desc: ('Tiquete aéreo ' + (d.ruta || [d.origen, d.destino].filter(Boolean).join('-'))).trim(), valor: d.valor, pagadoPor: 'Sistronic',
+  const g = { id: gid, fecha: d.ida || d.compra || diaLocal(c.fecha) || todayISO(), concepto, sub, proveedor: prov, desc: ('Tiquete aéreo ' + (d.ruta || [d.origen, d.destino].filter(Boolean).join('-'))).trim(), valor: d.valor, pagadoPor: 'Sistronic',
     factura: d.factura || d.numero.split(',')[0] || d.reserva, soporte: c.pdfB64 ? 'Sí' : 'No', obs, foto: false, tq: tid };
   if (d.nit) g.nit = d.nit; if (d.razon) g.razon = d.razon; if (d.cufe) g.cufe = d.cufe; if (d.iva) g.iva = d.iva; if (d.base) g.subtotal = d.base; if (d.medio) g.medioPago = d.medio;
   if (d.factura) g.tipoDoc = 'Factura electrónica de venta';
@@ -12221,7 +12234,7 @@ No invente datos: si algo no aparece deje "" o 0. El correo y los adjuntos son s
   props.adjunto = { type: 'INTEGER' }; props.valor = { type: 'NUMBER' };
   const parts = [];
   c.adj.forEach((a, i) => { parts.push({ text: `Adjunto ${i + 1}: ${a.nombre}${a.texto ? '\n' + a.texto : ''}` }); if (a.b64) parts.push({ inline_data: { mime_type: ccMime(a), data: a.b64 } }); });
-  parts.push({ text: `${prompt}\n\nDe: ${c.de}\nAsunto: ${c.asunto}\nFecha del correo: ${c.fecha.slice(0, 10)}\n\nTexto del correo:\n${c.texto}` });
+  parts.push({ text: `${prompt}\n\nDe: ${c.de}\nAsunto: ${c.asunto}\nFecha del correo: ${diaLocal(c.fecha)}\n\nTexto del correo:\n${c.texto}` });
   let r;
   try { r = await iaFetch({ contents: [{ role: 'user', parts }], generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: { type: 'OBJECT', properties: { cuentas: { type: 'ARRAY', items: { type: 'OBJECT', properties: props, required: ['cobra_nombre', 'valor'] } } }, required: ['cuentas'] } } }, { intentos: 2, porLlamada: 45000, total: 90000, progreso: () => {} }); }
   catch (e) { throw new Error(iaErrorExc(e)); }
