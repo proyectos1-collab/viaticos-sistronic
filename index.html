@@ -7288,7 +7288,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '2.00 (29/12/2026)';
+const APP_VERSION = '2.01 (29/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -7616,6 +7616,14 @@ const HIST_EST = { pendiente: 'Pendiente', aprobado: 'Aprobada', devuelto: 'Devu
 const histNombre = e => (CURSO.usr[e] && CURSO.usr[e].nombre) || (Object.values(SOL.todas || {}).find(x => x.email === e) || {}).nombre || String(e || '').split('@')[0];
 const histLegItem = f => ({ tipo: 'leg', e: duenoFicha(f), fs: f.fs || '', drive: f.id || '', viajeId: f.p.viajeId || '', corteId: f.p.clase !== 'final' ? f.p.corteId || '' : '', titulo: `${f.d.tipoLeg || 'Legalización'} de ${f.d.trabajador || duenoFicha(f)} · ${tituloFicha(f.d)}`, valor: f.d.total, estado: f.p.estado });
 const histSolItem = x => ({ tipo: 'sol', e: x.email, sol: x._id, viajeId: x.viajeCreado || '', titulo: `Solicitud ${x.consecutivo || ''} de ${x.nombre || x.email}`, valor: x.estado === 'aprobado' ? solTotalAprob(x) : x.total, estado: x.estado });
+/* 2.01 (pedido de Andres): también documentos soporte. Al eliminar uno, su número DSN queda libre y los gastos siguen en el viaje, sin soporte: la app de
+   la persona los suelta (dsHuerfanos). Si se elimina el viaje, se van los documentos que solo justificaban gastos de ese viaje. */
+const dsIds = x => x.gs ? x.gs.map(g => g.id) : [x.gid];
+const histDsItem = x => ({ tipo: 'ds', e: x.email, ds: x._id, titulo: `Documento soporte ${dsNumTxt(x) || 'sin número'} de ${x.nombre || x.quien || x.email} · ${x.concepto || ''}`, valor: x.total, est: DS_EST[x.estado] });
+function histDsEnviado(x) { // ¿alguno de sus gastos está en una legalización enviada o revisada?
+  const de = [[x.dueno || x.email, x.k ? x.k.split('__').slice(1).join('__') : x.viaje], ...(x.k ? [[x.email, propioId(x.k)]] : [])];
+  return ADM.fichas.some(f => /^(pendiente|aprobado)$/.test(f.p.estado) && de.some(([e, v]) => duenoFicha(f) === e && f.p.viajeId === v));
+}
 // Viajes de todos que no tienen ninguna legalización enviada (para la pestaña "Viajes sin enviar")
 function histViajesSinEnviar() {
   const conLeg = new Set(ADM.fichas.map(f => duenoFicha(f) + '|' + f.p.viajeId)), out = [];
@@ -7631,6 +7639,8 @@ function histLista() {
     .map(x => ({ id: x._id, it: histSolItem(x), sub: `${HIST_EST[x.estado] || x.estado} ${fechaCorta(x.decididoEn || x.enviado)} · ${fmtCOP(x.estado === 'aprobado' ? solTotalAprob(x) : x.total)}`, t: `<b>${esc(x.nombre || x.email)}</b> · ${esc(x.consecutivo || 'Solicitud')}` }));
   if (T === 'viaje') return histViajesSinEnviar().filter(x => pasa(x.e, x.fecha)).sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)))
     .map(x => ({ id: x.e + '|' + x.viajeId, it: x, sub: `${x.fecha ? fechaCorta(x.fecha) + ' · ' : ''}${x.n} gasto${x.n === 1 ? '' : 's'} · ${fmtCOP(x.valor)}`, t: `<b>${esc(histNombre(x.e))}</b> · ${esc(x.nv)}` }));
+  if (T === 'ds') return Object.values(DS.docs).filter(x => pasa(x.email, x.fecha)).sort((a, b) => String(b.enviado).localeCompare(String(a.enviado)))
+    .map(x => ({ id: x._id, it: histDsItem(x), sub: `${DS_EST[x.estado][0]} · ${fechaCorta(x.fecha)} · ${fmtCOP(x.total)}`, t: `<b>${esc(x.quien || histNombre(x.email))}</b> ${esc([dsNumTxt(x), x.concepto].filter(Boolean).join(' · '))}` }));
   return ADM.fichas.filter(f => pasa(duenoFicha(f), f.p.decididoEn || f.p.enviado))
     .map(f => ({ id: f.id, it: histLegItem(f), sub: `${(ADM_EST[f.p.estado] || [f.p.estado])[0]} ${fechaCorta(f.p.decididoEn || f.p.enviado)} · ${fmtCOP(f.d.total)}`, t: `<b>${esc(f.d.trabajador || duenoFicha(f))}</b> · ${esc(tituloFicha(f.d))}` }));
 }
@@ -7640,11 +7650,12 @@ async function histPreparar(items, conViaje, origen) {
   if (!fbListo()) { toast('Necesita la base central: revise la conexión'); return; }
   HIST.estado = 'preparando'; HIST.origen = origen; HIST.plan = null; HIST.txt = ''; HIST.msg = ''; HIST.hecho = ''; render();
   try {
-    const M = FBX.M, db = FBX.db, P = { items, legs: new Set(), sols: new Set(), ocultar: new Set(), recs: {}, borrar: [], gastos: [], nViajes: 0 };
+    const M = FBX.M, db = FBX.db, P = { items, legs: new Set(), sols: new Set(), ds: new Set(), ocultar: new Set(), recs: {}, borrar: [], gastos: [], nViajes: 0 };
     const viajes = new Map();
     for (const it of items) {
       if (it.tipo === 'leg') { if (it.fs) P.legs.add(it.fs); if (it.drive) P.ocultar.add(it.drive); }
       if (it.tipo === 'sol' && it.sol) P.sols.add(it.sol);
+      if (it.tipo === 'ds' && DS.docs[it.ds]) P.ds.add(it.ds);
       if ((conViaje || it.tipo === 'viaje') && it.e && it.viajeId) {
         const k = it.e + '|' + it.viajeId, c = it.tipo === 'leg' ? it.corteId || '' : '', o = viajes.get(k);
         if (!o) viajes.set(k, { e: it.e, id: it.viajeId, cortes: c ? new Set([c]) : null }); else if (o.cortes) { if (c) o.cortes.add(c); else o.cortes = null; }
@@ -7667,6 +7678,8 @@ async function histPreparar(items, conViaje, origen) {
       });
       if (vivo) P.nViajes++;
     }
+    if (P.gastos.length) { const q = new Set(P.gastos.map(x => x.g.id)); for (const x of Object.values(DS.docs)) if (dsIds(x).length && dsIds(x).every(id => q.has(id))) P.ds.add(x._id); }
+    P.dsEnv = P.items.some(it => it.tipo === 'ds' && P.ds.has(it.ds) && histDsEnviado(DS.docs[it.ds]));
     HIST.plan = P; HIST.estado = 'confirmar';
   } catch (e) { HIST.estado = 'error'; HIST.msg = 'No se pudo revisar qué se va a eliminar: ' + fbErrTxt(e); console.warn('historial', e); }
   render();
@@ -7685,12 +7698,18 @@ async function histEjecutar() {
     const sinId = o => { const c = { ...o }; delete c._id; return copiaLimpia(c); }, usuarios = {};
     for (const e of new Set([...P.items.map(x => x.e), ...Object.keys(P.recs)])) if (e) usuarios[e] = { nombre: histNombre(e), email: e };
     const C = { app: 'viaticos', tipo: 'copia-base', version: 1, parcial: 'antes de eliminar del historial', fecha: new Date().toISOString(), por: yo,
-      colecciones: { usuarios, legalizaciones: Object.fromEntries([...P.legs].filter(id => ADM.fsLegs[id]).map(id => [id, sinId(ADM.fsLegs[id])])), solicitudes: Object.fromEntries([...P.sols].filter(id => SOL.todas[id]).map(id => [id, sinId(SOL.todas[id])])), tiquetes: {}, config: {} }, datos: P.recs };
+      colecciones: { usuarios, legalizaciones: Object.fromEntries([...P.legs].filter(id => ADM.fsLegs[id]).map(id => [id, sinId(ADM.fsLegs[id])])), solicitudes: Object.fromEntries([...P.sols].filter(id => SOL.todas[id]).map(id => [id, sinId(SOL.todas[id])])), docsoporte: Object.fromEntries([...P.ds].filter(id => DS.docs[id]).map(id => [id, sinId(DS.docs[id])])), tiquetes: {}, config: {} }, datos: P.recs };
     const dia = todayISO(), hora = new Date().toTimeString().slice(0, 5).replace(':', ''), JSZip = await cargarScript('vendor/jszip.min.js', 'JSZip'), z = new JSZip();
     z.file('copia-base.json', JSON.stringify(C));
     await GW.subir(await z.generateAsync({ type: 'uint8array', compression: 'DEFLATE' }), `copia-base-${dia}-${hora}-antes-de-eliminar.zip`, 'application/zip', COPIA_CARPETA, '', '');
     try { const XLSX = await cargarXLSX(); await GW.subir(new Uint8Array(copiaExcel(XLSX, C)), `copia-base-${dia}-${hora}-antes-de-eliminar.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', COPIA_CARPETA, '', ''); } catch (e) { console.warn('excel de la copia', e); }
     COPIA.lista = null;
+    // Documentos soporte, con su número. Van primero: si faltan las reglas nuevas no se alcanza a borrar nada
+    if (P.ds.size) {
+      paso('Eliminando documentos soporte…'); const l = [...P.ds].map(id => DS.docs[id]).filter(Boolean);
+      for (let i = 0; i < l.length; i += 100) { const b = M.writeBatch(db); for (const x of l.slice(i, i + 100)) { b.delete(M.doc(db, 'docsoporte', x._id)); if (x.num) b.delete(M.doc(db, 'dsn', String(x.num))); } try { await b.commit(); } catch (e) { if (e && e.code === 'permission-denied') e.ds = !i; throw e; } }
+      for (const x of l) delete DS.docs[x._id];
+    }
     // 2. Fichas viejas de Drive: quedan ocultas para todos (los archivos son de cada persona y no se pueden borrar desde aquí)
     if (P.ocultar.size) { paso('Ocultando las fichas de Drive…'); await guardarCentral({ histOculto: [...new Set([...(central().histOculto || []), ...P.ocultar])] }); }
     // 3. Legalizaciones y solicitudes
@@ -7719,14 +7738,14 @@ async function histEjecutar() {
     for (const id of P.legs) delete ADM.fsLegs[id];
     for (const id of P.sols) delete SOL.todas[id];
     admUnir();
-    const nL = P.legs.size, nS = P.sols.size, nG = P.gastos.length, partes = [nL ? `${nL} legalizaci${nL === 1 ? 'ón' : 'ones'}` : '', nS ? `${nS} solicitud${nS === 1 ? '' : 'es'}` : '', P.nViajes ? `${P.nViajes} viaje${P.nViajes === 1 ? '' : 's'}` : '', nG ? `${nG} gasto${nG === 1 ? '' : 's'}` : ''].filter(Boolean);
+    const nL = P.legs.size, nS = P.sols.size, nG = P.gastos.length, nD = P.ds.size, partes = [nD ? `${nD} documento${nD === 1 ? '' : 's'} soporte` : '', nL ? `${nL} legalizaci${nL === 1 ? 'ón' : 'ones'}` : '', nS ? `${nS} solicitud${nS === 1 ? '' : 'es'}` : '', P.nViajes ? `${P.nViajes} viaje${P.nViajes === 1 ? '' : 's'}` : '', nG ? `${nG} gasto${nG === 1 ? '' : 's'}` : ''].filter(Boolean);
     HIST.hecho = `Se eliminó${partes.length > 1 || /s$/.test(partes[0] || '') ? 'n' : ''} ${partes.join(', ').replace(/, ([^,]*)$/, ' y $1') || 'el registro'}. La copia quedó en su Drive, carpeta "${COPIA_CARPETA}".${mal ? ` (${mal} factura${mal === 1 ? '' : 's'} no se pudo liberar.)` : ''}`;
     toast('Eliminado del historial');
-    if (HIST.origen !== 'cfg') { ADM.abierta = ''; SOL.admAbierta = ''; window.scrollTo(0, 0); }
+    if (HIST.origen !== 'cfg') { DS.abierta = ''; ADM.abierta = ''; SOL.admAbierta = ''; window.scrollTo(0, 0); }
     HIST.plan = null; HIST.estado = 'hecho'; HIST.sel = {}; HIST.txt = '';
   } catch (e) {
     HIST.estado = 'error'; console.warn('eliminar historial', e);
-    HIST.msg = 'No se pudo terminar: ' + (e && e.code === 'permission-denied' ? 'la base central no lo permitió. Revise que estén pegadas las reglas v109 de Firebase.' : fbErrTxt(e)) + ' Lo que alcanzó a borrarse está en la copia de su Drive.';
+    HIST.msg = e && e.ds ? 'No se eliminó nada: la base central no lo permitió. Para eliminar un documento que ya tiene número DSN faltan las reglas nuevas (v201) en Firebase. Péguelas e intente otra vez.' : 'No se pudo terminar: ' + (e && e.code === 'permission-denied' ? 'la base central no lo permitió. Revise que estén pegadas las reglas v109 de Firebase.' : fbErrTxt(e)) + ' Lo que alcanzó a borrarse está en la copia de su Drive.';
   }
   render();
 }
@@ -7736,16 +7755,16 @@ function vHistConfirm(solo) {
   if (HIST.estado === 'borrando') return en(`<p class="hint" style="margin:0"><span class="spin"></span> ${esc(HIST.msg)}</p>`);
   if (HIST.estado === 'error') return en(`<div class="note" style="margin:0">⚠ ${esc(HIST.msg)}</div><div class="row"><button class="btn" data-act="hist-cancelar">Cerrar</button></div>`);
   if (!P) return '';
-  const nL = P.legs.size, nS = P.sols.size, nG = P.gastos.length, s = n => n === 1 ? '' : 's';
-  const lista = P.items.slice(0, 5).map(x => `<div>${esc(x.titulo)}${x.valor != null ? ' · ' + fmtCOP(x.valor) : ''}${x.estado ? ` · <span class="chip ${x.estado === 'aprobado' ? 'st-LEGALIZADO' : x.estado === 'pendiente' ? 'st-SIS' : 'st-PENDIENTE'}">${esc((HIST_EST[x.estado] || x.estado).toUpperCase())}</span>` : ''}</div>`).join('') + (P.items.length > 5 ? `<div class="hint">y ${P.items.length - 5} más</div>` : '');
-  const se = [nL ? `<li>${nL === 1 ? 'El registro de la legalización y su aprobación' : `Los registros de ${nL} legalizaciones y sus aprobaciones`} (deja${nL === 1 ? '' : 'n'} de salir en Aprobaciones, Reportes y conteos).</li>` : '',
+  const nL = P.legs.size, nS = P.sols.size, nG = P.gastos.length, nD = P.ds.size, soloDs = P.items.every(x => x.tipo === 'ds'), nums = [...P.ds].map(id => DS.docs[id] && dsNumTxt(DS.docs[id])).filter(Boolean), s = n => n === 1 ? '' : 's';
+  const lista = P.items.slice(0, 5).map(x => `<div>${esc(x.titulo)}${x.valor != null ? ' · ' + fmtCOP(x.valor) : ''}${x.est ? ` · <span class="chip ${x.est[1]}">${esc(x.est[0].toUpperCase())}</span>` : x.estado ? ` · <span class="chip ${x.estado === 'aprobado' ? 'st-LEGALIZADO' : x.estado === 'pendiente' ? 'st-SIS' : 'st-PENDIENTE'}">${esc((HIST_EST[x.estado] || x.estado).toUpperCase())}</span>` : ''}</div>`).join('') + (P.items.length > 5 ? `<div class="hint">y ${P.items.length - 5} más</div>` : '');
+  const se = [nD ? `<li>${nD === 1 ? 'El documento soporte' : nD + ' documentos soporte'}, con su firma y su aprobación.${nums.length ? ` ${nums.length === 1 ? 'El número ' + esc(nums[0]) + ' queda' : `Los números ${esc(nums.slice(0, 6).join(', '))}${nums.length > 6 ? ` y ${nums.length - 6} más` : ''} quedan`} libre${s(nums.length)}.` : ''}</li>` : '', nL ? `<li>${nL === 1 ? 'El registro de la legalización y su aprobación' : `Los registros de ${nL} legalizaciones y sus aprobaciones`} (deja${nL === 1 ? '' : 'n'} de salir en Aprobaciones, Reportes y conteos).</li>` : '',
     nS ? `<li>${nS === 1 ? 'La solicitud de viáticos' : nS + ' solicitudes de viáticos'} y su aprobación.</li>` : '',
     P.nViajes ? `<li>${P.nViajes === 1 ? 'El viaje' : P.nViajes + ' viajes'} y sus ${nG} gasto${s(nG)} en la app de la persona.</li>` : nG ? `<li>${nG} gasto${s(nG)} en la app de la persona.</li>` : '',
     nG ? '<li>Las facturas y tiquetes de esos gastos quedan libres (ya no avisan de repetidas).</li>' : ''].join('');
   return en(`<b class="hist-t">🗑 ¿Eliminar del historial?</b><div class="hist-items">${lista}</div>
     <p class="hist-p"><b>Se elimina:</b></p><ul class="hist-ul">${se || '<li>Nada más.</li>'}</ul>
-    <p class="hist-p"><b>No se toca:</b></p><ul class="hist-ul"><li>El Excel, el PDF y las fotos en Google Drive.</li></ul>
-    <div class="note ok" style="margin:0">💾 Antes de borrar se guarda una copia de seguridad en su Drive. Desde Configuración › Copia de seguridad › Recuperar se pueden devolver los viajes y gastos.</div>
+    <p class="hist-p"><b>No se toca:</b></p><ul class="hist-ul">${soloDs ? '<li>Los gastos: siguen en el viaje con el mismo valor, pero quedan sin soporte. Se actualizan cuando la persona abra la app.</li>' : ''}${P.dsEnv ? '<li>Lo que ya se envió: esa legalización y su Excel quedan como están. Para quitarlos, elimine la legalización.</li>' : ''}<li>El Excel, el PDF y las fotos en Google Drive.</li></ul>${nums.length ? '<div class="note" style="margin:0">⚠ Si Contabilidad ya transmitió a la DIAN ' + (nums.length === 1 ? 'este número' : 'alguno de estos números') + ', no lo vuelva a usar.</div>' : ''}
+    <div class="note ok" style="margin:0">💾 Antes de borrar se guarda una copia de seguridad en su Drive. ${soloDs ? 'El documento queda guardado ahí, pero la app no lo vuelve a poner sola.' : 'Desde Configuración › Copia de seguridad › Recuperar se pueden devolver los viajes y gastos.'}</div>
     <label class="field"><span>Escriba ELIMINAR para confirmar</span><input id="hist-txt" value="${esc(HIST.txt)}" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
     <div class="row"><button class="btn hist-rojo" id="hist-ok-btn" data-act="hist-ok" ${HIST.txt.trim().toUpperCase() === 'ELIMINAR' ? '' : 'disabled'}>🗑 Eliminar definitivamente</button><button class="btn" data-act="hist-cancelar">Cancelar</button></div>`);
 }
@@ -7753,8 +7772,8 @@ function vHistConfirm(solo) {
 function vHistZona(tipo, id) {
   if (!esAdminPrincipal() || !id) return '';
   if (HIST.origen === tipo + ':' + id && /^(preparando|confirmar|borrando|error)$/.test(HIST.estado)) return vHistConfirm();
-  return `<div class="hist-zona"><b>Solo administrador principal</b><div class="hint">Quita ${tipo === 'sol' ? 'esta solicitud' : 'esta legalización'} del historial de todos: Aprobaciones, Reportes y la lista de la persona, junto con el viaje y sus gastos.</div>
-    <button class="btn danger block" data-act="hist-uno" data-t="${tipo}" data-id="${esc(id)}">🗑 Eliminar del historial</button></div>`;
+  return `<div class="hist-zona"><b>Solo administrador principal</b><div class="hint">${tipo === 'ds' ? 'Quita este documento soporte de la lista de todos y libera su número. Los gastos no se borran: quedan sin soporte.</div>' : `Quita ${tipo === 'sol' ? 'esta solicitud' : 'esta legalización'} del historial de todos: Aprobaciones, Reportes y la lista de la persona, junto con el viaje y sus gastos.</div>`}
+    <button class="btn danger block" data-act="hist-uno" data-t="${tipo}" data-id="${esc(id)}">🗑 Eliminar ${tipo === 'ds' ? 'el documento soporte' : 'del historial'}</button></div>`;
 }
 // Configuración › Limpiar historial (varios a la vez)
 function vHistCfg() {
@@ -7762,13 +7781,14 @@ function vHistCfg() {
   let h = `<h2>🧹 Limpiar historial</h2><div class="card form" id="hist">`;
   if (HIST.origen === 'cfg' && /^(preparando|confirmar|borrando|error)$/.test(HIST.estado)) return h + vHistConfirm(true) + '</div>';
   if (HIST.hecho && HIST.origen === 'cfg') h += `<div class="note ok" style="margin:0">✔ ${esc(HIST.hecho)}</div>`;
-  h += `<p class="hint" style="margin:0">Elimina legalizaciones, solicitudes o viajes de cualquier persona, con sus gastos. Úselo para registros de prueba o historial viejo.</p>
-    <div class="seg" role="group">${[['leg', 'Legalizaciones'], ['sol', 'Solicitudes'], ['viaje', 'Viajes sin enviar']].map(([k, t]) => `<button aria-pressed="${HIST.tipo === k}" data-act="hist-tipo" data-v="${k}">${t}</button>`).join('')}</div>`;
+  h += `<p class="hint" style="margin:0">Elimina legalizaciones, solicitudes o viajes de cualquier persona, con sus gastos, y documentos soporte. Úselo para registros de prueba o historial viejo.</p>
+    <div class="seg" role="group">${[['leg', 'Legalizaciones'], ['sol', 'Solicitudes'], ['viaje', 'Viajes sin enviar'], ['ds', 'Doc. soporte']].map(([k, t]) => `<button aria-pressed="${HIST.tipo === k}" data-act="hist-tipo" data-v="${k}">${t}</button>`).join('')}</div>`;
   if (HIST.tipo === 'viaje') { try { cursoIniciar(); } catch {} }
   const L = histLista(), per = new Map();
   for (const f of ADM.fichas) per.set(duenoFicha(f), f.d.trabajador || histNombre(duenoFicha(f)));
   for (const x of Object.values(SOL.todas || {})) if (x.email) per.set(x.email, x.nombre || histNombre(x.email));
   for (const e of Object.keys(CURSO.recs || {})) if (!per.has(e)) per.set(e, histNombre(e));
+  for (const x of Object.values(DS.docs)) if (!per.has(x.email)) per.set(x.email, x.quien || histNombre(x.email));
   const n = L.filter(x => HIST.sel[x.id]).length;
   h += `<div class="row" style="flex-wrap:nowrap"><label class="field" style="flex:1;min-width:0"><span>Persona</span><select id="hist-per"><option value="">Todas</option>${[...per].sort((a, b) => String(a[1]).localeCompare(String(b[1]))).map(([e, nm]) => `<option value="${esc(e)}" ${HIST.per === e ? 'selected' : ''}>${esc(nm)}</option>`).join('')}</select></label>
     <label class="field" style="flex:1;min-width:0"><span>Hasta</span><input type="date" id="hist-hasta" value="${esc(HIST.hasta)}"></label></div>`;
@@ -7776,7 +7796,7 @@ function vHistCfg() {
   else if (!L.length) h += '<p class="hint" style="margin:0">No hay nada en esta lista con esos filtros.</p>';
   else h += `<div class="row" style="justify-content:space-between;align-items:center"><span class="hint" style="margin:0"><b>${n}</b> de ${L.length} seleccionada${L.length === 1 ? '' : 's'}</span><button class="btn" style="flex:none;min-height:34px;padding:6px 10px" data-act="hist-todas">${n === L.length ? 'Desmarcar todas' : 'Marcar todas'}</button></div>
     <div class="list limp-list">${L.map(x => `<label class="limp-item"><input type="checkbox" data-hist="${esc(x.id)}" ${HIST.sel[x.id] ? 'checked' : ''}><span><span>${x.t}</span><small>${esc(x.sub)}</small></span></label>`).join('')}</div>`;
-  if (HIST.tipo !== 'viaje') h += `<label class="limp-item" style="border:0;padding:4px 0;background:none"><input type="checkbox" id="hist-conviaje" ${HIST.conViaje ? 'checked' : ''}><span style="font-size:14px">Eliminar también ${HIST.tipo === 'sol' ? 'los viajes creados desde esas solicitudes' : 'los viajes'} y sus gastos en la app de cada persona</span></label>`;
+  if (!/^(viaje|ds)$/.test(HIST.tipo)) h += `<label class="limp-item" style="border:0;padding:4px 0;background:none"><input type="checkbox" id="hist-conviaje" ${HIST.conViaje ? 'checked' : ''}><span style="font-size:14px">Eliminar también ${HIST.tipo === 'sol' ? 'los viajes creados desde esas solicitudes' : 'los viajes'} y sus gastos en la app de cada persona</span></label>`;
   h += `<button class="btn danger block" data-act="hist-revisar" ${n ? '' : 'disabled'}>🗑 Eliminar ${n || ''} del historial…</button><p class="hint" style="margin:0">Pide confirmar escribiendo ELIMINAR y guarda una copia de seguridad en su Drive antes de borrar.</p>`;
   return h + '</div>';
 }
@@ -9631,26 +9651,36 @@ function dsPaso(g, x) {
 }
 const dsPuesto = (g, x, id = g.id) => ({ ...g, ...(x.gs && !g.dsAntes ? { dsAntes: dsAntes(g) } : {}), ...dsAGasto(x, g, id), ds: x._id });
 const dsQuitado = g => { const o = { ...g, ...(g.dsAntes || dsAntes({})) }; o.ds = ''; delete o.dsAntes; delete o.dsR; return o; };
+// 2.01: gastos míos cuyo documento soporte eliminó el administrador. Se confirma con el servidor antes de soltarlos
+async function dsHuerfanos() {
+  const yo = correoActual(), falta = (g, k) => { if (g && g.ds && !DS.docs[g.ds] && g.ds.startsWith(yo + '__')) m.set(k + '|' + g.ds, { _id: g.ds, k, email: yo, estado: 'anulado', gs: [], ido: 1 }); }, m = new Map();
+  if (!DS.listo || !navigator.onLine) return [];
+  for (const v of S.viajes) for (const g of v.gastos) if (!bloqueado(g)) falta(g, '');
+  for (const [k, l] of Object.entries(CO.mias)) if (CO.lista[k] && !viajeBloqueado(colabViaje(k))) for (const a of Object.values(l || {})) if (a && !a.x) { try { falta(JSON.parse(a.j), k); } catch {} }
+  if (!m.size) return []; const M = FBX.M, hay = new Set();
+  try { (await conTopeE(M.getDocsFromServer(M.query(M.collection(FBX.db, 'docsoporte'), M.where('email', '==', yo))), 15000)).forEach(d => hay.add(d.id)); } catch (e) { console.warn('documentos soporte eliminados', e); return []; }
+  return [...m.values()].filter(x => !hay.has(x._id));
+}
 async function dsAplicar() {
-  if (dsApOn || !S || !fbListo() || !fsDatosListos()) return; dsApOn = true; let n = 0;
+  if (dsApOn || !S || !fbListo() || !fsDatosListos()) return; dsApOn = true; let n = 0, idos = 0;
   try {
-    for (const x of Object.values(DS.docs)) {
+    for (const x of [...Object.values(DS.docs), ...await dsHuerfanos()]) {
       if (x.email !== correoActual() || (x.estado === 'anulado' && !x.gs)) continue; const toca = id => id === x.gid || !!(x.gs && x.gs.some(y => y.id === id)); if (editando && toca(editando.id)) continue;
       let img = ''; const foto = async () => img || (img = await dsImagen(x));
       if (!x.k) for (const v of S.viajes) for (const g of [...v.gastos]) {
         if (!toca(g.id) && g.ds !== x._id) continue; const p = dsPaso(g, x); if (!p || bloqueado(g)) continue;
         if (p === 'ret') { g.dsR = dsRetDe(g, x); n++; continue; }
-        if (p === 'quitar') { await DB.del('foto:' + g.id); Object.assign(g, dsQuitado(g), { foto: false }); delete g.dsAntes; delete g.dsR; }
+        if (p === 'quitar') { if (x.ido) { idos++; await facLiberar({ ...g }); } await DB.del('foto:' + g.id); Object.assign(g, dsQuitado(g), { foto: false }); delete g.dsAntes; delete g.dsR; }
         else { await DB.set('foto:' + g.id, await foto()); Object.assign(g, dsPuesto(g, x), { foto: true, fotoV: Date.now() }); (await metaSync()).fv[g.id] = g.fotoV; }
         quitarTraslado(g, v); n++;
       } else for (const [id, a] of Object.entries(CO.mias[x.k] || {})) {
         if (!a || a.x || !CO.lista[x.k] || viajeBloqueado(colabViaje(x.k))) continue; let g; try { g = JSON.parse(a.j); } catch { continue; } if (!toca(id) && g.ds !== x._id) continue;
         const p = dsPaso({ ...g, id, foto: !!a.foto }, x); if (!p) continue; const M = FBX.M; if (p === 'ret') { const b = { ...a, mod: Date.now(), j: JSON.stringify({ ...g, dsR: dsRetDe(g, x, id) }) }; await M.setDoc(M.doc(FBX.db, 'colab', x.k, 'gastos', id), b); CO.mias[x.k] = { ...(CO.mias[x.k] || {}), [id]: b }; n++; continue; }
         const q = p === 'quitar', src = q ? '' : await colabAjustarFoto(await foto()), b = { ...a, mod: Date.now(), j: JSON.stringify(q ? dsQuitado(g) : dsPuesto(g, x, id)), foto: !q, fv: q ? 0 : Date.now() };
-        await M.setDoc(M.doc(FBX.db, 'colab', x.k, 'fotos', id), { por: a.por, src }); await M.setDoc(M.doc(FBX.db, 'colab', x.k, 'gastos', id), b); if (q) await DB.del('foto:' + id); else await DB.set('foto:' + id, src); CO.mias[x.k] = { ...(CO.mias[x.k] || {}), [id]: b };
+        await M.setDoc(M.doc(FBX.db, 'colab', x.k, 'fotos', id), { por: a.por, src }); await M.setDoc(M.doc(FBX.db, 'colab', x.k, 'gastos', id), b); if (q) await DB.del('foto:' + id); else await DB.set('foto:' + id, src); n++; if (x.ido) idos++; CO.mias[x.k] = { ...(CO.mias[x.k] || {}), [id]: b };
       }
     }
-  } finally { dsApOn = false; if (n) { recalcAnticipos(); await guardar(); if (!editando && !DS.f) render(); } }
+  } finally { dsApOn = false; if (n) { recalcAnticipos(); await guardar(); if (!editando && !DS.f) render(); } if (idos) toast(`El administrador eliminó un documento soporte: ${idos === 1 ? 'un gasto quedó' : idos + ' gastos quedaron'} sin soporte`, 6000); }
 }
 setInterval(() => { if (S && document.visibilityState === 'visible' && DS.listo) dsAplicarPronto(); }, 60000);
 
@@ -9673,7 +9703,7 @@ function vSoportes() {
   if (!fbListo()) return '<div class="note">Esta vista necesita la base central. Revise su conexión.</div>';
   const mal = DS.error === 'permisos' ? `<div class="note">⚠ Los documentos soporte todavía no están activados: ${esAdminPrincipal() ? 'pegue las reglas nuevas en Firebase' : 'falta un paso del administrador'}.</div>` : '';
   if (DS.ver === 'tabla' && puede('ds')) return mal + vDsTabla();
-  if (DS.abierta) { const x = dsDe(DS.abierta); if (x) return mal + vDsDetalle(x); if (DS.listo) DS.abierta = ''; }
+  if (DS.abierta) { const x = dsDe(DS.abierta); if (x) return mal + vDsDetalle(x) + vHistZona('ds', x._id); if (HIST.origen === 'ds:' + DS.abierta && /^(borrando|error)$/.test(HIST.estado)) return mal + vHistConfirm(); if (DS.listo) DS.abierta = ''; }
   const y = todayISO().slice(0, 4), falta = puede('ds') && DS.tablaLista && !dsAnios().includes(y);
   return `${mal}${modoAdmin ? '' : dsBtnVarios(viaje(), true)}${puede('ds') ? `${falta ? `<div class="note">📊 Falta cargar la <b>tabla de retenciones de ${y}</b>.${dsAnios().length ? '' : ' Sin ella nadie puede crear documentos soporte.'}</div>` : ''}<button class="btn block ${falta ? 'primary' : ''}" data-act="ds-tabla">📊 Tabla de retenciones${dsAnios().length ? ' · ' + dsAnios().join(', ') : ''}</button>` : ''}
   <div class="card form" style="margin:10px 0"><input id="ds-q" type="search" autocomplete="off" value="${esc(DS.q)}" placeholder="🔎 Buscar por persona, OS o DSN" aria-label="Buscar por persona, OS o DSN"></div><div id="ds-lista">${dsListaHTML()}</div>`;
@@ -11969,8 +11999,8 @@ document.addEventListener('click', async e => {
     case 'menu-viajes': cerrarMenu(); if (modoAdmin) ponerModoAdmin(false); abrirViajes(t.dataset.v || 'curso'); break;
     case 'vj-vista': abrirViajes(t.dataset.v); break;
     case 'limp-buscar': limpBuscar(); break;
-    case 'hist-uno': { const id = t.dataset.id, f = t.dataset.t === 'leg' ? ADM.fichas.find(x => x.id === id) : null, x = t.dataset.t === 'sol' ? SOL.todas[id] : null;
-      if (f || x) histPreparar([f ? histLegItem(f) : histSolItem(x)], true, t.dataset.t + ':' + id); break; }
+    case 'hist-uno': { const id = t.dataset.id, f = t.dataset.t === 'leg' ? ADM.fichas.find(x => x.id === id) : null, x = t.dataset.t === 'sol' ? SOL.todas[id] : null, d = t.dataset.t === 'ds' ? DS.docs[id] : null;
+      if (f || x || d) histPreparar([f ? histLegItem(f) : x ? histSolItem(x) : histDsItem(d)], !d, t.dataset.t + ':' + id); break; }
     case 'hist-tipo': HIST.tipo = t.dataset.v; HIST.sel = {}; HIST.hecho = ''; render(); break;
     case 'hist-todas': { const L = histLista(), todas = L.every(x => HIST.sel[x.id]); HIST.sel = {}; if (!todas) L.forEach(x => { HIST.sel[x.id] = true; }); render(); break; }
     case 'hist-revisar': { const L = histLista().filter(x => HIST.sel[x.id]); if (L.length) histPreparar(L.map(x => x.it), HIST.tipo === 'viaje' || HIST.conViaje, 'cfg'); break; }
