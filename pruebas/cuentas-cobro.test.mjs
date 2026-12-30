@@ -81,7 +81,7 @@ const idDe = n => p.evaluate(x => ccTodos().find(y => y.g.proveedor === x).id, n
 const i1 = await idDe('Persona de Ejemplo Uno');
 await clic(p, `[data-act="cc-asignar"][data-id="${i1}"]`);
 t('pregunta quién la pagó, sin escoger por la persona', await p.evaluate(() => /Quién la pagó/.test($('#sheet').innerText) && !document.querySelector('[data-act="cc-pago"][aria-pressed="true"]')));
-t('sugiere el viaje de esas fechas y no ofrece el ya enviado', await p.evaluate(() => { const l = [...document.querySelectorAll('[data-act="cc-a-viaje"]')]; return l.length === 2 && l[0].dataset.v === 'v1' && /SUGERIDO/.test(l[0].innerText); }));
+t('sugiere el viaje de esas fechas y no ofrece el ya enviado', await p.evaluate(() => { const l = [...document.querySelectorAll('[data-act="cc-a-viaje"]')]; return l.length === 2 && l[0].dataset.v === 'v1' && /Sugerido/.test(l[0].innerText); }));
 await clic(p, '[data-act="cc-a-viaje"][data-v="v1"]'); await p.waitForTimeout(200);
 t('sin decir quién la pagó no se asigna', await p.evaluate(() => !S.viajes[0].gastos.length && !!$('#sheet').innerHTML));
 await clic(p, '[data-act="cc-pago"][data-v="Empleado"]'); await foto1(p, '2-asignar');
