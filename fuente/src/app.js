@@ -6248,7 +6248,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '2.13 (30/12/2026)';
+const APP_VERSION = '2.14 (30/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -8285,7 +8285,8 @@ async function propioParte(k, junto) {
   const v = propioDe(k), M = FBX.M, yo = correoActual(); if (!v && !junto) return;
   const r = (v && v.revision) || {}, ult = v ? cortesDe(v).filter(c => c.revision).pop() : null;
   const p = junto ? { estado: 'junto', cons: '', nombre: (perfil() || {}).nombre || '', n: 0, emp: 0, sis: 0, fijo: false }
-    : { estado: legAprobada(v) ? 'aprobado' : viajeBloqueado(v) || (ult && ult.revision.estado !== 'devuelto') ? 'enviado' : r.estado === 'devuelto' ? 'devuelto' : 'abierto', cons: r.cons || '', nombre: v.trabajador || (perfil() || {}).nombre || '', ...totalesParte(v.gastos), fijo: propioFijo(v) };
+    : { estado: legAprobada(v) ? 'aprobado' : viajeBloqueado(v) ? 'enviado' : r.estado === 'devuelto' || (ult && ult.revision.estado === 'devuelto') ? 'devuelto' : 'abierto', cons: r.cons || (ult && !viajeBloqueado(v) ? CON_CORTES : ''), // 2.14: con corte de mes el viaje sigue abierto; va en cons porque las reglas no aceptan otro estado
+      nombre: v.trabajador || (perfil() || {}).nombre || '', ...totalesParte(v.gastos), fijo: propioFijo(v) };
   const h = JSON.stringify(p); if (COP.fac['p:' + k] === h) return;
   await conTopeE(M.setDoc(M.doc(FBX.db, 'colab', k, 'partes', yo), { ...p, mod: Date.now() }), 12000); COP.fac['p:' + k] = h;
 }
@@ -8325,7 +8326,8 @@ const vPropioNota = v => v && v.deColab ? `<div class="note co-nota no-print">�
 
 /* Costo total del proyecto: lo del responsable más lo que legaliza cada colaborador. Informativo: no cambia el saldo de nadie */
 const PARTE_EST = { abierto: 'Sin enviar', enviado: 'Enviada', aprobado: 'Revisada', devuelto: 'Devuelta' };
-const parteTxt = p => p.junto ? 'En la misma legalización' : p.aparte ? 'Su propia legalización' : p.propia ? 'Esta legalización' : (p.cons ? p.cons + ' · ' : '') + (PARTE_EST[p.estado] || PARTE_EST.abierto);
+const CON_CORTES = 'Con cortes';
+const parteTxt = p => p.cons === CON_CORTES && p.estado === 'abierto' ? CON_CORTES : p.junto ? 'En la misma legalización' : p.aparte ? 'Su propia legalización' : p.propia ? 'Esta legalización' : (p.cons ? p.cons + ' · ' : '') + (PARTE_EST[p.estado] || PARTE_EST.abierto);
 function costoArmar(nombre, propia, partes) {
   const f = (partes || []).filter(p => p.n > 0), ret = Number(propia.ret) || 0; if (!f.length && !ret) return null; // 2.00: también sin colaboradores, si hay retenciones
   const filas = [{ propia: 1, nombre: nombre || 'Responsable', n: propia.n, emp: propia.emp, sis: propia.sis, ...(ret ? { ret } : {}) }, ...f.map(p => ({ e: p.e, nombre: p.nombre, n: p.n, emp: p.emp, sis: p.sis, estado: p.estado, cons: p.cons || '' }))];
