@@ -1,5 +1,5 @@
 rules_version = '2';
-// Reglas v1.98 de la base central de Viáticos Sistronic (fases 1, 2 y 3 + solicitudes de viáticos v78 + perfiles y nota contable v80 + perfiles personalizables v85
+// Reglas v2.03 de la base central de Viáticos Sistronic (fases 1, 2 y 3 + solicitudes de viáticos v78 + perfiles y nota contable v80 + perfiles personalizables v85
 // + v97: un viaje con legalización enviada o aprobada no se puede eliminar
 // + v100: registro de tiquetes aéreos asignados, para que un tiquete no se asigne en dos cuentas
 // + v105: el bloqueo de una legalización enviada usa la hora del servidor; "aprobado por" es siempre quien aprueba;
@@ -30,6 +30,9 @@ rules_version = '2';
 // + v1.98: documento soporte de los gastos sin factura (docsoporte), su consecutivo DSN sin repetir (dsn) y la tabla de retenciones por
 //   año (config/retenciones). Los revisa quien tiene el permiso "Documentos soporte" (config/acceso soportes); nadie revisa el suyo.
 // + v2.01: el administrador principal elimina un documento soporte y libera su número DSN.
+// + v2.03: historial de movimientos (historial): cada aprobación, devolución, nota contable, pago, cruce, anulación, eliminación y cambio de
+//   perfiles o permisos lleva su línea en la misma escritura; sin la línea, la acción no se acepta. Una línea no se cambia ni se borra,
+//   ni siquiera el administrador principal, que es el único que lo consulta.
 // Se pegan en Firebase › Firestore Database › Reglas y se tocan "Publicar".
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -52,10 +55,51 @@ service cloud.firestore {
     function delegado() { return permitido() && hayAcceso() && correo() in acceso().get('admins', []); }
     function lector() { return aprobador() || contador() || lectorExtra() || delegado(); }
 
+    // v2.03: historial. "hist" es la línea que acompaña el cambio: se crea en esta misma escritura (hora del servidor) y habla de este documento
+    function linea(h) { return getAfter(/databases/$(database)/documents/historial/$(h)).data; }
+    function anotado(col, id) { let l = linea(request.resource.data.hist); return l.t == request.time && l.col == col && l.id == id; }
+    // Al eliminar no queda documento donde poner "hist": config/eliminacion dice qué línea corresponde a cada uno
+    function eliminado(col, id) {
+      let l = linea(getAfter(/databases/$(database)/documents/config/eliminacion).data.m[col + '/' + id]);
+      return l.t == request.time && l.acc == 'eliminar' && l.col == col && l.id == id;
+    }
+    match /config/eliminacion { allow read, write: if esAdmin(); }
+    match /historial/{h} {
+      allow read: if esAdmin();
+      allow create: if permitido() && lineaOk(request.resource.data) && lineaCierta(h, request.resource.data);
+      function lineaOk(d) {
+        return d.t == request.time && d.por == correo() && d.keys().hasOnly(['t', 'por', 'porNom', 'per', 'col', 'id', 'acc', 'email', 'nombre', 'ref', 'valor', 'txt', 'mot'])
+          && d.keys().hasAll(['col', 'id', 'acc', 'email', 'ref', 'valor', 'txt', 'mot']) && d.valor is number && d.id.size() <= 300 && d.ref.size() <= 300 && d.txt.size() <= 3000 && d.mot.size() <= 500;
+      }
+      // La línea dice lo que de verdad pasó: se compara con el documento como queda (o como estaba, si se elimina)
+      function lineaCierta(h, d) {
+        return (d.acc == 'eliminar' && esAdmin() && (d.col == 'datos' || (d.col in ['legalizaciones', 'solicitudes', 'docsoporte', 'pagosSaldo']
+            && get(/databases/$(database)/documents/$(d.col)/$(d.id)).data.email == d.email && !existsAfter(/databases/$(database)/documents/$(d.col)/$(d.id)))))
+          || (d.acc == 'cambio' && d.col == 'config' && d.id in ['empresa', 'acceso'] && (esAdmin() || delegado()) && getAfter(/databases/$(database)/documents/config/$(d.id)).data.hist == h)
+          || (d.acc != 'eliminar' && d.col in ['legalizaciones', 'solicitudes', 'docsoporte', 'pagosSaldo'] && lineaDe(h, d, getAfter(/databases/$(database)/documents/$(d.col)/$(d.id)).data));
+      }
+      function lineaDe(h, d, x) {
+        return x.hist == h && x.email == d.email && (d.col == 'pagosSaldo'
+          ? (d.acc == 'anulado' ? x.anulado.por == correo() : d.acc == (x.medio == 'Cruce con anticipo' ? 'cruce' : 'pago') && x.anulado == null && x.por == correo() && x.valor == d.valor)
+          : d.acc == 'nc' ? d.col == 'legalizaciones' && x.nc.por == correo()
+          : d.acc == 'contabilizado' ? x.estado == 'contabilizado' && x.contPor == correo()
+          : x.decididoPor == correo() && (d.acc == 'aprobado1' ? x.estado == 'pendiente' && x.paso == 2 : d.acc in ['aprobado', 'devuelto', 'firmar'] && x.estado == d.acc));
+      }
+    }
+    // Lo que decide quién aprueba y quién ve qué: cambiarlo exige su línea en el historial
+    function empresaAnotada() {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['perfiles', 'perfilesDef', 'aprobPerfil', 'aprobDe', 'aprobBase', 'liderPerfil', 'liderDe', 'liderBase', 'lideres',
+        'revisores', 'revPerfiles', 'revFijos', 'revLeg', 'revLegPers', 'revLegDe', 'revLegTodos', 'areas', 'areaDe', 'aprobadores', 'bloqueados', 'histOculto']) || anotado('config', 'empresa');
+    }
+    function accesoAnotado() {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['aprobadores', 'contadores', 'lectores', 'pagadores', 'soportes', 'admins', 'bloqueados', 'externos']) || anotado('config', 'acceso');
+    }
+
     // Configuración de la empresa: la leen todos los que tienen cuenta (así una cuenta bloqueada se entera al instante)
     match /config/empresa {
       allow read: if conCuenta();
-      allow write: if esAdmin() || (delegado() && request.resource.data.admin == 'proyectos1@sistronic.com.co');
+      allow create: if esAdmin();
+      allow update: if (esAdmin() || (delegado() && request.resource.data.admin == 'proyectos1@sistronic.com.co')) && empresaAnotada();
     }
     // v1.77: lista de clientes, sin repetidos (la llave es el nombre normalizado). La leen todos los que tienen acceso; cada persona solo
     // agrega clientes nuevos (no cambia ni quita los que ya están); el administrador y sus delegados corrigen, unen y quitan.
@@ -71,8 +115,9 @@ service cloud.firestore {
     // Quién entra, quién aprueba y quién está bloqueado: el administrador; los delegados no pueden cambiar los correos externos
     match /config/acceso {
       allow read: if esAdmin() || delegado();
-      allow write: if esAdmin() || (delegado() && request.resource.data.get('externos', []) == resource.data.get('externos', [])
-        && !('proyectos1@sistronic.com.co' in request.resource.data.get('bloqueados', [])));
+      allow create: if esAdmin();
+      allow update: if (esAdmin() || (delegado() && request.resource.data.get('externos', []) == resource.data.get('externos', [])
+        && !('proyectos1@sistronic.com.co' in request.resource.data.get('bloqueados', [])))) && accesoAnotado();
     }
     // Viajes, gastos, proveedores y configuración de cada persona (fase 2): los escribe solo esa persona;
     // los leen ella, los aprobadores y el administrador
@@ -105,7 +150,9 @@ service cloud.firestore {
       allow create, update: if esAdmin() && request.resource.data.get('rest', '') == correo() && !gastoBloqueado(e) && !viajeProtegido(e);
       // v109: el administrador elimina del historial el viaje y los gastos de cualquier persona (solo puede marcarlos como borrados)
       allow create, update: if esAdmin() && request.resource.data.get('borr', '') == correo() && request.resource.data.j is string
-        && request.resource.data.j.matches('[{]"mod":[0-9]+,"x":1[}]');
+        && request.resource.data.j.matches('[{]"mod":[0-9]+,"x":1[}]') && borradoAnotado(e, linea(request.resource.data.hist));
+      // v2.03: la línea es de este viaje (sirve para todos sus gastos, aunque se borren en varias tandas)
+      function borradoAnotado(e, l) { return l.acc == 'eliminar' && l.col == 'datos' && l.id == e + '|' + request.resource.data.viaje && l.por == correo(); }
     }
     // Legalizaciones enviadas (fase 3): la crea quien la envía; solo un aprobador (que no sea el dueño) la aprueba o la devuelve;
     // contabilidad pone la nota contable cuando ya está aprobada
@@ -124,7 +171,7 @@ service cloud.firestore {
         // v1.20: con ruta, solo quien le toca revisarla (o el administrador principal)
         // 1.79: la que ya revisó otra persona no la cambia otro revisor (no se pisa su firma)
         || (('ruta' in resource.data) && resource.data.email != correo() && request.resource.data.decididoPor == correo()
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado', 'nota', 'decididoPor', 'decididoEn', 'firmado', 'aprob', 'num', 'cons'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado', 'nota', 'decididoPor', 'decididoEn', 'firmado', 'aprob', 'num', 'cons', 'hist']) && decisionAnotada(id)
           && legRevisa(resource.data) && (resource.data.estado != 'aprobado' || resource.data.decididoPor == correo() || esAdmin()) && !(correo() in resource.data.get('colab', []))
           && resource.data.get('nc', null) == null
           && request.resource.data.estado in ['aprobado', 'devuelto']
@@ -132,15 +179,17 @@ service cloud.firestore {
           && ((request.resource.data.get('num', 0) == resource.data.get('num', 0) && request.resource.data.get('cons', '') == resource.data.get('cons', '')
                && (request.resource.data.estado != 'aprobado' || resource.data.get('num', 0) > 0))
             || (resource.data.get('num', 0) == 0 && request.resource.data.estado == 'aprobado' && lgTomado(id, request.resource.data))))
-        || (!('ruta' in resource.data) && aprobador() && resource.data.email != correo() && !(correo() in resource.data.get('colab', [])) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado', 'nota', 'decididoPor', 'decididoEn', 'firmado', 'aprob'])
+        || (!('ruta' in resource.data) && aprobador() && resource.data.email != correo() && !(correo() in resource.data.get('colab', [])) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado', 'nota', 'decididoPor', 'decididoEn', 'firmado', 'aprob', 'hist']) && decisionAnotada(id)
           && request.resource.data.estado in ['aprobado', 'devuelto'] && request.resource.data.decididoPor == correo()
           && (resource.data.estado != 'aprobado' || request.resource.data.estado == 'aprobado' || esAdmin()))
-        || (resource.data.estado == 'aprobado' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nc']) && contador()
+        || (resource.data.estado == 'aprobado' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nc', 'hist']) && contador() && anotado('legalizaciones', id)
           && (!('ruta' in resource.data) || resource.data.get('nc', null) == null || esAdmin())
           && request.resource.data.nc.num is string && request.resource.data.nc.num.size() > 0 && request.resource.data.nc.num.size() <= 40
           && request.resource.data.nc.por == correo());
       // v109: solo el administrador principal la elimina del historial
-      allow delete: if esAdmin();
+      allow delete: if esAdmin() && eliminado('legalizaciones', id);
+      // v2.03: después de revisar, la app solo completa la firma del Excel; eso no es otra decisión
+      function decisionAnotada(id) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['firmado', 'aprob']) || anotado('legalizaciones', id); }
     }
     // v1.20: quién revisa cada ruta (lo arma la app del administrador en config/empresa); por defecto la líder administrativa
     function legRevisa(d) {
@@ -199,21 +248,21 @@ service cloud.firestore {
         // Paso 1: el líder del área de quien pide, o el administrador principal. Aprueba (sigue pendiente, pasa al paso 2 con su firma en aprob1) o devuelve.
         || (resource.data.email != correo() && resource.data.estado == 'pendiente' && resource.data.get('paso', 1) == 1
           && (esAdmin() || (permitido() && apruebaPaso1(resource.data)))
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado', 'paso', 'nota', 'decididoPor', 'decididoEn', 'aprob1', 'aj', 'totalAprobado'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado', 'paso', 'nota', 'decididoPor', 'decididoEn', 'aprob1', 'aj', 'totalAprobado', 'hist']) && anotado('solicitudes', id)
           && request.resource.data.decididoPor == correo()
           && ((request.resource.data.estado == 'pendiente' && request.resource.data.paso == 2 && request.resource.data.aprob1.por == correo())
             || (request.resource.data.estado == 'devuelto' && request.resource.data.get('paso', 1) == 1)))
         // Paso 2: Administración (o el administrador principal), que no haya firmado el paso 1. Con su firma queda aprobada, o la devuelve.
         || (resource.data.email != correo() && resource.data.estado == 'pendiente' && resource.data.get('paso', 1) == 2
           && revisor() && noFirmoPaso1(resource.data)
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado', 'nota', 'decididoPor', 'decididoEn', 'aprob', 'aj', 'totalAprobado'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado', 'nota', 'decididoPor', 'decididoEn', 'aprob', 'aj', 'totalAprobado', 'hist']) && anotado('solicitudes', id)
           && request.resource.data.estado in ['aprobado', 'devuelto'] && request.resource.data.decididoPor == correo())
         // Ya decidida: solo el administrador principal la cambia (por ejemplo, devolver una aprobada)
         || (esAdmin() && resource.data.email != correo() && resource.data.estado in ['aprobado', 'devuelto']
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado', 'nota', 'decididoPor', 'decididoEn', 'aprob', 'aj', 'totalAprobado'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado', 'nota', 'decididoPor', 'decididoEn', 'aprob', 'aj', 'totalAprobado', 'hist']) && anotado('solicitudes', id)
           && request.resource.data.estado in ['aprobado', 'devuelto'] && request.resource.data.decididoPor == correo());
       // v109: solo el administrador principal la elimina del historial
-      allow delete: if esAdmin();
+      allow delete: if esAdmin() && eliminado('solicitudes', id);
     }
     // Consecutivo de las solicitudes (SV-0001, SV-0002…): solo sube de a uno, y (v105) solo junto con la solicitud nueva que lleva ese número
     function svNueva(d) {
@@ -309,7 +358,7 @@ service cloud.firestore {
     match /pagosSaldo/{id} {
       allow read: if pagador() || lector() || (permitido() && resource.data.email == correo());
       allow create: if pagador() && request.resource.data.por == correo() && request.resource.data.email != correo()
-        && request.resource.data.keys().hasOnly(['leg', 'email', 'nombre', 'leg_txt', 'saldo', 'valor', 'fecha', 'medio', 'obs', 'por', 'porNombre', 'creado', 'anulado', 'viaje', 'viaje_txt'])
+        && request.resource.data.keys().hasOnly(['leg', 'email', 'nombre', 'leg_txt', 'saldo', 'valor', 'fecha', 'medio', 'obs', 'por', 'porNombre', 'creado', 'anulado', 'viaje', 'viaje_txt', 'hist']) && anotado('pagosSaldo', id)
         && (!('viaje' in request.resource.data) || (request.resource.data.viaje is string && request.resource.data.viaje.size() <= 100 && request.resource.data.medio == 'Cruce con anticipo'))
         && request.resource.data.valor is int && request.resource.data.valor > 0 && request.resource.data.valor < 1000000000
         && request.resource.data.fecha is string && request.resource.data.fecha.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
@@ -317,10 +366,10 @@ service cloud.firestore {
         && request.resource.data.creado == request.time && request.resource.data.anulado == null
         && exists(/databases/$(database)/documents/legalizaciones/$(request.resource.data.leg))
         && get(/databases/$(database)/documents/legalizaciones/$(request.resource.data.leg)).data.email == request.resource.data.email;
-      allow update: if pagador() && resource.data.anulado == null && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['anulado'])
+      allow update: if pagador() && resource.data.anulado == null && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['anulado', 'hist']) && anotado('pagosSaldo', id)
         && request.resource.data.anulado.por == correo() && request.resource.data.anulado.motivo is string
         && request.resource.data.anulado.motivo.size() > 0 && request.resource.data.anulado.motivo.size() <= 300;
-      allow delete: if esAdmin();
+      allow delete: if esAdmin() && eliminado('pagosSaldo', id);
     }
     // v1.98: documentos soporte. La persona crea y corrige el suyo; Administración aprueba con lista de chequeo, devuelve, corrige el valor
     // (y vuelve a firmarse) y le pone el consecutivo DSN.
@@ -354,17 +403,17 @@ service cloud.firestore {
           || (resource.data.estado == 'firmar' && request.resource.data.estado == 'pendiente' && request.resource.data.enviadoSrv == request.time && dsFirmado() && dsCambia(['firma', 'estado', 'enviado', 'enviadoSrv']))
           || (resource.data.estado != 'contabilizado' && request.resource.data.estado == 'anulado' && dsCambia(['estado', 'enviado'])));
       allow update: if resource.data.estado == 'pendiente' && request.resource.data.estado == 'aprobado' && request.resource.data.decididoPor == correo() && dsRevisa()
-        && request.resource.data.chk.size() == 4 && dsCambia(['estado', 'nota', 'chk', 'decididoPor', 'decididoNom', 'decididoEn']);
+        && request.resource.data.chk.size() == 4 && dsCambia(['estado', 'nota', 'chk', 'decididoPor', 'decididoNom', 'decididoEn', 'hist']) && anotado('docsoporte', id);
       allow update: if request.resource.data.estado == 'devuelto' && resource.data.estado in ['pendiente', 'aprobado'] && request.resource.data.decididoPor == correo() && dsRevisa()
-        && request.resource.data.nota is string && request.resource.data.nota.size() > 0 && request.resource.data.nota.size() <= 300 && dsCambia(['estado', 'nota', 'chk', 'decididoPor', 'decididoNom', 'decididoEn']);
+        && request.resource.data.nota is string && request.resource.data.nota.size() > 0 && request.resource.data.nota.size() <= 300 && dsCambia(['estado', 'nota', 'chk', 'decididoPor', 'decididoNom', 'decididoEn', 'hist']) && anotado('docsoporte', id);
       allow update: if request.resource.data.estado == 'firmar' && resource.data.estado in ['pendiente', 'aprobado'] && request.resource.data.decididoPor == correo() && dsRevisa()
         && request.resource.data.firma == '' && dsValores() && request.resource.data.corr.por == correo() && request.resource.data.corr.motivo.size() > 0 && request.resource.data.corr.motivo.size() <= 300
         && request.resource.data.corr.antes.sub == resource.data.sub && request.resource.data.corr.antes.total == resource.data.total
-        && dsCambia(['estado', 'nota', 'chk', 'corr', 'firma', 'act', 'actNom', 'decl', 'sub', 'base', 'anio', 'rf', 'rfv', 'icat', 'icam', 'icav', 'total', 'decididoPor', 'decididoNom', 'decididoEn']);
+        && dsCambia(['estado', 'nota', 'chk', 'corr', 'firma', 'act', 'actNom', 'decl', 'sub', 'base', 'anio', 'rf', 'rfv', 'icat', 'icam', 'icav', 'total', 'decididoPor', 'decididoNom', 'decididoEn', 'hist']) && anotado('docsoporte', id);
       allow update: if request.resource.data.estado == 'contabilizado' && resource.data.estado in ['aprobado', 'contabilizado'] && request.resource.data.contPor == correo() && dsRevisa()
-        && request.resource.data.num is int && request.resource.data.num > 0 && dsCambia(['estado', 'num', 'pref', 'contPor', 'contNom', 'contEn'])
+        && request.resource.data.num is int && request.resource.data.num > 0 && dsCambia(['estado', 'num', 'pref', 'contPor', 'contNom', 'contEn', 'hist']) && anotado('docsoporte', id)
         && getAfter(/databases/$(database)/documents/dsn/$(string(request.resource.data.num))).data.doc == id;
-      allow delete: if esAdmin();
+      allow delete: if esAdmin() && eliminado('docsoporte', id);
     }
     // v1.59: celulares y PC donde cada persona recibe avisos con la app cerrada. Cada quien ve y cambia solo los suyos;
     // el servicio de avisos los lee con el permiso de proyectos1@.
