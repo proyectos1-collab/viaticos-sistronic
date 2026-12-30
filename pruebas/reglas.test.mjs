@@ -3,7 +3,10 @@ import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebas
 import { doc, serverTimestamp, getDoc, getDocs, query, collection, where, setDoc as setDocSolo, deleteDoc as borrarSolo, writeBatch as loteSolo } from 'firebase/firestore';
 import { setDoc, writeBatch, deleteDoc, usarEnv } from './anotar.mjs';
 import fs from 'fs';
-const env = await initializeTestEnvironment({ projectId: 'viaticos-sistronic-4507d', firestore: { rules: fs.readFileSync(new URL('../firebase/reglas-firestore.txt', import.meta.url), 'utf8'), host: '127.0.0.1', port: 8085 } });
+// Se prueban como quedan al final (exige() = true: nada se acepta sin su línea en el historial); al terminar, los primeros días de la 2.04
+const REGLAS = fs.readFileSync(new URL('../firebase/reglas-firestore.txt', import.meta.url), 'utf8'), ESTRICTAS = REGLAS.replace('function exige() { return false; }', 'function exige() { return true; }');
+if (!ESTRICTAS.includes('function exige() { return true; }')) throw new Error('falta exige() en las reglas');
+const env = await initializeTestEnvironment({ projectId: 'viaticos-sistronic-4507d', firestore: { rules: ESTRICTAS, host: '127.0.0.1', port: 8085 } });
 const ADM = 'proyectos1@sistronic.com.co', ANA = 'ana@sistronic.com.co', APR = 'administracion@sistronic.com.co', LUIS = 'luis@sistronic.com.co';
 usarEnv(env);
 const CONT_ = 'contah@sistronic.com.co';
@@ -325,6 +328,20 @@ console.log('2.04: historial que nadie puede borrar');
   await t('bloquear a alguien sin línea se rechaza', assertFails(setDocSolo(doc(db(ADM), 'config/acceso'), { bloqueados: [ANA] }, { merge: true })));
 }
 
+if (REGLAS !== ESTRICTAS) { console.log('2.04, primeros días: la app de antes sigue trabajando');
+  await fetch('http://127.0.0.1:8085/emulator/v1/projects/viaticos-sistronic-4507d:securityRules', { method: 'PUT', body: JSON.stringify({ rules: { files: [{ name: 'r', content: REGLAS }] } }) }); await new Promise(r => setTimeout(r, 300));
+  const X = 'legalizaciones/' + ANA + '__j1', d = { estado: 'aprobado', decididoPor: APR, decididoEn: 'h', nota: '' };
+  await sembrar(async s => { await setDocSolo(doc(s, X), { email: ANA, estado: 'pendiente', enviadoMs: 1, colab: [] }); await setDocSolo(doc(s, 'historial/viejo'), { por: APR, acc: 'aprobado' }); });
+  await t('la app de antes aprueba sin línea', assertSucceeds(setDocSolo(doc(db(APR), X), d, { merge: true })));
+  await t('la nueva, con su línea', assertSucceeds(setDoc(doc(db(APR), X), { ...d, nota: 'x' }, { merge: true })));
+  await t('después, la de antes sigue pudiendo', assertSucceeds(setDocSolo(doc(db(APR), X), d, { merge: true })));
+  await t('no se acepta decir que hay línea si no la hay', assertFails(setDocSolo(doc(db(APR), X), { ...d, nota: 'y', hist: 'viejo' }, { merge: true })));
+  await t('quien no aprueba sigue sin poder', assertFails(setDocSolo(doc(db(LUIS), X), { ...d, decididoPor: LUIS }, { merge: true })));
+  await t('las líneas tampoco se cambian ni se borran', (async () => { await assertFails(setDocSolo(doc(db(ADM), 'historial/viejo'), { acc: 'x' }, { merge: true })); await assertFails(borrarSolo(doc(db(ADM), 'historial/viejo'))); })());
+  await t('el administrador elimina con la app de antes', assertSucceeds(borrarSolo(doc(db(ADM), X)))); await sembrar(s => setDocSolo(doc(s, X), { email: ANA, estado: 'pendiente' })); await t('…y con la nueva, con línea', assertSucceeds(deleteDoc(doc(db(ADM), X))));
+  await t('y cambia perfiles con la de antes', assertSucceeds(setDocSolo(doc(db(ADM), 'config/empresa'), { perfiles: { [ANA]: 'ing' } }, { merge: true })));
+  await t('borra gastos de un viaje con la de antes', assertSucceeds(setDocSolo(doc(db(ADM), 'datos', ANA, 'recs', 'g:j'), { k: 'g:j', t: 'g', mod: 9, viaje: 'vj', corte: '', j: '{"mod":9,"x":1}', borr: ADM })));
+}
 await env.cleanup();
 console.log(`\n${ok} pruebas bien, ${mal} mal`);
 process.exit(mal ? 1 : 0);

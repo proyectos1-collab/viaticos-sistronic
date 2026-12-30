@@ -4,7 +4,7 @@ import { doc, setDoc, getDoc, getDocs, collection } from 'firebase/firestore';
 import { chromium } from 'playwright';
 import fs from 'fs'; import http from 'http'; import path from 'path'; import { fileURLToPath } from 'url';
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), OUT = process.env.OUT || ''; if (OUT) fs.mkdirSync(OUT, { recursive: true });
-const REGLAS = fs.readFileSync(path.join(RAIZ, 'firebase/reglas-firestore.txt'), 'utf8');
+const REGLAS = fs.readFileSync(path.join(RAIZ, 'firebase/reglas-firestore.txt'), 'utf8').replace('function exige() { return false; }', 'function exige() { return true; }'); // como quedan al final
 const env = await initializeTestEnvironment({ projectId: 'viaticos-sistronic-4507d', firestore: { rules: REGLAS, host: '127.0.0.1', port: 8085 } });
 await env.clearFirestore();
 const ADM = 'proyectos1@sistronic.com.co', ANA = 'ana@sistronic.com.co', LUIS = 'luis@sistronic.com.co', APR = 'administracion@sistronic.com.co';

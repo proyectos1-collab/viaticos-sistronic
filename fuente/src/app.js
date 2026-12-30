@@ -6641,7 +6641,7 @@ async function histEjecutar() {
     // Documentos soporte, con su número. Van primero: si faltan las reglas nuevas no se alcanza a borrar nada
     if (P.ds.size) {
       paso('Eliminando documentos soporte…'); const l = [...P.ds].map(id => DS.docs[id]).filter(Boolean);
-      try { await histEliminar('docsoporte', l.map(x => ({ id: x._id, email: x.email, nombre: x.quien, ref: [dsNumTxt(x), x.concepto, x.nombre].filter(Boolean).join(' · '), valor: x.total, txt: 'Estado: ' + DS_EST[x.estado][0] })), mot, (b, id) => { const x = DS.docs[id]; if (x && x.num) b.delete(M.doc(db, 'dsn', String(x.num))); }); }
+      try { await histEliminar('docsoporte', l.map(x => ({ id: x._id, num: x.num, email: x.email, nombre: x.quien, ref: [dsNumTxt(x), x.concepto, x.nombre].filter(Boolean).join(' · '), valor: x.total, txt: 'Estado: ' + DS_EST[x.estado][0] })), mot, (b, x) => { if (x.num) b.delete(M.doc(db, 'dsn', String(x.num))); }); }
       catch (e) { if (e && e.nada) e.ds = true; throw e; }
       for (const x of l) delete DS.docs[x._id];
     }
@@ -7455,7 +7455,7 @@ async function histEliminar(col, l, mot, borra) {
     try {
       await anotar(q.map(x => ({ col, acc: 'eliminar', mot, ...x })), (b, h) => {
         if (h) b.set(FBX.M.doc(FBX.db, 'config', 'eliminacion'), { m: Object.fromEntries(q.map((x, j) => [col + '/' + x.id, h[j]])) });
-        for (const x of q) { b.delete(FBX.M.doc(FBX.db, col, x.id)); if (borra) borra(b, x.id); }
+        for (const x of q) { b.delete(FBX.M.doc(FBX.db, col, x.id)); if (borra) borra(b, x); }
       });
     } catch (e) { if (e && e.code === 'permission-denied') e.nada = !i; throw e; }
   }

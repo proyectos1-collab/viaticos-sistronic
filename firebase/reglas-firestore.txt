@@ -57,9 +57,15 @@ service cloud.firestore {
 
     // v2.04: historial. "hist" es la línea que acompaña el cambio: se crea en esta misma escritura (hora del servidor) y habla de este documento
     function linea(h) { return getAfter(/databases/$(database)/documents/historial/$(h)).data; }
-    function anotado(col, id) { let l = linea(request.resource.data.hist); return l.t == request.time && l.col == col && l.id == id; }
+    // Primeros días de la 2.04: false = quien todavía tenga abierta la app de antes puede seguir trabajando (su acción queda sin línea; la app nueva
+    // siempre la pone). Cuando todos estén en la 2.04 se cambia a true y ya nada se acepta sin su línea. Las líneas nunca se cambian ni se borran.
+    function exige() { return false; }
+    function sinTocarHist() { return request.resource.data.get('hist', '') == (resource == null ? '' : resource.data.get('hist', '')); }
+    function anotado(col, id) { return (!exige() && sinTocarHist()) || lineaDeAhora(col, id); }
+    function lineaDeAhora(col, id) { let l = linea(request.resource.data.hist); return l.t == request.time && l.col == col && l.id == id; }
     // Al eliminar no queda documento donde poner "hist": config/eliminacion dice qué línea corresponde a cada uno
-    function eliminado(col, id) {
+    function eliminado(col, id) { return !exige() || lineaEliminado(col, id); }
+    function lineaEliminado(col, id) {
       let l = linea(getAfter(/databases/$(database)/documents/config/eliminacion).data.m[col + '/' + id]);
       return l.t == request.time && l.acc == 'eliminar' && l.col == col && l.id == id;
     }
@@ -150,7 +156,7 @@ service cloud.firestore {
       allow create, update: if esAdmin() && request.resource.data.get('rest', '') == correo() && !gastoBloqueado(e) && !viajeProtegido(e);
       // v109: el administrador elimina del historial el viaje y los gastos de cualquier persona (solo puede marcarlos como borrados)
       allow create, update: if esAdmin() && request.resource.data.get('borr', '') == correo() && request.resource.data.j is string
-        && request.resource.data.j.matches('[{]"mod":[0-9]+,"x":1[}]') && borradoAnotado(e, linea(request.resource.data.hist));
+        && request.resource.data.j.matches('[{]"mod":[0-9]+,"x":1[}]') && ((!exige() && !('hist' in request.resource.data)) || borradoAnotado(e, linea(request.resource.data.hist)));
       // v2.04: la línea es de este viaje (sirve para todos sus gastos, aunque se borren en varias tandas)
       function borradoAnotado(e, l) { return l.acc == 'eliminar' && l.col == 'datos' && l.id == e + '|' + request.resource.data.viaje && l.por == correo(); }
     }
