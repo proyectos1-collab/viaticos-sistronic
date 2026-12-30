@@ -61,7 +61,7 @@ await new Promise(r => srv.once('listening', r));
 const b = await chromium.launch(fs.existsSync('/opt/pw-browsers/chromium') ? { executablePath: '/opt/pw-browsers/chromium' } : {}), errs = [];
 async function abrir(e, n) {
   const ctx = await b.newContext({ viewport: { width: 400, height: 900 }, deviceScaleFactor: 2, serviceWorkers: 'block', hasTouch: true, locale: 'es-CO' }); await ctx.route(/^https:\/\//, r => r.abort());
-  await ctx.addInitScript(([e, n]) => { window.FB_EMU = true; localStorage.setItem('g:email', e); localStorage.setItem('g:tok', JSON.stringify(['falso', Date.now() + 3600e3])); localStorage.setItem('g:scope', 'drive'); localStorage.setItem('ia:posponer:' + e, String(Date.now() + 864e5)); localStorage.setItem('g:perfil', JSON.stringify({ nombre: n, email: e })); }, [e, n]);
+  await ctx.addInitScript(([e, n]) => { window.FB_EMU = true; localStorage.setItem('g:email', e); localStorage.setItem('g:tok', JSON.stringify(['falso', Date.now() + 3600e3])); localStorage.setItem('g:scope', 'drive'); localStorage.setItem('ia:posponer:' + e, String(Date.now() + 864e5)); localStorage.setItem('g:perfil', JSON.stringify({ name: n, email: e })); }, [e, n]);
   const p = await ctx.newPage(); p.setDefaultTimeout(9000); p.on('pageerror', x => errs.push(n + ': ' + x.message)); p.on('dialog', d => d.accept());
   await p.goto('http://localhost:' + srv.address().port + '/'); await p.waitForFunction(() => typeof fbListo === 'function' && fbListo() && FBX.recsListo, null, { timeout: 30000 }); return p;
 }
@@ -94,7 +94,7 @@ t('queda guardado con valor, motivo y el otro viaje', aj && aj.valor === 600000 
 t('y su línea en el historial que nadie borra', hs.length === 1 && hs[0].acc === 'ajuste' && hs[0].mot === aj.motivo && hs[0].valor === 600000, JSON.stringify(hs));
 t('Anticipos por persona baja de una vez, sin que la persona abra la app', await pl.evaluate(s => { const x = antPersonas().find(y => y.u.email === s); return x.t.pendiente === 2600000 && x.vs.find(v => v.id === 'vS').total === 2200000; }, SEB), JSON.stringify(await pl.evaluate(() => antPersonas().map(x => x.t))));
 await pl.selectOption('#ant-per', ''); await pl.click('[data-act="ant-filtro"][data-f="aj"]');
-const T2 = await texto(pl); t('la pestaña Ajustes muestra qué se hizo, por qué y qué falta', /Sebastián Prueba/.test(T2) && /pasó de \$ 2\.800\.000 a \$ 2\.200\.000/.test(T2) && /como favor/.test(T2) && /Falta que Edison Prueba lo registre/.test(T2) && /Ajustado por /.test(T2), T2); await foto(pl, '2');
+const T2 = await texto(pl); t('la pestaña Ajustes muestra qué se hizo, por qué y qué falta', /Sebastián Prueba/.test(T2) && /pasó de \$ 2\.800\.000 a \$ 2\.200\.000/.test(T2) && /como favor/.test(T2) && /Falta que Edison Prueba lo registre/.test(T2) && /Ajustado por Líder Prueba/.test(T2), T2); await foto(pl, '2');
 
 console.log('La persona del anticipo');
 const ps = await abrir(SEB, 'Sebastián Prueba');
