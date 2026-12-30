@@ -47,7 +47,7 @@ const V = await nuevoDe(pa, { ...base, gastos: [{ id: 'ga1', fecha: hoy, concept
 t('a Luis le llega el viaje', await espera(pl, k => CO.lista[k] && (CO.lista[k].resumen || []).length === 1, K));
 t('sigue en su viaje propio, sin el recuadro aparte', /Siemens/.test(await txt('#trip-name')) && !/donde colaboro/i.test(await txt('body')));
 await pl.click('#trip-btn'); await duerme(500);
-t('la lista trae los dos, con la marca y el responsable', /En curso \(2\)/.test(await txt('#sheet')) && /COLABORA/.test(await txt('#sheet')) && /Responsable: Ana Prueba/.test(await txt('#sheet')));
+t('la lista trae los dos, con la marca y el responsable', /En curso \(2\)/.test(await txt('#sheet')) && /👥 Colabora/.test(await txt('#sheet')) && /Responsable: Ana Prueba/.test(await txt('#sheet')));
 t('el viaje de Ana no tiene Editar ni Eliminar', await pl.evaluate(() => { const f = document.querySelector('#sheet [data-act="co-abrir"]').closest('.vj-fila'); return !f.querySelector('.vj-acc') && document.querySelectorAll('#sheet .vj-acc').length === 1; }));
 if (SHOT) await pl.screenshot({ path: path.join(SHOT, '1-lista.png') });
 await pl.click('#sheet [data-act="co-abrir"]'); await duerme(500);

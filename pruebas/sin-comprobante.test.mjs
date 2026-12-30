@@ -73,10 +73,10 @@ t('la corrección se hace una sola vez', JSON.stringify(alRevisar) === '[true,fa
 console.log('Al registrar');
 await p.evaluate(V => { ponerModoAdmin(false); S.viajes = [{ ...V, id: 'vN', gastos: [] }]; S.activo = 'vN'; tab = 'gastos'; render(); abrirGasto(); }, VIAJE);
 const est = () => p.evaluate(() => [$('#g-estado').textContent, /Falta el N°/.test($('#g-sinnum').innerText)].join());
-t('sin número avisa y queda pendiente', await est() === 'PENDIENTE,true', await est());
+t('sin número avisa y queda pendiente', await est() === 'Pendiente,true', await est());
 if (OUT) { await p.evaluate(() => $('#g-sinnum').scrollIntoView({ block: 'center' })); await p.screenshot({ path: OUT + '/2-al-registrar.png' }); }
-await p.fill('#g-factura', 'FE-12'); t('al escribir el número pasa a legalizado', await est() === 'LEGALIZADO,false', await est());
-await p.fill('#g-factura', ''); t('y si se borra vuelve a pendiente', await est() === 'PENDIENTE,true', await est());
+await p.fill('#g-factura', 'FE-12'); t('al escribir el número pasa a legalizado', await est() === 'Legalizado,false', await est());
+await p.fill('#g-factura', ''); t('y si se borra vuelve a pendiente', await est() === 'Pendiente,true', await est());
 if (REAL) fs.writeFileSync(REAL + '.corregido.xlsx', Buffer.from(await p.evaluate(async a => { const z = await JSZip.loadAsync(new Uint8Array(a)); await sopCorregir(z); return Array.from(await z.generateAsync({ type: 'uint8array', compression: 'DEFLATE' })); }, Array.from(fs.readFileSync(REAL)))));
 t('sin errores en la página', !errs.length, errs.join(' | '));
 await b.close(); srv.close(); await env.cleanup();
