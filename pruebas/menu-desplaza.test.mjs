@@ -28,7 +28,7 @@ for (const [n, vp, tactil] of [['celular', { width: 390, height: 600 }, true], [
   await bajar(p); await p.evaluate(() => { for (let i = 0; i < 5; i++) { render(); pintarMenu(); } });
   t(`${n}: ni al volver a pintar la pantalla`, await pos(p) === y, await pos(p));
   // con un dato nuevo cambia el texto, sin mover la lista ni rehacer los botones que siguen igual
-  const r = await p.evaluate(() => { const cfg = document.querySelector('.drw-b [data-act="config"]'); USR.lista = [{ email: 'x@sistronic.com.co', ultima: new Date().toISOString() }]; pintarMenu(); return { txt: document.querySelector('.drw-b').textContent.includes('1 en línea'), igual: cfg === document.querySelector('.drw-b [data-act="config"]') }; });
+  const r = await p.evaluate(() => { const cfg = document.querySelector('.drw-b [data-act="config"]'); PRES.off = () => {}; USR.lista = [{ email: 'x@sistronic.com.co', ultima: new Date().toISOString() }]; pintarMenu(); return { txt: document.querySelector('.drw-b').textContent.includes('1 en línea'), igual: cfg === document.querySelector('.drw-b [data-act="config"]') }; });
   t(`${n}: un dato nuevo sí sale en el menú`, r.txt); t(`${n}: el resto del menú queda igual`, r.igual); t(`${n}: y no se mueve`, await pos(p) === y, await pos(p));
   if (tactil) {
     await p.evaluate(() => cerrarMenu()); await p.waitForTimeout(300); await p.click('#menu-btn'); await p.waitForTimeout(300);

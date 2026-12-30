@@ -448,6 +448,10 @@ service cloud.firestore {
       allow read: if permitido();
       allow write: if esAdmin();
     }
+    // v2.11: cuánto va del cupo gratis de Firebase; lo escribe solo el servicio de avisos
+    match /config/cupo {
+      allow read: if esAdmin();
+    }
     // Perfil y resumen de cada persona: lo escribe solo esa persona; lo leen ella, los aprobadores y el administrador
     match /usuarios/{e} {
       allow read: if lector() || (permitido() && e == correo());
