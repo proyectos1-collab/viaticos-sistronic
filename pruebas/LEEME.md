@@ -47,7 +47,7 @@ Revisan, antes de publicar, lo que no puede fallar:
 
 Corren solas en GitHub en cada cambio que se propone para publicar (pestaña "Actions"). Para correrlas a mano: `cd pruebas && npm install && npm run todo` (necesita Java).
 
-Si se cambian las reglas, se cambia `firebase/reglas-firestore.txt` y se pega ese mismo texto en Firebase.
+Si se cambian las reglas, se cambia solo `firebase/reglas-firestore.txt`. Al publicar, GitHub las prueba, las sube a Firebase y comprueba que quedaron iguales (`.github/workflows/reglas.yml`; `subir-reglas.test.mjs` lo prueba con un Firebase simulado). En la pestaña "Actions", "Reglas de Firebase" > "Run workflow" con `comparar` dice si coinciden, sin cambiar nada. El permiso se da una vez con `firebase/permiso-github.sh`.
 - `tipos-perfil.test.mjs`: 1.85, en cada perfil se marca si puede registrar proyectos, servicios diarios y visitas comerciales; Nuevo viaje solo muestra esos.
 - `actualizar.test.mjs`: 1.89, una versión nueva entra solo cuando la app no está a la vista y no hay nada a medias, sin logo y volviendo a la misma pantalla; al llegar datos o subir a Drive cambia solo lo distinto, sin borrar lo que se está escribiendo.
 - En `comercial.test.mjs`, desde la 1.88: Gerencia y Líder comercial también usan la solicitud corta.
