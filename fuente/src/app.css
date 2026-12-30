@@ -966,6 +966,7 @@ button.rs-row { cursor: pointer; }
 .rod-ley { display: flex; gap: 16px; font-size: 13px; color: var(--muted); }
 .rod-ley i { display: inline-block; width: 16px; height: 5px; border-radius: 3px; margin-right: 6px; vertical-align: middle; background: #257de0; }
 .rod-ley i.fu { background: #e8590c; }
+.cupo-bar { height: 12px; border-radius: 6px; } .cupo-bar i { background: var(--green); } .cupo-bar.ojo i { background: var(--amber); } .cupo-bar.mal i { background: var(--red); }
 .rod-lista { margin: 0; }
 .rod-p { position: relative; display: flex; align-items: center; gap: 8px; }
 .rod-p input { flex: 1; min-width: 0; width: 100%; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); padding: 11px 12px; }

@@ -1,4 +1,4 @@
-/* Avisos con la app cerrada — Viáticos Sistronic (29/12/2026)
+/* Avisos con la app cerrada — Viáticos Sistronic (30/12/2026)
    Servicio de Google Apps Script en la cuenta proyectos1@. No tiene costo ni necesita el plan Blaze.
    - La app le dice "mire este documento" cuando alguien envía, aprueba o devuelve algo (doPost).
    - El servicio lee el documento en Firebase, decide a quién le toca y envía la notificación con Firebase Cloud Messaging.
@@ -7,10 +7,15 @@
    - De lunes a viernes, sin festivos, a las 8 AM y a las 2 PM les recuerda a los líderes lo que tienen sin aprobar (recordar).
      En los 3 últimos días hábiles del mes, las legalizaciones sin revisar se recuerdan 4 veces: 8 AM, 11 AM, 2 PM y 4 PM.
    - Los días 1, 5, 7 y 8 de cada mes, a las 8 AM, le recuerda a cada persona las facturas del mes anterior que no ha enviado (recordarVencer).
+   - En cada repaso anota en config/cupo cuánto va del cupo gratis de Firebase (aproximado) y avisa al administrador al 70 % y al 90 % (medir).
    Este archivo es público (está en GitHub): aquí no va ninguna clave.
    Primer uso: ejecutar "instalar" y luego "comprobar". */
 var PROYECTO = 'viaticos-sistronic-4507d';
-var API_KEY = 'AIzaSyDyl56uuwx37S6S40b1Httj5Jk-jHdlaWM'; // la misma que ya lleva la app: es pública
+var VERSION = '2026-12-30b';
+// Clave propia del servicio (propiedad CLAVE_WEB del proyecto, nunca en este archivo): la de la app solo sirve desde la página de la app.
+// Mientras no exista la propiedad se usa la de la app, que es pública.
+var CLAVE_APP = 'AIzaSyDyl56uuwx37S6S40b1Httj5Jk-jHdlaWM';
+function claveWeb() { return String(PropertiesService.getScriptProperties().getProperty('CLAVE_WEB') || '').trim() || CLAVE_APP; }
 var ADMIN = 'proyectos1@sistronic.com.co';
 var REVISOR_BASE = 'administracion@sistronic.com.co';
 var DOCS = 'projects/' + PROYECTO + '/databases/(default)/documents';
@@ -31,12 +36,20 @@ function comprobar() {
   var r = enviarFCM('equipo-de-prueba', { titulo: 'x', cuerpo: 'x', id: 'x' }, true);
   if (r.codigo === 400 || r.codigo === 404 || r.codigo === 200) console.log('✔ Tiene permiso para enviar notificaciones. Todo listo.');
   else throw new Error('No tiene permiso para enviar notificaciones (' + r.codigo + '): ' + r.texto.slice(0, 500));
+  // Con una sesión inventada, una clave que sirve responde "INVALID_ID_TOKEN"
+  var k = UrlFetchApp.fetch(urlSesion(), { method: 'post', contentType: 'application/json', payload: '{"idToken":"x"}', muteHttpExceptions: true }), propia = claveWeb() !== CLAVE_APP;
+  if (!/INVALID_ID_TOKEN/.test(k.getContentText())) throw new Error('La clave ' + (propia ? 'de la propiedad CLAVE_WEB' : 'de la app') + ' no sirve para el servicio: ' + k.getContentText().slice(0, 300));
+  console.log(propia ? '✔ Usa su propia clave.' : '⚠ Todavía usa la clave de la app: falta la propiedad CLAVE_WEB. No limite la clave de la app hasta agregarla.');
+  try { var c = medir(Date.now(), true); console.log('✔ Consumo aproximado de hoy: ' + c.lect + ' lecturas y ' + c.esc + ' guardados.'); }
+  catch (e) { console.warn('⚠ Los avisos funcionan, pero no se pudo calcular el consumo de Firebase: ' + e); }
 }
+function urlSesion() { return 'https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + claveWeb(); }
 
 /* ---------- Llamada desde la app ---------- */
 function doPost(e) {
   var r;
   try { r = atender(JSON.parse(e.postData.contents)); } catch (err) { console.error(err); r = { ok: false, error: 'No se pudo procesar' }; }
+  r.v = VERSION; // para saber si la implementación publicada es la última
   return ContentService.createTextOutput(JSON.stringify(r)).setMimeType(ContentService.MimeType.JSON);
 }
 function atender(q) {
@@ -58,7 +71,7 @@ function atender(q) {
 // Comprueba con Firebase la sesión de quien llama
 function correoDe(token) {
   if (typeof token !== 'string' || token.length < 100 || token.length > 5000) return '';
-  var r = UrlFetchApp.fetch('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + API_KEY, { method: 'post', contentType: 'application/json', payload: JSON.stringify({ idToken: token }), muteHttpExceptions: true });
+  var r = UrlFetchApp.fetch(urlSesion(), { method: 'post', contentType: 'application/json', payload: JSON.stringify({ idToken: token }), muteHttpExceptions: true });
   if (r.getResponseCode() !== 200) return '';
   var u = (JSON.parse(r.getContentText()).users || [])[0];
   return u && u.emailVerified && !u.disabled ? String(u.email || '').toLowerCase() : '';
@@ -79,12 +92,59 @@ function repasar() {
   if (!fallo) P.setProperty('REPASO', String(ahora)); // si algo falló, el próximo repaso vuelve a mirar desde el mismo punto
   try { recordar(ahora, cx); } catch (e) { console.error('recordatorio: ' + e); } // se intenta otra vez en el próximo repaso
   try { recordarVencer(ahora, cx); } catch (e) { console.error('facturas por vencer: ' + e); }
+  try { medir(ahora); } catch (e) { console.error('cupo de Firebase: ' + e); }
   if (ahora - (Number(P.getProperty('LIMPIEZA')) || 0) > DIA) { limpiar(); P.setProperty('LIMPIEZA', String(ahora)); }
 }
 // Las constancias de avisos enviados se borran a los 30 días
 function limpiar() {
   buscar('avisosEnviados', 'f', Date.now() - 30 * DIA, 'LESS_THAN', 200).forEach(function (d) { api('delete', FS + DOCS + '/avisosEnviados/' + encodeURIComponent(d.id)); });
 }
+
+/* ---------- Cupo gratis de Firebase ----------
+   Google solo entrega la cifra exacta a proyectos con facturación, así que se suma lo que cuenta cada equipo (uso/{correo}, lo publica la app
+   cada 5 minutos) y lo que gasta este servicio. Es aproximada. El día del cupo empieza a la medianoche de California. */
+var CUPO = { lect: 50000, esc: 20000 }, NIVELES = [90, 70], ZONA_CUPO = 'America/Los_Angeles', CADA_CUPO = 25 * 60000;
+function diaCupo(t) { return Utilities.formatDate(new Date(t), ZONA_CUPO, 'yyyy-MM-dd'); }
+function inicioCupo(t) { return Date.parse(diaCupo(t) + 'T00:00:00' + Utilities.formatDate(new Date(t), ZONA_CUPO, 'Z').replace(/(\d\d)$/, ':$1')); }
+var CONS = { n: 0, w: 0 }; // lo que va gastando esta ejecución
+function contar(metodo, url, texto) {
+  if (url.indexOf(FS + DOCS) !== 0) return;
+  if (/:runQuery$/.test(url)) CONS.n += Math.max(1, (texto.match(/"document": *\{/g) || []).length);
+  else if (metodo === 'get') CONS.n += Math.max(1, (texto.match(/"updateTime"/g) || []).length);
+  else CONS.w++;
+}
+function guardarConsumo(ahora) {
+  var P = PropertiesService.getScriptProperties(), d = diaCupo(ahora), c = JSON.parse(P.getProperty('CUPO_SERV') || 'null');
+  if (!c || c.d !== d) c = { d: d, n: 0, w: 0 };
+  c.n += CONS.n; c.w += CONS.w; CONS = { n: 0, w: 0 }; P.setProperty('CUPO_SERV', JSON.stringify(c)); return c;
+}
+function medir(ahora, ya) {
+  var P = PropertiesService.getScriptProperties(), d = diaCupo(ahora), c = { d: d, lect: 0, esc: 0, act: ahora };
+  if (!ya && ahora - (Number(P.getProperty('CUPO_T')) || 0) < CADA_CUPO) { guardarConsumo(ahora); return null; }
+  (JSON.parse(api('get', FS + DOCS + '/uso?pageSize=300').texto).documents || []).forEach(function (x) {
+    var o = campos(x.fields); Object.keys(o).forEach(function (k) { var v = o[k]; if (v && v.d === d) { c.lect += Number(v.n) || 0; c.esc += Number(v.w) || 0; } });
+  });
+  var s = guardarConsumo(ahora); c.lect += s.n; c.esc += s.w;
+  // El día más alto de los últimos 30, sin contar hoy
+  var dias = JSON.parse(P.getProperty('CUPO_DIAS') || '{}'), corte = diaCupo(ahora - 31 * DIA); dias[d] = Math.max(dias[d] || 0, c.lect); c.max = 0; c.maxF = '';
+  Object.keys(dias).forEach(function (k) { if (k < corte) delete dias[k]; else if (k !== d && dias[k] > c.max) { c.max = dias[k]; c.maxF = k; } });
+  P.setProperty('CUPO_DIAS', JSON.stringify(dias));
+  var f = {}; Object.keys(c).forEach(function (k) { f[k] = typeof c[k] === 'number' ? { integerValue: String(Math.round(c[k])) } : { stringValue: c[k] }; });
+  try { api('patch', FS + DOCS + '/config/cupo', { fields: f }); } catch (e) { console.error('config/cupo: ' + e); } // el aviso sale aunque no se pueda guardar
+  P.setProperty('CUPO_T', String(ahora));
+  avisarCupo(c, ahora);
+  return c;
+}
+function avisarCupo(c, ahora) {
+  var P = PropertiesService.getScriptProperties(), pl = c.lect / CUPO.lect * 100, pe = c.esc / CUPO.esc * 100, pct = Math.max(pl, pe), ya = String(P.getProperty('CUPO_AVISO') || '').split(' ');
+  var nivel = NIVELES.filter(function (n) { return pct >= n; })[0]; if (!nivel || (ya[0] === c.d && Number(ya[1]) >= nivel)) return 0;
+  var hora = new Date(inicioCupo(ahora) - 5 * 36e5).getUTCHours(), esc = pe > pl;
+  var n = enviarA(ADMIN, { id: 'Rcupo', titulo: (nivel === 90 ? '⛔' : '⚠') + ' Cupo de Firebase al ' + Math.floor(pct) + ' %',
+    cuerpo: 'Hoy van cerca de ' + miles(esc ? c.esc : c.lect) + ' de ' + miles(esc ? CUPO.esc : CUPO.lect) + (esc ? ' guardados' : ' lecturas') + '. Vuelve a cero a las ' + hora + ' AM.' });
+  if (n) P.setProperty('CUPO_AVISO', c.d + ' ' + nivel); // si no salió, se intenta en el próximo repaso
+  return n;
+}
+function miles(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g, '.'); }
 
 /* ---------- Recordatorio de lo que está sin aprobar: 8 AM y 2 PM ---------- */
 // Cierre de mes: en los 3 últimos días hábiles, a las 8 AM, 11 AM, 2 PM y 4 PM van todas las legalizaciones sin revisar, aunque hayan llegado hoy
@@ -273,7 +333,7 @@ function api(metodo, url, cuerpo, acepta) {
   var o = { method: metodo, muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + llave() } };
   if (!PropertiesService.getScriptProperties().getProperty('CLAVE_SERVICIO')) o.headers['x-goog-user-project'] = PROYECTO;
   if (cuerpo) { o.contentType = 'application/json'; o.payload = JSON.stringify(cuerpo); }
-  var r = UrlFetchApp.fetch(url, o), c = r.getResponseCode(), t = r.getContentText();
+  var r = UrlFetchApp.fetch(url, o), c = r.getResponseCode(), t = r.getContentText(); contar(metodo, url, t);
   if (c >= 300 && acepta !== 'todos' && (acepta || []).indexOf(c) < 0) throw new Error('Google respondió ' + c + ': ' + t.slice(0, 300));
   return { codigo: c, texto: t };
 }
