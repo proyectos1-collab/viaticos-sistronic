@@ -230,7 +230,7 @@ function vAnticipos(v) {
       <label class="field"><span>Valor</span><input inputmode="numeric" data-money data-ant="valor" data-id="${a.id}" value="${Number(a.valor || 0).toLocaleString('es-CO')}"></label></div>
       <div class="seg" role="group">${Object.entries(DEST_ANT).map(([k, [ic, tx]]) => `<button type="button" data-act="ant-destino" data-id="${a.id}" data-d="${k}" aria-pressed="${(a.destino || 'empleado') === k}">${ic} ${tx}</button>`).join('')}</div>
       <input class="ant-nota" data-ant="nota" data-id="${a.id}" value="${esc(a.nota || '')}" placeholder="Nota (opcional): ej. consignación Bancolombia">
-    </div>`).join('') : '<div class="note" style="margin:0">Todavía no hay anticipos.</div>'}
+    </div>`).join('') : '<div class="note info" style="margin:0">Todavía no hay anticipos.</div>'}
     ${movimientosAnt(v).map(a => `<div class="ant-item ant-tras ${a.mov}"><b>${a.mov === 'usado' ? '↪ Usado en otro proyecto' : '↩ Cubierto con otro anticipo'}</b><div>${esc(a.nota)}</div><div class="hint" style="margin:2px 0 0"><b class="num">${fmtCOP(a.valor)}</b> · se calcula solo con los gastos</div></div>`).join('')}
     <button type="button" class="btn block" data-act="ant-agregar">+ Agregar anticipo</button>
     <div class="ant-tot" id="ant-tot">${vAntTot(v)}</div></div>`;
@@ -308,6 +308,8 @@ function estado(g) {
   if (soporteDe(g) !== 'Sí') return 'PENDIENTE';
   return 'LEGALIZADO';
 }
+// Texto de la etiqueta de cada gasto en pantalla (el Excel sigue con estado())
+const chipEst = e => ({ LEGALIZADO: 'Legalizado', PENDIENTE: 'Pendiente', 'PAGADO POR SISTRONIC': 'Sistronic', 'NO REQUIERE SOPORTE': 'No requiere soporte' }[e] || e || '—');
 const chipClass = e => e === 'LEGALIZADO' ? 'st-LEGALIZADO' : e === 'PENDIENTE' ? 'st-PENDIENTE' : e === 'PAGADO POR SISTRONIC' ? 'st-SIS' : 'st-NO';
 const sum = (arr, f = x => x) => arr.reduce((a, x) => a + (Number(f(x)) || 0), 0);
 const conValor = v => v.gastos.filter(g => g.valor !== '' && g.valor != null);
@@ -697,7 +699,7 @@ function vInicio(v) {
   <div class="ini-cols"><div class="ini-a">${vSaldos(v, I, ant, con, cruAb)}
   <div class="qa ${esServ(v) || v.deColab ? '' : 'qa5'}">${bloq ? qa('new-trip', ICON.plus, 'Nuevo viaje', 'rojo') : qa('nuevo-gasto', ICON.plus, 'Registrar gasto', 'rojo') + qa('escanear', ICON.cam, 'Escanear factura')}${qaTab('resumen', ICON.resumen, 'Resumen')}${bloq ? qaTab('legal', ICON.legal, 'Ver legalización') : qa('ir-enviar', ICON.send, 'Enviar a revisión')}${esServ(v) || v.deColab ? '' : `<button class="qa-b" data-act="co-gestion"><i>${ICO_COLAB}${(v.colab || []).length ? `<b class="qa-n">${v.colab.length}</b>` : ''}</i><span>Colaboradores</span></button>`}</div></div>
   <div class="ini-b"><div class="sec-h"><h2>Últimos gastos</h2>${v.gastos.length ? `<button class="link" data-tab="gastos">Ver todos (${v.gastos.length}) →</button>` : ''}</div>
-  ${ult.length ? `<div class="list">${ult.map(g => { const e = estado(g); return `<button class="item" data-edit="${g.id}"><span class="t">${esc(g.sub || g.concepto)}${g.proveedor ? ' · ' + esc(g.proveedor) : ''}</span><span class="a num">${fmtCOP(g.valor)}</span><span class="s">${fmtDia(g.fecha)}${g.factura ? ' · Fact. ' + esc(g.factura) : ' · sin factura'}${g.foto ? ' · 📷' : ''}${g.por ? ' · 👥 ' + esc(porNombre(g)) : ''}</span><span class="chip ${chipClass(e)}">${e === 'PAGADO POR SISTRONIC' ? 'SISTRONIC' : e}</span></button>`; }).join('')}</div>` : `<div class="empty">Todavía no hay gastos en este viaje.<br>Toque <b>Registrar</b> para agregar el primero.</div>`}</div></div>`;
+  ${ult.length ? `<div class="list">${ult.map(g => { const e = estado(g); return `<button class="item" data-edit="${g.id}"><span class="t">${esc(g.sub || g.concepto)}${g.proveedor ? ' · ' + esc(g.proveedor) : ''}</span><span class="a num">${fmtCOP(g.valor)}</span><span class="s">${fmtDia(g.fecha)}${g.factura ? ' · Fact. ' + esc(g.factura) : ' · sin factura'}${g.foto ? ' · 📷' : ''}${g.por ? ' · 👥 ' + esc(porNombre(g)) : ''}</span><span class="chip ${chipClass(e)}">${chipEst(e)}</span></button>`; }).join('')}</div>` : `<div class="empty">Todavía no hay gastos en este viaje.<br>Toque <b>Registrar</b> para agregar el primero.</div>`}</div></div>`;
 }
 const vCruceL = I => I.cruce ? `<div class="f usado-l">🔁 ${fmtCOP(I.cruce)} de su saldo a favor${I.cruceCons && I.cruceCons.length ? ' (' + esc(I.cruceCons.join(', ')) + ')' : ''} cruzado con este anticipo</div>` : '';
 // v84: saldos sin deslizar (diseño B que eligió Andres): el saldo grande arriba y debajo una lista con los demás valores
@@ -994,7 +996,7 @@ function vEncuestaCfg() {
     <p class="hint" style="margin:0">Pegue el enlace de un formulario de Google. Al activarla, a todas las cuentas les llega un aviso en la campana 🔔 (y en el celular si tienen las notificaciones activadas), y en Inicio les sale una tarjeta para responderla.</p>
     <label class="field"><span>Enlace del formulario</span><input id="enc-url" inputmode="url" autocapitalize="off" value="${esc(e.url || '')}" placeholder="https://forms.gle/..."></label>
     <label class="field"><span>Título que verán</span><input id="enc-tit" value="${esc(e.titulo || ENC_TITULO)}"></label>
-    <label class="row" style="align-items:center;gap:10px;flex-wrap:nowrap"><input id="enc-act" type="checkbox" ${e.activa ? 'checked' : ''} style="width:22px;height:22px;flex:0 0 22px;min-width:0"> <span style="flex:1">Encuesta activa (mostrarla a todos)</span></label>
+    <label class="row" style="align-items:center;gap:10px;flex-wrap:nowrap;min-height:44px"><input id="enc-act" type="checkbox" ${e.activa ? 'checked' : ''} style="width:22px;height:22px;flex:0 0 22px;min-width:0"> <span style="flex:1">Encuesta activa (mostrarla a todos)</span></label>
     <p class="hint" style="margin:0">${e.activa && e.url ? '✔ Activa desde ' + esc(fechaCorta(e.id)) + '. Al apagarla deja de aparecer.' : 'Las respuestas llegan a la cuenta dueña del formulario, no a la app.'}</p>
     <button class="btn primary block" data-act="enc-guardar" ${ocup ? 'disabled' : ''}>Guardar para todos</button>
     ${vAdmEstado()}
@@ -1194,18 +1196,18 @@ function vGastos(v) {
     const e = estado(g);
     h += `<button class="item" data-edit="${g.id}">
       <span class="t">${esc(g.sub || g.concepto)}${g.proveedor ? ' · ' + esc(g.proveedor) : ''}</span><span class="a num">${fmtCOP(g.valor)}</span>
-      <span class="s">${fechaMala(g.fecha, v) ? '⛔ Revise la fecha · ' : fueraDeMes(g, viajeDeGasto(g) || v) ? '<b class="fuera-txt">⛔ Fuera del mes</b> · ' : ''}${esServ(v) ? (porOS ? fmtFecha(g.fecha) + ' · ' : (g.os ? 'OS ' + esc(g.os) + ' · ' : '⚠ Sin OS · ')) : visVarias(v) ? (empTxt(g, v) ? '🤝 ' + esc(empTxt(g, v)) : '⚠ Sin empresa') + ' · ' : ''}${esc(g.desc || g.concepto)}${rodNota(g)}${g.factura ? (g.ds ? ' · ' : ' · Fact. ') + esc(gFact(g)) : ''}${g.foto ? ' · 📷' : ''}${g.por ? ' · 👥 ' + esc(porNombre(g)) : ''}${g.corte && corteDeGasto(g) ? ' · 🔒 Corte ' + corteDeGasto(g).n : ''}</span><span class="chip ${chipClass(e)}">${e === 'PAGADO POR SISTRONIC' ? 'SISTRONIC' : e}</span>
+      <span class="s">${fechaMala(g.fecha, v) ? '⛔ Revise la fecha · ' : fueraDeMes(g, viajeDeGasto(g) || v) ? '<b class="fuera-txt">⛔ Fuera del mes</b> · ' : ''}${esServ(v) ? (porOS ? fmtFecha(g.fecha) + ' · ' : (g.os ? 'OS ' + esc(g.os) + ' · ' : '⚠ Sin OS · ')) : visVarias(v) ? (empTxt(g, v) ? '🤝 ' + esc(empTxt(g, v)) : '⚠ Sin empresa') + ' · ' : ''}${esc(g.desc || g.concepto)}${rodNota(g)}${g.factura ? (g.ds ? ' · ' : ' · Fact. ') + esc(gFact(g)) : ''}${g.foto ? ' · 📷' : ''}${g.por ? ' · 👥 ' + esc(porNombre(g)) : ''}${g.corte && corteDeGasto(g) ? ' · 🔒 Corte ' + corteDeGasto(g).n : ''}</span><span class="chip ${chipClass(e)}">${chipEst(e)}</span>
     ${dsLineaC(g)}${trasVale(g, viajeDeGasto(g)) ? `<span class="s ant-de" style="grid-column:1/-1">${esc(textoAntDe(g))}</span>` : ''}</button>`;
   }
   return h + '</div>' + vGastosColab(v);
 }
 
 /* Estado de revisión del viaje */
-const REV = { enviado: ['Enviado a revisión', 'st-SIS'], aprobado: ['Aprobado', 'st-LEGALIZADO'], devuelto: ['Devuelto', 'st-PENDIENTE'] };
+const REV = { enviado: ['Enviado a revisión', 'st-SIS'], aprobado: ['Aprobado', 'st-LEGALIZADO'], devuelto: ['Devuelto', 'st-DEV'] };
 const firmaViaje = v0 => { const v = vistaAbierta(v0), gs = conValor(v); return gs.length + ':' + sum(gs, g => g.valor) + ':' + gs.map(g => g.id + (g.factura || '') + g.valor).join('').length; };
 const fmtFH = iso => { const d = new Date(iso); return isNaN(d) ? '' : `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 const revTxt = r => r.estado === 'aprobado' && r.rev ? (r.nc && r.nc.num ? 'Cerrada' : 'Revisada') : REV[r.estado][0]; // v1.20
-const chipRev = v => { const r = v.revision; return r && REV[r.estado] ? `<span class="chip ${REV[r.estado][1]}">${revTxt(r).toUpperCase()}</span>${r.cons ? ` <b>${esc(r.cons)}</b>` : ''}` : '<span class="chip st-NO">SIN ENVIAR</span>'; };
+const chipRev = v => { const r = v.revision; return r && REV[r.estado] ? `<span class="chip ${REV[r.estado][1]}">${revTxt(r)}</span>${r.cons ? ` <b>${esc(r.cons)}</b>` : ''}` : '<span class="chip st-NO">Sin enviar</span>'; };
 function marcarRevision(v, estado, nota = '') {
   const prev = v.revision || {};
   if (estado === 'enviado') { CRU_MEMO = null; delete v.cruce; } // 1.66: el cruce no queda en la legalización
@@ -1325,7 +1327,7 @@ function vFacturas(v) {
   const lista = conValor(v).filter(g => filtroFact === 'Todos' || estado(g) === filtroFact).sort((a, b) => (a.fecha || '').localeCompare(b.fecha || ''));
   if (!lista.length) return h + '<div class="empty">Sin registros para este filtro.</div>' + vProveedores();
   h += `<div class="tbl-wrap"><table><tr><th>Fecha</th><th>Concepto</th><th>Proveedor</th><th class="r">Valor</th><th>N° Factura</th><th>Soporte</th><th>Estado</th><th>Pagado por</th></tr>
-    ${lista.map(g => { const e = estado(g); return `<tr data-edit="${g.id}" style="cursor:pointer"><td class="num">${fmtFecha(g.fecha)}</td><td>${esc(g.concepto)}</td><td>${esc(g.proveedor)}</td><td class="r">${fmtCOP(g.valor)}</td><td>${esc(g.factura || '—')}${g.foto ? ' 📷' : ''}</td><td>${esc(soporteDe(g))}</td><td><span class="chip ${chipClass(e)}">${e}</span></td><td>${esc(g.pagadoPor)}</td></tr>`; }).join('')}
+    ${lista.map(g => { const e = estado(g); return `<tr data-edit="${g.id}" style="cursor:pointer"><td class="num">${fmtFecha(g.fecha)}</td><td>${esc(g.concepto)}</td><td>${esc(g.proveedor)}</td><td class="r">${fmtCOP(g.valor)}</td><td>${esc(g.factura || '—')}${g.foto ? ' 📷' : ''}</td><td>${esc(soporteDe(g))}</td><td><span class="chip ${chipClass(e)}">${chipEst(e)}</span></td><td>${esc(g.pagadoPor)}</td></tr>`; }).join('')}
   </table></div>`;
   return h + vProveedores();
 }
@@ -1429,7 +1431,7 @@ function vCortes(v) {
   cad.forEach(({ c, anticipo, gastado, saldo }) => {
     const n = gastosCorte(v, c).length, r = c.revision;
     h += `<div class="corte-row">
-      <div class="row" style="align-items:center;justify-content:space-between;flex-wrap:nowrap"><b>${esc(nombreCorte(c))}</b>${r && REV[r.estado] ? `<span class="chip ${REV[r.estado][1]}">${REV[r.estado][0].toUpperCase()}</span>` : '<span class="chip st-NO">SIN ENVIAR</span>'}</div>
+      <div class="row" style="align-items:center;justify-content:space-between;flex-wrap:nowrap"><b>${esc(nombreCorte(c))}</b>${r && REV[r.estado] ? `<span class="chip ${REV[r.estado][1]}">${REV[r.estado][0]}</span>` : '<span class="chip st-NO">Sin enviar</span>'}</div>
       <div class="hint" style="margin:2px 0 0">${fmtFecha(c.desde)} a ${fmtFecha(c.hasta)} · ${n} gastos · Anticipo ${fmtCOP(anticipo)} · Legalizado ${fmtCOP(gastado)} · Saldo <b>${fmtCOP(saldo)}</b>${r ? ` · ${REV[r.estado][0]} el ${fmtFH(r.fecha)}` : ''}</div>
       ${r && r.nota ? `<div class="note" style="margin-top:6px">${r.estado === 'devuelto' ? '↩ ' : r.estado === 'aprobado' ? '📝 <b>Observación:</b> ' : '📝 '}${escBr(r.nota)}</div>` : ''}
       ${corteDevolviendo === c.id ? `<label class="field"><span>Motivo de la devolución (opcional)</span><textarea id="corte-nota" rows="2"></textarea></label><div class="row"><button class="btn danger" data-act="corte-dev-ok" data-corte="${c.id}">Marcar devuelto</button><button class="btn" data-act="corte-dev-no">Cancelar</button></div>`
@@ -1633,7 +1635,7 @@ let cpBuscar = '', cpAgregando = null, cpEdit = null;
 function vConceptosFijos() {
   return `<div class="row" style="margin:0 0 6px"><button class="btn" data-act="cp-volver">‹ Configuración</button></div>
   <h2>Conceptos de gasto</h2>
-  <div class="note" style="margin-bottom:12px">🔒 La lista de conceptos la define el administrador para todos. Si necesita uno nuevo, pídaselo.</div>
+  <div class="note info" style="margin-bottom:12px">🔒 La lista de conceptos la define el administrador para todos. Si necesita uno nuevo, pídaselo.</div>
   ${Object.entries(S.listas).map(([c, x]) => { const k = cpCfg(c); return `<div class="cp-card"><div class="cp-head"><span class="cp-ic" style="background:${k.color}1f;color:${k.color}">${k.icono}</span><span class="cp-t"><b>${esc(c)}</b><small>${x.length} subconcepto${x.length === 1 ? '' : 's'}</small></span></div><div class="cp-subs">${x.map(y => `<span class="cp-chip">${esc(y)}</span>`).join('')}</div></div>`; }).join('')}`;
 }
 const cpPublicados = () => { const c = central().conceptos; return !!c && JSON.stringify([c.listas, c.cfg || {}, c.off || {}]) === JSON.stringify([S.listas, S.conceptosCfg || {}, S.conceptosOff || {}]); };
@@ -2838,7 +2840,7 @@ function vRodCfg() {
       <div class="grid2">${n('rc', 'Rendimiento en Cali (km/galón)', (p.x || ROD_BASE).rc, '30')}${n('rf', 'Rendimiento fuera (km/galón)', (p.x || ROD_BASE).rf, '120')}</div>
       <label class="field"><span>Desgaste por km</span><input data-rv="d" inputmode="numeric" data-money value="${Number((p.x || ROD_BASE).d || 0).toLocaleString('es-CO')}"></label>
       <div class="row"><button class="btn primary" data-act="rod-veh-ok" ${dis}>Guardar</button><button class="btn" data-act="rod-veh-ed" data-e="">Cancelar</button>${p.x ? `<button class="btn danger" data-act="rod-veh-quitar" ${dis}>Quitar</button>` : ''}</div></div>`
-      : `<div class="aprob-row"><span><b>${esc(p.n)}</b><br><small>${p.x ? `${esc(p.x.v || 'Vehículo')} · ${fmtDec(p.x.rc)} km/galón en Cali · ${fmtDec(p.x.rf)} fuera · ${fmtCOP(p.x.d)} por km` : '⚠ Sin vehículo: no puede guardar reembolsos'}${p.si ? '' : '<br>⚠ Su perfil no tiene Rodamiento: no lo puede usar'}</small></span><button class="btn" data-act="rod-veh-ed" data-e="${esc(p.e)}">${p.x ? 'Editar' : 'Poner'}</button></div>`).join('') || '<div class="note" style="margin:0">Ningún perfil con personas tiene marcado Rodamiento.</div>'}
+      : `<div class="aprob-row"><span><b>${esc(p.n)}</b><br><small>${p.x ? `${esc(p.x.v || 'Vehículo')} · ${fmtDec(p.x.rc)} km/galón en Cali · ${fmtDec(p.x.rf)} fuera · ${fmtCOP(p.x.d)} por km` : '⚠ Sin vehículo: no puede guardar reembolsos'}${p.si ? '' : '<br>⚠ Su perfil no tiene Rodamiento: no lo puede usar'}</small></span><button class="btn" data-act="rod-veh-ed" data-e="${esc(p.e)}">${p.x ? 'Editar' : 'Poner'}</button></div>`).join('') || '<div class="note info" style="margin:0">Ningún perfil con personas tiene marcado Rodamiento.</div>'}
     ${vAdmEstado()}</div>`;
 }
 const rodCfgGuardar = (x, msg) => admGuardar({ rod: { ...rodCfg(), ...x } }, msg);
@@ -2965,7 +2967,7 @@ function pintarGasto(anim) {
       <div class="form-oc"${oc}><label class="field"><span>Descripción</span><input id="g-desc" value="${esc(g.desc)}"></label>
       <div class="field"><span>Pagado por</span>${seg('pagadoPor', PAGADORES, g.pagadoPor)}</div>
       <div class="field"><span>¿Tiene soporte?</span>${seg('soporte', SOPORTES, g.soporte)}</div>
-      <div class="hint">Estado de legalización: <span class="chip ${chipClass(e)}" id="g-estado">${e || '—'}</span></div><div id="g-sinnum">${vSinNum(g)}</div></div>
+      <div class="hint">Estado de legalización: <span class="chip ${chipClass(e)}" id="g-estado">${chipEst(e)}</span></div><div id="g-sinnum">${vSinNum(g)}</div></div>
       <label class="field"><span>Observaciones</span><textarea id="g-obs" rows="2">${esc(g.obs)}</textarea></label>
       <div id="g-dup"></div>
       ${!g._nuevo && trasVale(g, viajeDeGasto(g)) ? `<div class="note ok">${esc(textoAntDe(g))}</div>` : ''}
@@ -2981,7 +2983,7 @@ function pintarGasto(anim) {
 }
 // 1.94: marcado "Sí" pero sin número: se avisa y el estado cambia al escribirlo
 const vSinNum = g => g.ds ? (soporteDe(g) !== 'Sí' ? '<div class="note">⏳ Queda soportado cuando Administración le ponga el consecutivo DSN. Mientras tanto ya lo puede enviar a legalizar.</div>' : '') : g.pagadoPor !== 'Sistronic' && g.soporte === 'Sí' && soporteDe(g) !== 'Sí' ? '<div class="note">⚠ Falta el <b>N° de factura o comprobante</b>. Sin él, este gasto queda pendiente de soporte.</div>' : '';
-function sinNumVivo() { const c = $('#g-estado'), b = $('#g-sinnum'); if (!c || !b) return; const e = estado({ ...editando, valor: 1 }); c.className = 'chip ' + chipClass(e); c.textContent = e || '—'; b.innerHTML = vSinNum(editando); }
+function sinNumVivo() { const c = $('#g-estado'), b = $('#g-sinnum'); if (!c || !b) return; const e = estado({ ...editando, valor: 1 }); c.className = 'chip ' + chipClass(e); c.textContent = chipEst(e); b.innerHTML = vSinNum(editando); }
 function leerFormGasto() {
   const g = editando;
   g.valor = $('#g-valor').value.trim() === '' ? '' : parseValor($('#g-valor').value);
@@ -3854,7 +3856,7 @@ function vjAcciones(x) {
   if (!ed && !bo) return '';
   return `<div class="vj-acc">${ed ? `<button class="btn" data-act="vj-editar" data-id="${x.id}">✏️ Editar</button>` : ''}${bo ? `<button class="btn danger" data-act="vj-borrar" data-id="${x.id}">🗑 Eliminar</button>` : ''}</div>`;
 }
-function filaViajeBtn(x, I, ap) { return `<button class="item ${x.id === S.activo && !coVista() ? 'on' : ''}" data-trip="${x.id}"><span class="t">${esServ(x) ? '🧰 ' + SERV + (x.trabajador ? ' · ' + esc(x.trabajador.split(' ')[0]) : '') + ' · ' + fmtFecha(x.inicio) + '</span><span hidden>' : ''}${esVisita(x) ? '🤝 ' : ''}${esc(x.cliente || 'Sin nombre')}${x.cot ? ' · COT ' + esc(x.cot) : ''}${x.deColab ? ' · 👥 viaje de ' + esc(respNombre(x)) : ''}</span><span class="a num">${fmtCOP(I.gastado)}</span><span class="s">${esc(x.servicio)} · ${fmtFecha(x.inicio)}–${fmtFecha(x.fin)}</span><span class="s" style="text-align:right">${x.gastos.length} gastos</span><span class="s" style="grid-column:1/-1;margin-top:3px">${ap ? `<span class="chip ${REV.aprobado[1]}">✔ APROBADA</span> <span style="margin-left:4px">el ${fmtFH(fechaAprob(x)).slice(0, 10)}</span>${x.revision && x.revision.nc && x.revision.nc.num ? ' · 🧾 Nota contable ' + esc(x.revision.nc.num) : ''}${(x.cortes || []).length ? ` · ${x.cortes.length} cortes` : ''}` : chipRev(x) + (x.revision ? ' <span style="margin-left:4px">' + fmtFH(x.revision.fecha) + '</span>' : '')}</span></button>`; }
+function filaViajeBtn(x, I, ap) { return `<button class="item ${x.id === S.activo && !coVista() ? 'on' : ''}" data-trip="${x.id}"><span class="t">${esServ(x) ? '🧰 ' + SERV + (x.trabajador ? ' · ' + esc(x.trabajador.split(' ')[0]) : '') + ' · ' + fmtFecha(x.inicio) + '</span><span hidden>' : ''}${esVisita(x) ? '🤝 ' : ''}${esc(x.cliente || 'Sin nombre')}${x.cot ? ' · COT ' + esc(x.cot) : ''}${x.deColab ? ' · 👥 viaje de ' + esc(respNombre(x)) : ''}</span><span class="a num">${fmtCOP(I.gastado)}</span><span class="s">${esc(x.servicio)} · ${fmtFecha(x.inicio)}–${fmtFecha(x.fin)}</span><span class="s" style="text-align:right">${x.gastos.length} gastos</span><span class="s" style="grid-column:1/-1;margin-top:3px">${ap ? `<span class="chip ${REV.aprobado[1]}">✔ Aprobada</span> <span style="margin-left:4px">el ${fmtFH(fechaAprob(x)).slice(0, 10)}</span>${x.revision && x.revision.nc && x.revision.nc.num ? ' · 🧾 Nota contable ' + esc(x.revision.nc.num) : ''}${(x.cortes || []).length ? ` · ${x.cortes.length} cortes` : ''}` : chipRev(x) + (x.revision ? ' <span style="margin-left:4px">' + fmtFH(x.revision.fecha) + '</span>' : '')}</span></button>`; }
 const vistaViajes = () => { const k = coVista(); return (k ? CO.lista[k].estado === 'aprobado' : viaje() && legAprobada(viaje())) ? 'aprob' : 'curso'; };
 function abrirViajes(vista) {
   if (vista) vjBorrando = '';
@@ -5565,7 +5567,7 @@ function vAprobadoresCfg() {
     <div class="aprob-list">
       <div class="aprob-row"><span>👑 ${esc(ADMIN_CORREO)}</span><small>Administrador</small></div>
       ${l.map(c => `<div class="aprob-row"><span>✅ ${esc(c)}</span><button class="btn danger" data-act="aprob-quitar" data-c="${esc(c)}" ${e && e.estado === 'guardando' ? 'disabled' : ''}>Quitar</button></div>`).join('')}
-      ${l.length ? '' : '<div class="note" style="margin:0">No hay más aprobadores: solo usted aprueba.</div>'}
+      ${l.length ? '' : '<div class="note info" style="margin:0">No hay más aprobadores: solo usted aprueba.</div>'}
     </div>
     <div class="row" style="flex-wrap:nowrap"><input id="aprob-nuevo" type="email" inputmode="email" autocapitalize="off" placeholder="correo@sistronic.com.co" style="flex:1;min-width:0"><button class="btn primary" data-act="aprob-agregar" style="flex:0 0 auto" ${e && e.estado === 'guardando' ? 'disabled' : ''}>Agregar</button></div>
     ${!e ? '' : e.estado === 'guardando' ? '<div class="note ia-busy"><span class="spin"></span> <span class="txt">Guardando y avisando a las apps…</span></div>'
@@ -5780,7 +5782,7 @@ function vAdmSwitch() {
 function pintarAdmSwitch() { const el = $('#adm-switch'); if (el) el.outerHTML = vAdmSwitch(); try { pintarAvisosBtn(); } catch {} }
 const fechaCorta = iso => iso ? fmtFecha(String(iso).slice(0, 10)) : '';
 const tituloFicha = d => d.servicios ? `🧰 ${SERV}` : [d.cliente || 'Sin cliente', d.cot ? 'COT ' + d.cot : ''].filter(Boolean).join(' · ');
-const ADM_EST = { pendiente: ['Pendiente', 'st-SIS'], aprobado: ['Aprobada', 'st-LEGALIZADO'], devuelto: ['Devuelta', 'st-PENDIENTE'] };
+const ADM_EST = { pendiente: ['Pendiente', 'st-PENDIENTE'], aprobado: ['Aprobada', 'st-LEGALIZADO'], devuelto: ['Devuelta', 'st-DEV'] };
 // v81: cada sección del panel es una pantalla aparte (se cambia desde el menú ☰): legalizaciones, solicitudes, en curso y reportes
 // v85: cada perfil solo entra a las secciones que tiene habilitadas
 function vistaOk(vi, tp) { return vi === 'curso' ? puede('curso') : vi === 'rep' || vi === 'os' ? puede('rep') : vi === 'ds' ? puede('ds') || puede('nc') : tp === 'sol' ? puede('apS') || puede('verS') : puede('apL') || puede('verL') || puede('nc'); }
@@ -5831,7 +5833,7 @@ function vAprobacionesLeg() {
     <span class="t">${esc(d.trabajador || f.dueño.displayName || d.email)}</span><span class="a num">${fmtCOP(d.total)}</span>
     <span class="s">${esc(tituloFicha(d))}</span><span class="s" style="text-align:right">Saldo ${fmtCOP(d.saldo)}</span>
     <span class="s" style="grid-column:1/-1">${esc(d.tipoLeg)} · ${fechaCorta(d.inicio)} a ${fechaCorta(d.fin)}</span>
-    <span class="s" style="grid-column:1/-1;margin-top:3px"><span class="chip ${legEst(f)[1]}">${legEst(f)[0].toUpperCase()}</span>${f.cons ? ` <b>${esc(f.cons)}</b>` : ''} ${p.estado === 'pendiente' ? (f.ruta && !legRevisores(f).includes(yo) ? `La revisa ${esc(nombresO(legRevisoresDe(f)) || 'el administrador')} · ` : '') + 'Enviada ' + fmtFH(p.enviado) + (Number(p.envios) > 1 ? ` · <b>reenvío ${p.envios}</b>` : '') : fmtFH(p.decididoEn) + (p.decididoPor ? ' por ' + esc(p.decididoPor.split('@')[0]) : '')}${p.estado === 'aprobado' && esConta() ? (f.nc && f.nc.num ? ` · <b>🧾 NC ${esc(f.nc.num)}</b>` : ' · <b style="color:var(--amber)">Sin nota contable</b>') : ''}${p.estado === 'pendiente' && esAdmin() && duenoFicha(f) === correoActual() ? ' · <b>es suya</b>' : ''}</span>${fichaFuera(f).length ? `<span class="s fuera-txt" style="grid-column:1/-1">⛔ <b>${fichaFuera(f).length === 1 ? '1 factura' : fichaFuera(f).length + ' facturas'} fuera del mes</b></span>` : ''}</button>`; }).join('')}</div>`;
+    <span class="s" style="grid-column:1/-1;margin-top:3px"><span class="chip ${legEst(f)[1]}">${legEst(f)[0]}</span>${f.cons ? ` <b>${esc(f.cons)}</b>` : ''} ${p.estado === 'pendiente' ? (f.ruta && !legRevisores(f).includes(yo) ? `La revisa ${esc(nombresO(legRevisoresDe(f)) || 'el administrador')} · ` : '') + 'Enviada ' + fmtFH(p.enviado) + (Number(p.envios) > 1 ? ` · <b>reenvío ${p.envios}</b>` : '') : fmtFH(p.decididoEn) + (p.decididoPor ? ' por ' + esc(p.decididoPor.split('@')[0]) : '')}${p.estado === 'aprobado' && esConta() ? (f.nc && f.nc.num ? ` · <b>🧾 NC ${esc(f.nc.num)}</b>` : ' · <b style="color:var(--amber)">Sin nota contable</b>') : ''}${p.estado === 'pendiente' && esAdmin() && duenoFicha(f) === correoActual() ? ' · <b>es suya</b>' : ''}</span>${fichaFuera(f).length ? `<span class="s fuera-txt" style="grid-column:1/-1">⛔ <b>${fichaFuera(f).length === 1 ? '1 factura' : fichaFuera(f).length + ' facturas'} fuera del mes</b></span>` : ''}</button>`; }).join('')}</div>`;
   return h;
 }
 // 1.27: los Excel revisados antes de la 1.26 tienen el LG en G7 (fuera del cuadro): al abrir la legalización se pasa a H7 en Drive
@@ -5921,7 +5923,7 @@ function vFichaDetalle(f) {
   if (!FICHAS_DRIVE.has(f.id)) { FICHAS_DRIVE.add(f.id); setTimeout(() => (GW.valido() ? consArreglarDrive(f) : Promise.resolve()).then(() => corteArreglarDrive(f)), 0); }
   const d = f.d, p = f.p, fila = (k, x) => x === '' || x == null ? '' : `<tr><td>${esc(k)}</td><td><b>${x}</b></td></tr>`;
   let h = `<button class="btn adm-volver" data-act="adm-volver">← Volver a la lista</button>
-  <div class="card adm-cab"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:nowrap"><b>${esc(d.tipoLeg)}${f.cons ? ' · ' + esc(f.cons) : ''}</b><span class="chip ${legEst(f)[1]}">${legEst(f)[0].toUpperCase()}</span></div>
+  <div class="card adm-cab"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:nowrap"><b>${esc(d.tipoLeg)}${f.cons ? ' · ' + esc(f.cons) : ''}</b><span class="chip ${legEst(f)[1]}">${legEst(f)[0]}</span></div>
   <div class="adm-quien">${esc(d.trabajador || f.dueño.displayName || '')}<small>${esc(d.email || f.dueño.emailAddress || '')}</small></div>
   <div class="adm-kpis"><div><small>Total legalizado</small><b class="num">${fmtCOP(d.total)}</b></div><div><small>${rotAnticipo(d)}</small><b class="num">${fmtCOP(d.anticipo)}</b></div><div><small>${d.saldo >= 0 ? 'Saldo a favor empresa' : 'Saldo a favor trabajador'}</small><b class="num">${fmtCOP(Math.abs(d.saldo))}</b></div></div>
   <table class="adm-datos">${fila('Proyecto', esc(tituloFicha(d)))}${fila('Servicio', esc(d.servicio && d.servicio !== SERV ? d.servicio : ''))}${fila('Ciudad', esc(d.ciudad))}${fila('Centro de costo', esc(d.centro || ''))}${fila('Fechas', `${fechaCorta(d.inicio)} a ${fechaCorta(d.fin)}`)}${fila('Gastos', `${d.nGastos} (${d.nFotos} con foto de factura)`)}${fila('Pagado por Sistronic', d.sistronic ? fmtCOP(d.sistronic) : '')}${d.anticipos && d.anticipos.length ? fila('Anticipos del proyecto', `${d.anticipos.map(a => `${fechaCorta(a.fecha)} · ${fmtCOP(a.valor)} · ${DEST_ANT[a.destino][0]} ${DEST_ANT[a.destino][1]}${a.nota ? ' (' + esc(a.nota) + ')' : ''}`).join('<br>')}<br><small>💳 Empleado ${fmtCOP(d.antEmpleado)} · 🛠️ Tarjeta ${fmtCOP(d.antTarjeta)}</small>`) : ''}${fila('Enviada', fmtFH(p.enviado) + (Number(p.envios) > 1 ? ` (reenvío ${p.envios})` : ''))}</table></div>`;
@@ -5970,7 +5972,7 @@ function vLegRecorrido(f) {
   else h += st('now', 'Revisión', `Pendiente · ${esc(rv)}`);
   h += legCerrada(f) ? st('ok', 'Cerrada con nota contable', `NC ${esc(f.nc.num)} · ${esc(f.nc.nombre || nombreCorto(f.nc.por))} · ${fmtFH(f.nc.fecha)}`)
     : st(p.estado === 'aprobado' ? 'now' : '', 'Nota contable (Administración)', p.estado === 'aprobado' ? 'Pendiente: con la nota queda cerrada' : 'Después de revisada');
-  return `<div class="card sol-rec"><div class="sr-h">RECORRIDO</div><div class="sr-tl">${h}</div></div>`;
+  return `<div class="card sol-rec"><div class="sr-h">Recorrido</div><div class="sr-tl">${h}</div></div>`;
 }
 // Abre un Excel FO-AD-03 de Drive, lo cambia con fn(zip) y lo vuelve a subir (quita y vuelve a poner el bloqueo de solo lectura)
 // 1.67: de a un cambio por archivo: si se firma o se pone la nota contable mientras se corrige, no se pisan
@@ -6217,7 +6219,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '2.01 (29/12/2026)';
+const APP_VERSION = '2.03 (30/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -6685,7 +6687,7 @@ function vHistConfirm(solo) {
   if (HIST.estado === 'error') return en(`<div class="note" style="margin:0">⚠ ${esc(HIST.msg)}</div><div class="row"><button class="btn" data-act="hist-cancelar">Cerrar</button></div>`);
   if (!P) return '';
   const nL = P.legs.size, nS = P.sols.size, nG = P.gastos.length, nD = P.ds.size, soloDs = P.items.every(x => x.tipo === 'ds'), nums = [...P.ds].map(id => DS.docs[id] && dsNumTxt(DS.docs[id])).filter(Boolean), s = n => n === 1 ? '' : 's';
-  const lista = P.items.slice(0, 5).map(x => `<div>${esc(x.titulo)}${x.valor != null ? ' · ' + fmtCOP(x.valor) : ''}${x.est ? ` · <span class="chip ${x.est[1]}">${esc(x.est[0].toUpperCase())}</span>` : x.estado ? ` · <span class="chip ${x.estado === 'aprobado' ? 'st-LEGALIZADO' : x.estado === 'pendiente' ? 'st-SIS' : 'st-PENDIENTE'}">${esc((HIST_EST[x.estado] || x.estado).toUpperCase())}</span>` : ''}</div>`).join('') + (P.items.length > 5 ? `<div class="hint">y ${P.items.length - 5} más</div>` : '');
+  const lista = P.items.slice(0, 5).map(x => `<div>${esc(x.titulo)}${x.valor != null ? ' · ' + fmtCOP(x.valor) : ''}${x.est ? ` · <span class="chip ${x.est[1]}">${esc(x.est[0])}</span>` : x.estado ? ` · <span class="chip ${x.estado === 'aprobado' ? 'st-LEGALIZADO' : x.estado === 'pendiente' ? 'st-PENDIENTE' : x.estado === 'devuelto' ? 'st-DEV' : 'st-NO'}">${esc((HIST_EST[x.estado] || x.estado))}</span>` : ''}</div>`).join('') + (P.items.length > 5 ? `<div class="hint">y ${P.items.length - 5} más</div>` : '');
   const se = [nD ? `<li>${nD === 1 ? 'El documento soporte' : nD + ' documentos soporte'}, con su firma y su aprobación.${nums.length ? ` ${nums.length === 1 ? 'El número ' + esc(nums[0]) + ' queda' : `Los números ${esc(nums.slice(0, 6).join(', '))}${nums.length > 6 ? ` y ${nums.length - 6} más` : ''} quedan`} libre${s(nums.length)}.` : ''}</li>` : '', nL ? `<li>${nL === 1 ? 'El registro de la legalización y su aprobación' : `Los registros de ${nL} legalizaciones y sus aprobaciones`} (deja${nL === 1 ? '' : 'n'} de salir en Aprobaciones, Reportes y conteos).</li>` : '',
     nS ? `<li>${nS === 1 ? 'La solicitud de viáticos' : nS + ' solicitudes de viáticos'} y su aprobación.</li>` : '',
     P.nViajes ? `<li>${P.nViajes === 1 ? 'El viaje' : P.nViajes + ' viajes'} y sus ${nG} gasto${s(nG)} en la app de la persona.</li>` : nG ? `<li>${nG} gasto${s(nG)} en la app de la persona.</li>` : '',
@@ -6723,7 +6725,7 @@ function vHistCfg() {
     <label class="field" style="flex:1;min-width:0"><span>Hasta</span><input type="date" id="hist-hasta" value="${esc(HIST.hasta)}"></label></div>`;
   if (HIST.tipo === 'viaje' && !CURSO.usrListo) h += '<p class="hint"><span class="spin"></span> Cargando los viajes de todos…</p>';
   else if (!L.length) h += '<p class="hint" style="margin:0">No hay nada en esta lista con esos filtros.</p>';
-  else h += `<div class="row" style="justify-content:space-between;align-items:center"><span class="hint" style="margin:0"><b>${n}</b> de ${L.length} seleccionada${L.length === 1 ? '' : 's'}</span><button class="btn" style="flex:none;min-height:34px;padding:6px 10px" data-act="hist-todas">${n === L.length ? 'Desmarcar todas' : 'Marcar todas'}</button></div>
+  else h += `<div class="row" style="justify-content:space-between;align-items:center"><span class="hint" style="margin:0"><b>${n}</b> de ${L.length} seleccionada${L.length === 1 ? '' : 's'}</span><button class="btn" style="flex:none" data-act="hist-todas">${n === L.length ? 'Desmarcar todas' : 'Marcar todas'}</button></div>
     <div class="list limp-list">${L.map(x => `<label class="limp-item"><input type="checkbox" data-hist="${esc(x.id)}" ${HIST.sel[x.id] ? 'checked' : ''}><span><span>${x.t}</span><small>${esc(x.sub)}</small></span></label>`).join('')}</div>`;
   if (!/^(viaje|ds)$/.test(HIST.tipo)) h += `<label class="limp-item" style="border:0;padding:4px 0;background:none"><input type="checkbox" id="hist-conviaje" ${HIST.conViaje ? 'checked' : ''}><span style="font-size:14px">Eliminar también ${HIST.tipo === 'sol' ? 'los viajes creados desde esas solicitudes' : 'los viajes'} y sus gastos en la app de cada persona</span></label>`;
   h += `<button class="btn danger block" data-act="hist-revisar" ${n ? '' : 'disabled'}>🗑 Eliminar ${n || ''} del historial…</button><p class="hint" style="margin:0">Pide confirmar escribiendo ELIMINAR y guarda una copia de seguridad en su Drive antes de borrar.</p>`;
@@ -6847,7 +6849,7 @@ function vExternosCfg() {
     <p class="hint" style="margin:0">Las cuentas <b>@${DOMINIOS_PERMITIDOS.join(', @')}</b> entran siempre. Aquí autoriza correos de afuera (por ejemplo, un contratista con Gmail).</p>
     <div class="aprob-list">
       ${l.map(c => `<div class="aprob-row"><span>🔓 ${esc(c)}</span><button class="btn danger" data-act="ext-quitar" data-c="${esc(c)}" ${ocup ? 'disabled' : ''}>Quitar</button></div>`).join('')}
-      ${l.length ? '' : '<div class="note" style="margin:0">No hay correos externos autorizados.</div>'}
+      ${l.length ? '' : '<div class="note info" style="margin:0">No hay correos externos autorizados.</div>'}
     </div>
     <div class="row" style="flex-wrap:nowrap"><input id="ext-nuevo" type="email" inputmode="email" autocapitalize="off" placeholder="correo@gmail.com" style="flex:1;min-width:0"><button class="btn primary" data-act="ext-agregar" style="flex:0 0 auto" ${ocup ? 'disabled' : ''}>Autorizar</button></div>
     ${!e ? '' : ocup ? '<div class="note ia-busy"><span class="spin"></span> <span class="txt">Guardando…</span></div>'
@@ -7717,21 +7719,21 @@ function vColabCard(v) {
     ${l.length && !fbListo() ? '<p class="hint" style="margin:0">Sin conexión con la base central: los colaboradores verán el viaje cuando vuelva la conexión.</p>' : ''}
   </div>`;
 }
-const colabChip = d => esSeparado(d) ? '<span class="chip st-SIS">USTED LEGALIZA</span>' : d.estado === 'aprobado' ? '<span class="chip st-LEGALIZADO">APROBADA</span>' : d.estado === 'enviado' ? '<span class="chip st-PENDIENTE">🔒 ENVIADA</span>' : '<span class="chip st-SIS">ABIERTO</span>';
+const colabChip = d => esSeparado(d) ? '<span class="chip st-SIS">Usted legaliza</span>' : d.estado === 'aprobado' ? '<span class="chip st-LEGALIZADO">Aprobada</span>' : d.estado === 'enviado' ? '<span class="chip st-SIS">🔒 Enviada</span>' : '<span class="chip st-NO">Abierto</span>';
 /* 1.96: el viaje de otra persona, con las mismas pestañas que uno propio. d = colab/{k}; v = colabViaje(k) */
 const colabDeOtros = () => colabLista().filter(d => !propioDe(d._id)); // sin los que ya tienen un viaje propio de la persona
 const coMios = v => v.gastos.filter(g => !g._ajeno), coAjenos = v => v.gastos.filter(g => g._ajeno);
 const coTotal = l => sum(l, g => g.valor), coN = n => n === 1 ? '1 gasto' : n + ' gastos';
 function filaColab(d) {
   const v = colabViaje(d._id), m = coMios(v);
-  return `<div class="vj-fila"><button class="item ${coVista() === d._id ? 'on' : ''}" data-act="co-abrir" data-k="${esc(d._id)}"><span class="t">${esVisita(v) ? '🤝 ' : ''}${esc(tituloViaje(v))}</span><span class="a num">${fmtCOP(coTotal(m))}</span><span class="s">${esc(d.servicio || '')} · ${fmtFecha(d.inicio)}–${fmtFecha(d.fin)}</span><span class="s" style="text-align:right">${coN(m.length)}</span><span class="s" style="grid-column:1/-1;margin-top:3px"><span class="chip st-SIS">👥 COLABORA</span> ${d.estado === 'enviado' || d.estado === 'aprobado' ? colabChip(d) : ''} <span style="margin-left:4px">Responsable: ${esc(nombreDe(d))}</span></span></button></div>`;
+  return `<div class="vj-fila"><button class="item ${coVista() === d._id ? 'on' : ''}" data-act="co-abrir" data-k="${esc(d._id)}"><span class="t">${esVisita(v) ? '🤝 ' : ''}${esc(tituloViaje(v))}</span><span class="a num">${fmtCOP(coTotal(m))}</span><span class="s">${esc(d.servicio || '')} · ${fmtFecha(d.inicio)}–${fmtFecha(d.fin)}</span><span class="s" style="text-align:right">${coN(m.length)}</span><span class="s" style="grid-column:1/-1;margin-top:3px"><span class="chip st-SIS">👥 Colabora</span> ${d.estado === 'enviado' || d.estado === 'aprobado' ? colabChip(d) : ''} <span style="margin-left:4px">Responsable: ${esc(nombreDe(d))}</span></span></button></div>`;
 }
 const coBloqTxt = d => d.estado === 'aprobado' ? '🔒 La legalización de este viaje ya fue aprobada.' : '🔒 El responsable ya envió la legalización: no se pueden registrar ni cambiar gastos mientras la revisan. Si se la devuelven, podrá volver a hacerlo.';
 const coNota = (v, d) => `<div class="note co-nota no-print">👥 Usted colabora en este viaje de <b>${esc(nombreDe(d))}</b>. ${esSeparado(d) ? 'No tiene anticipo: usted legaliza lo que registre y el reintegro se le paga a usted.' : `Lo que registre va en la legalización de ${esc(nombreDe(d))}, que recibe el reintegro.`}</div>${viajeBloqueado(v) ? `<div class="note bloqueo-aviso no-print">${coBloqTxt(d)}</div>` : ''}`;
 const coQuien = (g, d) => !g.por || g.por === d.email ? nombreDe(d) : nombreCorto(g.por);
 const coFila = (g, v, d) => { const e = estado(g), emp = empTxt(g, v); return g._ajeno
   ? `<div class="item co-ajeno"><span class="t">${esc(g.sub || g.concepto || 'Gasto')}${g.proveedor ? ' · ' + esc(g.proveedor) : ''}</span><span class="a num">${fmtCOP(g.valor)}</span><span class="s" style="grid-column:1/-1">${fmtDia(g.fecha)}${g.factura ? ' · Fact. ' + esc(g.factura) : ''} · 👥 ${esc(coQuien(g, d))}</span></div>`
-  : `<button class="item" data-act="co-edit" data-id="${esc(g.id)}"><span class="t">${esc(g.sub || g.concepto || 'Gasto')}${g.proveedor ? ' · ' + esc(g.proveedor) : ''}</span><span class="a num">${fmtCOP(g.valor)}</span><span class="s">${fechaMala(g.fecha, v) ? '⛔ Revise la fecha · ' : fueraDeMes(g, v) ? '<b class="fuera-txt">⛔ Fuera del mes</b> · ' : ''}${fmtDia(g.fecha)}${emp ? ' · 🤝 ' + esc(emp) : ''}${g.factura ? ' · Fact. ' + esc(g.factura) : ' · sin factura'}${g.foto ? ' · 📷' : ''}</span><span class="chip ${chipClass(e)}">${e === 'PAGADO POR SISTRONIC' ? 'SISTRONIC' : e}</span></button>`; };
+  : `<button class="item" data-act="co-edit" data-id="${esc(g.id)}"><span class="t">${esc(g.sub || g.concepto || 'Gasto')}${g.proveedor ? ' · ' + esc(g.proveedor) : ''}</span><span class="a num">${fmtCOP(g.valor)}</span><span class="s">${fechaMala(g.fecha, v) ? '⛔ Revise la fecha · ' : fueraDeMes(g, v) ? '<b class="fuera-txt">⛔ Fuera del mes</b> · ' : ''}${fmtDia(g.fecha)}${emp ? ' · 🤝 ' + esc(emp) : ''}${g.factura ? ' · Fact. ' + esc(g.factura) : ' · sin factura'}${g.foto ? ' · 📷' : ''}</span><span class="chip ${chipClass(e)}">${chipEst(e)}</span></button>`; };
 const coPorFecha = l => [...l].sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''));
 const coSal = (l, sub, val, cls = '') => `<div class="sal-fila ${cls}"><span>${l}<small>${sub}</small></span>${val}</div>`;
 const coPend = l => coTotal(l.filter(g => estado(g) === 'PENDIENTE'));
@@ -8132,7 +8134,7 @@ function cursoCargarHistorial() {
   for (const e of Object.keys(CURSO.gsub || {})) { cursoEscucharGastos(e); cursoArmar(e); }
   toast('Cargando todo el historial…'); cursoPintar();
 }
-const vCursoAlcance = () => CURSO.historial ? '' : `<div class="note" style="margin:0 0 10px">Se muestran los viajes sin aprobar y los que tuvieron movimiento en los últimos ${CURSO_MESES} meses. Lo más viejo se carga solo si lo pide, para cuidar el cupo gratis de la base central.<div class="row" style="margin-top:8px"><button class="btn" data-act="cu-historial">Cargar todo el historial</button></div></div>`;
+const vCursoAlcance = () => CURSO.historial ? '' : `<div class="note info" style="margin:0 0 10px">Se muestran los viajes sin aprobar y los que tuvieron movimiento en los últimos ${CURSO_MESES} meses. Lo más viejo se carga solo si lo pide, para cuidar el cupo gratis de la base central.<div class="row" style="margin-top:8px"><button class="btn" data-act="cu-historial">Cargar todo el historial</button></div></div>`;
 let cursoT = 0; function cursoPintar() { clearTimeout(cursoT); cursoT = setTimeout(() => { cliProgramar(); cliPintar(); if (modoAdmin && ADM.vista === 'os' && (document.activeElement || {}).id === 'os-q') osPintarLista(); else if (modoAdmin && ['curso', 'rep', 'os'].includes(ADM.vista)) render(); else if (tab === 'config' && HIST.tipo === 'viaje' && !/^(preparando|confirmar|borrando)$/.test(HIST.estado)) render(); else pintarAdmSwitch(); }, 250); }
 function cursoTodos(conCerrados) { // conCerrados: también los viajes viejos ya aprobados cuyos gastos no se cargaron (solo para buscar carpetas)
   if (CURSO.cache && !conCerrados) return CURSO.cache;
@@ -8156,7 +8158,7 @@ const EST_TXT = { sin: 'Sin enviar', enviado: 'Enviada', aprobado: 'Aprobada', d
    El estado sale de la legalización de la base central: el viaje de la persona solo cambia cuando ella abre la app. */
 const CU_EST = [['todas', 'Todas'], ['sin', 'Sin enviar'], ['enviado', 'Enviadas'], ['devuelto', 'Devueltas'], ['aprobado', 'Aprobadas'], ['cerrado', 'Cerradas']];
 const CU_TIPO = [['', 'Todos'], ['pro', 'Proyectos'], ['serv', SERV], ['vis', 'Visitas']];
-const CU_CHIP = { sin: ['SIN ENVIAR', ''], enviado: ['ENVIADA', 'st-SIS'], devuelto: ['DEVUELTA', 'st-PENDIENTE'], aprobado: ['APROBADA', 'st-LEGALIZADO'], cerrado: ['CERRADA', 'st-LEGALIZADO'] };
+const CU_CHIP = { sin: ['Sin enviar', 'st-NO'], enviado: ['Enviada', 'st-SIS'], devuelto: ['Devuelta', 'st-DEV'], aprobado: ['Aprobada', 'st-LEGALIZADO'], cerrado: ['Cerrada', 'st-LEGALIZADO'] };
 const cuFiltroEst = () => CURSO.fE || (cursoTodo() ? 'todas' : 'sin');
 const cuPasaEst = (est, f) => f === 'todas' || est === f || (f === 'sin' && est === 'devuelto'); // una devuelta también está sin enviar
 const cuPasaTipo = (v, f) => !f || f === (esServ(v) ? 'serv' : esVisita(v) ? 'vis' : 'pro');
@@ -8173,7 +8175,7 @@ function cuEstado(x, fichas) {
   const vistos = new Set(); for (const f of fs) { const c = f.d.corteId || f.p.corteId; if (vistos.has(c)) continue; vistos.add(c); if (f.p.estado === 'devuelto') return 'devuelto'; }
   return 'sin';
 }
-const cuChip = (est, v) => { const [t, c] = CU_CHIP[est]; return `<span class="chip ${c}">${est === 'sin' && cortesDe(v).length ? 'CON CORTES' : t}</span>`; };
+const cuChip = (est, v) => { const [t, c] = CU_CHIP[est]; return `<span class="chip ${c}">${est === 'sin' && cortesDe(v).length ? 'Con cortes' : t}</span>`; };
 function vCurso() {
   if (!fbListo()) return '<div class="note">Esta vista necesita la base central. Revise su conexión.</div>';
   if (CURSO.abierto) { const [e, id] = CURSO.abierto.split('|'), x = cursoTodos().find(y => y.e === e && y.v.id === id); if (x) return vCursoDetalle(x, cuEstado(x, cuFichas())); CURSO.abierto = ''; }
@@ -8197,7 +8199,7 @@ function vCurso() {
   h += `<div class="list adm-list">${l.map(x => `<button class="item adm-item" data-act="cu-abrir" data-id="${esc(x.e + '|' + x.v.id)}">
     <span class="t">${esc(x.nombre)}</span><span class="a num">${fmtCOP(x.g)}</span>
     <span class="s">${esc(tituloViaje(x.v))}${x.v.ciudad ? ' · ' + esc(x.v.ciudad) : ''}</span><span class="s" style="text-align:right">Anticipo ${fmtCOP(x.a)}</span>
-    <span class="s" style="grid-column:1/-1;margin-top:3px">${cuChip(x.est, x.v)} ${x.a > 0 && x.g > x.a ? '<b style="color:#b3261e">Gastó más que el anticipo</b>' : X > 0 && x.dias > X ? `<b>⏰ ${x.dias} días sin legalizar</b>` : x.ult ? 'Último gasto ' + fechaCorta(x.ult) : 'Sin gastos'} · ${x.v.gastos.length} gasto${x.v.gastos.length === 1 ? '' : 's'}</span></button>`).join('')}</div>`;
+    <span class="s" style="grid-column:1/-1;margin-top:3px">${cuChip(x.est, x.v)} ${x.a > 0 && x.g > x.a ? '<b style="color:var(--red)">Gastó más que el anticipo</b>' : X > 0 && x.dias > X ? `<b>⏰ ${x.dias} días sin legalizar</b>` : x.ult ? 'Último gasto ' + fechaCorta(x.ult) : 'Sin gastos'} · ${x.v.gastos.length} gasto${x.v.gastos.length === 1 ? '' : 's'}</span></button>`).join('')}</div>`;
   return h;
 }
 function vCursoDetalle(x, est) {
@@ -8270,7 +8272,7 @@ async function gastosExcel(fs, G, por, periodo, archivo) {
    consecutivo DSN: ahí queda Contabilizado y el gasto cuenta como soportado. La transmisión a la DIAN la sigue haciendo Contabilidad.
    docsoporte/{correo__id}: estado pendiente | aprobado | contabilizado | devuelto | firmar | anulado. dsn/{número}: para que ninguno se repita. */
 const DS = { docs: {}, listo: false, error: '', tabla: null, tablaLista: false, f: null, abierta: '', ver: '', q: '', est: '', chk: {}, modo: '', corrDe: 'pago', ocup: false, tab: null };
-const DS_EST = { pendiente: ['Por aprobar', 'st-PENDIENTE'], aprobado: ['Aprobado, falta DSN', 'st-SIS'], contabilizado: ['Contabilizado', 'st-LEGALIZADO'], devuelto: ['Devuelto', 'st-PENDIENTE'], firmar: ['Falta firmar otra vez', 'st-PENDIENTE'], anulado: ['Anulado', 'st-SIS'] };
+const DS_EST = { pendiente: ['Por aprobar', 'st-PENDIENTE'], aprobado: ['Aprobado, falta DSN', 'st-SIS'], contabilizado: ['Contabilizado', 'st-LEGALIZADO'], devuelto: ['Devuelto', 'st-DEV'], firmar: ['Falta firmar otra vez', 'st-PENDIENTE'], anulado: ['Anulado', 'st-NO'] };
 const DS_CHK = [['datos', 'Datos y cédula del vendedor'], ['act', 'Actividad y porcentaje correctos'], ['valor', 'Valor y retenciones correctos'], ['firma', 'Firma del vendedor']];
 const DSN_DEF = { pref: 'DSN', desde: 501, hasta: 1000, fecha: '2025-11-27', vence: '2027-11-27', aut: '18764102197939' };
 const dsnCfg = () => ({ ...DSN_DEF, ...((DS.tabla && DS.tabla.dsn) || {}) });
@@ -8391,7 +8393,7 @@ const dsNombreArch = x => `${dsNumTxt(x) || 'Documento soporte'} ${x.nombre} ${x
 const dsGastoBtn = g => !g.ds && !esKm(g) && !esRodF(g) && !g.foto && !conComprobante(g) ? '<button type="button" class="btn block ds-crear" data-act="ds-crear">📄 No tengo factura: crear documento soporte</button>' : '';
 function vDsGasto(g) { // dentro de un gasto que ya tiene documento soporte
   const x = dsDe(g.ds), e = x && DS_EST[x.estado];
-  return `<div class="card ds-g"><div class="rod-li"><b>📄 Documento soporte${x && x.num ? ' ' + esc(dsNumTxt(x)) : ''}</b>${e ? `<span class="chip ${e[1]}">${e[0].toUpperCase()}</span>` : ''}</div><p class="hint" style="margin:4px 0 8px">El valor, la fecha y los datos de quien vendió se cambian en el documento, no aquí.${dsConOtros(g).length ? ` Este documento también justifica ${dsConOtros(g).length === 1 ? 'otro gasto' : `otros ${dsConOtros(g).length} gastos`}.` : ''}</p>${x ? `<button type="button" class="btn block" data-act="ds-abrir" data-id="${esc(g.ds)}">Ver el documento</button>` : ''}</div>`;
+  return `<div class="card ds-g"><div class="rod-li"><b>📄 Documento soporte${x && x.num ? ' ' + esc(dsNumTxt(x)) : ''}</b>${e ? `<span class="chip ${e[1]}">${e[0]}</span>` : ''}</div><p class="hint" style="margin:4px 0 8px">El valor, la fecha y los datos de quien vendió se cambian en el documento, no aquí.${dsConOtros(g).length ? ` Este documento también justifica ${dsConOtros(g).length === 1 ? 'otro gasto' : `otros ${dsConOtros(g).length} gastos`}.` : ''}</p>${x ? `<button type="button" class="btn block" data-act="ds-abrir" data-id="${esc(g.ds)}">Ver el documento</button>` : ''}</div>`;
 }
 function dsBloquearForm(g) { // el gasto se puede mover de concepto u OS, pero lo que está en el documento no se cambia aquí
   if (!g.ds) return; const f = $('#g-form'); if (!f) return;
@@ -8625,7 +8627,7 @@ function dsListaHTML() {
   return `<div class="adm-kpis ds-kpis">${kp('pendiente', 'Por aprobar', x => x.estado === 'pendiente')}${kp('aprobado', 'Falta DSN', x => x.estado === 'aprobado')}${kp('contabilizado', 'Contabilizados', x => x.estado === 'contabilizado')}${dev || DS.est === 'dev' ? kp('dev', 'Con el trabajador', x => /^(devuelto|firmar)$/.test(x.estado)) : ''}</div>
   ${l.length ? `<div class="list adm-list">${l.map(x => `<button class="item adm-item" data-act="ds-ver" data-id="${esc(x._id)}"><span class="t">${esc(x.nombre)}</span><span class="a num">${fmtCOP(x.total)}</span>
     <span class="s" style="grid-column:1/-1">${esc([x.concepto, x.os ? 'OS ' + x.os : ''].filter(Boolean).join(' · '))}</span><span class="s" style="grid-column:1/-1">Registró ${esc(notiNombre({ nombre: x.quien, email: x.email }))}, ${fmtFecha(x.fecha)}</span>
-    <span class="s" style="grid-column:1/-1;margin-top:3px"><span class="chip ${DS_EST[x.estado][1]}">${DS_EST[x.estado][0].toUpperCase()}${x.num ? ' · ' + esc(dsNumTxt(x)) : ''}</span>${x.contEn ? ' ' + fechaCorta(isoDe(new Date(x.contEn))) : ''}</span></button>`).join('')}</div>
+    <span class="s" style="grid-column:1/-1;margin-top:3px"><span class="chip ${DS_EST[x.estado][1]}">${DS_EST[x.estado][0]}${x.num ? ' · ' + esc(dsNumTxt(x)) : ''}</span>${x.contEn ? ' ' + fechaCorta(isoDe(new Date(x.contEn))) : ''}</span></button>`).join('')}</div>
   <div class="row" style="margin-top:10px"><button class="btn primary block" data-act="ds-excel">⬇ Descargar Excel (${l.length} documento${l.length === 1 ? '' : 's'})</button></div>` : `<div class="empty">${!DS.listo && !DS.error ? '<span class="spin"></span> Cargando los documentos…' : DS.q || DS.est ? 'No hay documentos soporte con estos filtros.' : dsTodos() ? 'Todavía no hay documentos soporte.' : 'Todavía no tiene documentos soporte.<br><small>Para crear uno toque <b>Registrar gasto</b> y luego <b>No tengo factura: crear documento soporte</b>. Para varios gastos ya registrados, use el botón de la pestaña <b>Gastos</b>.</small>'}</div>`}`;
 }
 function vSoportes() {
@@ -8653,7 +8655,7 @@ function vDsDetalle(x) {
   const e = DS_EST[x.estado], mio = x.email === correoActual(), rev = puede('ds') && modoAdmin, fila = (k, v) => v ? `<tr><td>${k}</td><td><b>${v}</b></td></tr>` : '';
   const hacer = !mio ? '' : x.estado === 'firmar' ? `${vDsCambio(x)}<button class="btn primary block" data-act="ds-firmar" style="margin-bottom:10px">✍️ Firmar otra vez y enviar</button>` : x.estado === 'devuelto' ? `<div class="note">↩ Devuelto por ${esc(x.decididoNom || x.decididoPor)}. Motivo: <b>${esc(x.nota)}</b></div><button class="btn primary block" data-act="ds-editar" style="margin:10px 0">✏️ Corregir y enviar otra vez</button>` : '';
   let h = `<button class="btn adm-volver" data-act="ds-lista">← Volver a la lista</button>${hacer}
-  <div class="card adm-cab"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:nowrap"><b>📄 Documento soporte${x.num ? ' ' + esc(dsNumTxt(x)) : ''}</b><span class="chip ${e[1]}">${e[0].toUpperCase()}</span></div>
+  <div class="card adm-cab"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:nowrap"><b>📄 Documento soporte${x.num ? ' ' + esc(dsNumTxt(x)) : ''}</b><span class="chip ${e[1]}">${e[0]}</span></div>
   <div class="adm-quien">${esc(x.nombre)}<small>${esc(x.concepto)}</small></div>${vDsCuenta(x)}
   <table class="adm-datos">${fila('Cédula o NIT', `${Number(x.doc).toLocaleString('es-CO')}-${esc(x.dv)}`)}${fila('Dirección', esc(x.dir))}${fila('Teléfono', esc(x.tel))}${fila('Ciudad', esc(x.ciudad))}${fila('Actividad', esc(x.actNom))}${fila('Declara renta', esc(x.decl))}${fila('Tabla usada', esc(x.anio) + (x.anio !== x.fecha.slice(0, 4) ? ' ⚠ no es la del año del documento' : ''))}${fila('Fecha', fmtFecha(x.fecha))}${fila('Proyecto', esc(x.viajeTxt))}${fila('OS', esc(x.os))}${fila('COT', esc(x.cot))}${fila('Registró', esc(x.quien || x.email) + (x.propio ? ' (a su nombre)' : ''))}${x.decididoPor && /^(aprobado|contabilizado)$/.test(x.estado) ? fila('Aprobó', `${esc(x.decididoNom || x.decididoPor)}, ${fmtFH(x.decididoEn)}`) : ''}${x.contPor ? fila('Contabilizó', `${esc(x.contNom || x.contPor)}, ${fmtFH(x.contEn)}`) : ''}</table>
   ${x.gs ? `<div class="ds-firma"><small>${x.gs.length === 1 ? 'Gasto que justifica' : `Los ${x.gs.length} gastos que justifica`}</small><div class="tbl-wrap"><table>${x.gs.map(g => `<tr><td>${fechaCorta(g.f)}</td><td>${esc(g.d)}</td><td class="r">${fmtCOP(g.v)}</td></tr>`).join('')}</table></div></div>` : ''}
@@ -9071,7 +9073,7 @@ function vAdmEmpresa() {
     <div class="field"><span>Encabezado del formato de legalización</span>
       <div class="grid3"><label class="field"><span>Código</span><input data-emp="foCodigo" value="${esc(e.foCodigo)}"></label><label class="field"><span>Versión</span><input data-emp="foVersion" value="${esc(e.foVersion)}"></label><label class="field"><span>Fecha</span><input type="date" data-emp="foFecha" value="${esc(e.foFecha)}"></label></div></div>
     <div class="field"><span>Centros de costo (el trabajador elige uno en cada viaje)</span>
-      <div class="aprob-list">${e.centros.map((c, i) => `<div class="aprob-row"><span>🏷️ ${esc(c)}</span><button type="button" class="btn danger" data-act="emp-cc-quitar" data-i="${i}">Quitar</button></div>`).join('') || '<div class="note" style="margin:0">Sin centros de costo: el campo no aparece en el viaje.</div>'}</div>
+      <div class="aprob-list">${e.centros.map((c, i) => `<div class="aprob-row"><span>🏷️ ${esc(c)}</span><button type="button" class="btn danger" data-act="emp-cc-quitar" data-i="${i}">Quitar</button></div>`).join('') || '<div class="note info" style="margin:0">Sin centros de costo: el campo no aparece en el viaje.</div>'}</div>
       <div class="row" style="flex-wrap:nowrap"><input id="emp-cc-nuevo" placeholder="Ej. 1205 - Proyectos Cali" style="flex:1;min-width:0"><button type="button" class="btn" data-act="emp-cc-agregar" style="flex:0 0 auto">Agregar</button></div></div>
     <button class="btn primary block" data-act="emp-guardar" ${ocup ? 'disabled' : ''}>Guardar para todos</button>
     ${vAdmEstado()}
@@ -9089,7 +9091,7 @@ function vAdmProyectos() {
   <h2>Proyectos</h2>
   <div class="card form">
     <p class="hint" style="margin:0">Salen como sugerencia al escribir el proyecto del viaje. Se agregan a mano.</p>
-    <div class="aprob-list">${l.map((p, i) => p.proyecto ? `<div class="aprob-row"><span><b>${esc(p.proyecto)}</b>${p.cliente ? '<br><small>' + esc(p.cliente) + '</small>' : ''}</span><button type="button" class="btn danger" data-act="pry-quitar" data-i="${i}">Quitar</button></div>` : '').join('') || '<div class="note" style="margin:0">Todavía no hay proyectos en la lista.</div>'}</div>
+    <div class="aprob-list">${l.map((p, i) => p.proyecto ? `<div class="aprob-row"><span><b>${esc(p.proyecto)}</b>${p.cliente ? '<br><small>' + esc(p.cliente) + '</small>' : ''}</span><button type="button" class="btn danger" data-act="pry-quitar" data-i="${i}">Quitar</button></div>` : '').join('') || '<div class="note info" style="margin:0">Todavía no hay proyectos en la lista.</div>'}</div>
     <div class="grid2"><label class="field"><span>Proyecto</span><input id="pry-pro" placeholder="Ej. Línea de blíster" autocomplete="off"></label><label class="field"><span>Cliente (opcional)</span><input id="pry-cli" placeholder="Ej. Abbott" autocomplete="off"></label></div>
     <button type="button" class="btn block" data-act="pry-agregar">+ Agregar a la lista</button>
     <button class="btn primary block" data-act="pry-guardar" ${ocup ? 'disabled' : ''}>Guardar para todos</button>
@@ -9135,7 +9137,7 @@ function difServidor(id) {
   const P = perfilesMapa(), ig = l => [...l].sort().join(), mal = Object.keys(P).filter(e => P[e] === id && !aprobPerfilLista(id).includes(e) && ig(lideresServidor(S, e)) !== ig(solLideres({ email: e })));
   if (!mal.length) return '';
   const otros = [...new Set(mal.map(e => nombresO(lideresServidor(S, e)) || 'nadie'))];
-  return `<p class="hint" style="margin:0;color:#b42318">⚠ En la base central ${mal.length === 1 ? esc(nombreCorto(mal[0])) + ' todavía tiene' : mal.length + ' personas todavía tienen'} como aprobador a <b>${esc(otros.join(', '))}</b>. Toque "Volver a guardar en la base central".</p><button class="btn" data-act="cfg-resubir" style="margin-top:4px">Volver a guardar en la base central</button>`;
+  return `<p class="hint" style="margin:0;color:var(--red)">⚠ En la base central ${mal.length === 1 ? esc(nombreCorto(mal[0])) + ' todavía tiene' : mal.length + ' personas todavía tienen'} como aprobador a <b>${esc(otros.join(', '))}</b>. Toque "Volver a guardar en la base central".</p><button class="btn" data-act="cfg-resubir" style="margin-top:4px">Volver a guardar en la base central</button>`;
 }
 // 1.79: lista de personas que aprueban o revisan algo (con Quitar y Agregar); min = las que deben quedar
 function vListaAprob({ titulo, lista, todos, dis, perm, quitar, agregar, vacio, min }) {
@@ -9544,7 +9546,7 @@ function vAdmPagos() {
   const debeTot = sum(pend, x => x.debe), mes = todayISO().slice(0, 7);
   const pagMes = sum(hist.filter(p => !p.anulado && !esCruceP(p) && String(p.fecha || '').slice(0, 7) === mes), p => p.valor); // 1.57: lo cruzado no es plata pagada
   const deb = personas.map(([e, n]) => [e, n, sum(todas.filter(x => x.e === e && !x.espera), x => x.debe)]);
-  let h = `<h2>Saldos a favor por pagar</h2>${registraPagos() ? '' : '<div class="note" style="margin:0 0 8px">👁️ <b>Solo consulta.</b> Puede ver los saldos y el historial, pero no registrar ni anular pagos.</div>'}
+  let h = `<h2>Saldos a favor por pagar</h2>${registraPagos() ? '' : '<div class="note info" style="margin:0 0 8px">👁️ <b>Solo consulta.</b> Puede ver los saldos y el historial, pero no registrar ni anular pagos.</div>'}
   <div class="adm-bar"><span class="hint" style="margin:0">${ADM.fecha ? 'Actualizado ' + fmtFH(new Date(ADM.fecha).toISOString()).slice(-5) : '<span class="spin"></span> Cargando…'}</span></div>
   <label class="field ant-per"><span>Persona</span><select id="pag-per"><option value="">Todas las personas (${personas.length})</option>${deb.map(([e, n, d]) => `<option value="${esc(e)}" ${PAGV.per === e ? 'selected' : ''}>${esc(n)}${d ? ' · debe ' + fmtCOP(d) : ''}</option>`).join('')}</select></label>
   <div class="adm-kpis adm-kpis-ant pag-kpis"><div class="${debeTot ? 'warn' : ''}"><small>Por pagar a ${PAGV.per ? esc(String((personas.find(([e]) => e === PAGV.per) || [])[1] || '').split(' ')[0]) : 'los empleados'}</small><b class="num">${fmtCOP(debeTot)}</b></div><div><small>Legalizaciones por pagar</small><b class="num">${pend.length}</b></div><div><small>Pagado este mes</small><b class="num">${fmtCOP(pagMes)}</b></div></div>
@@ -9557,7 +9559,7 @@ function vAdmPagos() {
       <span class="s" style="grid-column:1/-1">${esCruceP(p) ? `🔁 Cruzado el <b>${fechaCorta(p.fecha)}</b> con el anticipo de ${esc(p.viaje_txt || 'otro viaje')}` : `💸 Pagado el <b>${fechaCorta(p.fecha)}</b> · ${esc(p.medio || 'Transferencia')}`} · ${esc(p.leg_txt || '')}</span>
       ${p.obs ? `<span class="s pag-obs" style="grid-column:1/-1">📝 ${esc(p.obs)}</span>` : ''}
       <span class="s" style="grid-column:1/-1">Registrado por ${esc(p.porNombre || nombreCorto(p.por))}${p.creado && p.creado.toDate ? ' el ' + fmtFH(p.creado.toDate().toISOString()) : ''}</span>
-      ${p.anulado ? `<span class="s" style="grid-column:1/-1;color:#b3121f">✖ Anulado por ${esc(nombreCorto(p.anulado.por))} el ${fmtFH(p.anulado.en)}${p.anulado.motivo ? ': ' + esc(p.anulado.motivo) : ''}</span>` : ''}
+      ${p.anulado ? `<span class="s" style="grid-column:1/-1;color:var(--red)">✖ Anulado por ${esc(nombreCorto(p.anulado.por))} el ${fmtFH(p.anulado.en)}${p.anulado.motivo ? ': ' + esc(p.anulado.motivo) : ''}</span>` : ''}
     </div>`).join('')}</div>
     <div class="row" style="margin-top:10px"><button class="btn primary block" data-act="pag-excel">⬇ Descargar historial en Excel</button></div>`;
     return h;
@@ -9568,7 +9570,7 @@ function vAdmPagos() {
   h += `<div class="list">${us.map(x => { const f = x.f, d = f.d, ab = PAGV.abierta === f.fs, ult = x.pagos[0]; return `<div class="item pag-it ${x.debe ? '' : 'pagada'}">
     <button class="pag-h" data-act="pag-abrir" data-id="${esc(f.fs)}"><span class="t">${esc(x.nombre)}</span><span class="a num">${fmtCOP(x.debe || x.pagado || x.cruzado)}</span>
     <span class="s" style="grid-column:1/-1">${esc(tituloFicha(d))}${f.cons ? ' · <b>' + esc(f.cons) + '</b>' : ''}</span>
-    <span class="s" style="grid-column:1/-1"><span class="chip ${legEst(f)[1]}">${f.p.estado === 'pendiente' ? 'POR REVISAR' : legEst(f)[0].toUpperCase()}</span> ${esc(d.tipoLeg)} · enviada ${fechaCorta(f.p.enviado)}</span>
+    <span class="s" style="grid-column:1/-1"><span class="chip ${legEst(f)[1]}">${f.p.estado === 'pendiente' ? 'Por revisar' : legEst(f)[0]}</span> ${esc(d.tipoLeg)} · enviada ${fechaCorta(f.p.enviado)}</span>
     <span class="s" style="grid-column:1/-1">Legalizado ${fmtCOP(d.total)} − ${rotAnticipo(d).toLowerCase()} ${fmtCOP(d.anticipo)}${x.cruAqui ? ` + cruzado ${fmtCOP(x.cruAqui)}` : ''} = <b>a favor ${fmtCOP(x.favor)}</b>${x.pagado && x.debe ? ` · ya pagado ${fmtCOP(x.pagado)}` : ''}</span>
     ${x.cruzado ? `<span class="s" style="grid-column:1/-1">🔁 <b>${fmtCOP(x.cruzado)}</b> cruzado con anticipos${x.cruces.length ? ' (' + esc(x.cruces.map(c => c.titulo).join(', ')) + ')' : ''}${x.debe ? ` · queda por pagar ${fmtCOP(x.debe)}` : ''}</span>` : ''}
     ${!x.debe && ult && !esCruceP(ult) ? `<span class="s" style="grid-column:1/-1">✔ Pagada el <b>${fechaCorta(ult.fecha)}</b>${ult.obs ? ' · ' + esc(ult.obs) : ''}</span>` : ''}
@@ -9865,7 +9867,7 @@ const cliNum = o => o ? `${o.v.size} ${o.v.size === 1 ? 'viaje' : 'viajes'} · $
 function cliListaHTML() {
   if (CLI.error === 'permisos') return '<div class="note" style="margin:0">La base central todavía no tiene permiso para la lista de clientes. Falta pegar las reglas nuevas en Firebase.</div>';
   if (!fbListo() || CLI.error) return '<div class="note" style="margin:0">La lista necesita conexión con la base central. Revise el internet.</div>';
-  if (!CLI.listo) return '<div class="note" style="margin:0"><span class="spin"></span> Cargando los clientes…</div>';
+  if (!CLI.listo) return '<div class="note info" style="margin:0"><span class="spin"></span> Cargando los clientes…</div>';
   const N = cliConteo(), todos = cliLista(), q = cliPal(CLI.q), l = todos.filter(c => !q || cliPal(c.n).includes(q)), pares = cliPorUnir(), ed = CLI.edit;
   let h = '';
   if (pares.length && !q && !ed) {
@@ -10053,7 +10055,7 @@ function vProveedores() {
     <div class="row"><button class="btn primary" data-act="siigo-xlsx">Descargar terceros para Siigo</button><button class="btn" data-act="prov-nuevo">Agregar proveedor</button></div>
     ${L.some(p => p.nit && !p.rues) ? `<div class="row"><button class="btn" data-act="rues-todos">🔎 Completar con el RUES (${L.filter(p => p.nit && !p.rues).length})</button></div>` : ''}
   </div>
-  ${L.length ? `<div class="list" style="margin-top:8px">${L.map(p => `<button class="item" data-act="prov-edit" data-k="${esc(p.k)}"><span class="t">${esc(p.comercial || p.razon || '—')}</span><span class="a">${p.nit ? '<span class="chip st-LEGALIZADO">NIT ' + esc(p.nit) + '-' + dvNIT(p.nit) + '</span>' : '<span class="chip st-PENDIENTE">FALTA NIT</span>'}</span><span class="s">${esc([p.comercial && p.razon !== p.comercial ? p.razon : '', p.ciudad, p.regimen ? (p.regimen[0] === '2' ? 'Responsable de IVA' : 'No responsable de IVA') : ''].filter(Boolean).join(' · ') || 'Sin datos adicionales')}</span></button>`).join('')}</div>` : '<div class="empty">Todavía no hay proveedores.</div>'}`;
+  ${L.length ? `<div class="list" style="margin-top:8px">${L.map(p => `<button class="item" data-act="prov-edit" data-k="${esc(p.k)}"><span class="t">${esc(p.comercial || p.razon || '—')}</span><span class="a">${p.nit ? '<span class="chip st-LEGALIZADO">NIT ' + esc(p.nit) + '-' + dvNIT(p.nit) + '</span>' : '<span class="chip st-PENDIENTE">Falta NIT</span>'}</span><span class="s">${esc([p.comercial && p.razon !== p.comercial ? p.razon : '', p.ciudad, p.regimen ? (p.regimen[0] === '2' ? 'Responsable de IVA' : 'No responsable de IVA') : ''].filter(Boolean).join(' · ') || 'Sin datos adicionales')}</span></button>`).join('')}</div>` : '<div class="empty">Todavía no hay proveedores.</div>'}`;
 }
 let provEdit = null;
 function abrirProveedor(k) {
@@ -10211,7 +10213,7 @@ function moneyFormat(el) {
    (o usa el que eligió) con el anticipo aprobado y guarda v.solicitud para comparar lo solicitado con lo legalizado.
    La legalización (FO-AD-03) se envía aparte, cuando el viaje ya tenga todos sus gastos. */
 const SOL = { mias: {}, todas: {}, listo: false, error: '', form: null, abierta: '', admAbierta: '', enviando: false, decidiendo: false, devolviendo: false, ajuste: null, filtro: 'pendiente', pideFirma: false, aplicando: {}, subiendo: {}, anulando: '' };
-const SOL_EST = { pendiente: ['Pendiente', 'st-SIS'], aprobado: ['Aprobada', 'st-LEGALIZADO'], devuelto: ['Devuelta', 'st-PENDIENTE'], anulado: ['Anulada', 'st-NO'] };
+const SOL_EST = { pendiente: ['Pendiente', 'st-PENDIENTE'], aprobado: ['Aprobada', 'st-LEGALIZADO'], devuelto: ['Devuelta', 'st-DEV'], anulado: ['Anulada', 'st-NO'] };
 const SOL_MAX = 18;
 const solDatos = x => { try { return typeof x.d === 'string' ? JSON.parse(x.d) : x.d || {}; } catch { return {}; } };
 const solLineasAprob = x => { if (x && x.aj) { try { const l = JSON.parse(x.aj); if (Array.isArray(l)) return l; } catch {} } return solDatos(x).lineas || []; };
@@ -10258,7 +10260,7 @@ function solFirmas(x) {
   if (!solNuevo(x)) return { rev: ap, apr: ap };
   return { rev: ap, apr: x.estado !== 'devuelto' && x.aprob1 ? x.aprob1 : null };
 }
-const solPasoTxt = x => solPaso(x) === 1 ? 'PASO 1 · LÍDER' : solPaso(x) === 2 ? 'PASO 2 · ADMINISTRACIÓN' : '';
+const solPasoTxt = x => solPaso(x) === 1 ? 'Paso 1 · Líder' : solPaso(x) === 2 ? 'Paso 2 · Administración' : '';
 const solPend = () => Object.values(SOL.todas).filter(x => solMeToca(x)).length;
 const pendAprob = () => admPend() + (puede('apS') ? solPend() : 0);
 const solConceptos = () => Object.keys((S && S.listas) || LISTAS_DEF);
@@ -10550,7 +10552,7 @@ function vSolItem(x, act) {
     <span class="t">${esc(x.consecutivo || 'SV')} · ${esc(act === 'sol-adm-abrir' ? x.nombre || d.responsable || x.email : solTitulo(d))}</span><span class="a num">${fmtCOP(x.estado === 'aprobado' || (x.estado === 'pendiente' && x.aj) ? solTotalAprob(x) : x.total)}</span>
     <span class="s">${esc(act === 'sol-adm-abrir' ? solTitulo(d) : d.servicio || '')}</span><span class="s" style="text-align:right">${esc(d.ciudad || '')}</span>
     <span class="s" style="grid-column:1/-1">${fechaCorta(d.inicio)} a ${fechaCorta(d.fin)} · ${!(d.lineas || []).length && !(x.aj && solLineasAprob(x).length) ? 'sin anticipo pedido' : `${(d.lineas || []).length} concepto${(d.lineas || []).length === 1 ? '' : 's'}`}</span>
-    <span class="s" style="grid-column:1/-1;margin-top:3px"><span class="chip ${e[1]}">${x.estado === 'pendiente' ? solPasoTxt(x) : e[0].toUpperCase()}</span> ${x.estado === 'pendiente' ? 'Enviada ' + fmtFH(x.enviado) + (Number(x.envios) > 1 ? ` · <b>reenvío ${x.envios}</b>` : '') : x.decididoEn ? fmtFH(x.decididoEn) + (x.decididoPor ? ' por ' + esc(x.decididoPor.split('@')[0]) : '') : ''}</span></button>`;
+    <span class="s" style="grid-column:1/-1;margin-top:3px"><span class="chip ${e[1]}">${x.estado === 'pendiente' ? solPasoTxt(x) : e[0]}</span> ${x.estado === 'pendiente' ? 'Enviada ' + fmtFH(x.enviado) + (Number(x.envios) > 1 ? ` · <b>reenvío ${x.envios}</b>` : '') : x.decididoEn ? fmtFH(x.decididoEn) + (x.decididoPor ? ' por ' + esc(x.decididoPor.split('@')[0]) : '') : ''}</span></button>`;
 }
 function vSolTabla(x, editar) {
   const d = solDatos(x), ajP = x.estado === 'pendiente' && !!x.aj, orig = d.lineas || [], lin = editar ? SOL.ajuste : x.estado === 'aprobado' || ajP ? solLineasAprob(x) : orig, aj = !editar && (x.estado === 'aprobado' || ajP) && x.aj;
@@ -10563,7 +10565,7 @@ function vSolDetalle(x, adm) {
   const d = solDatos(x), e = SOL_EST[x.estado] || SOL_EST.pendiente, fila = (k, t) => t ? `<tr><td>${esc(k)}</td><td><b>${esc(t)}</b></td></tr>` : '';
   const v = !adm && x.viajeCreado && S.viajes.find(y => y.id === x.viajeCreado);
   let h = `<button class="btn adm-volver" data-act="${adm ? 'sol-adm-volver' : 'sol-volver'}">← Volver a la lista</button>
-  <div class="card adm-cab"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:nowrap"><b>Solicitud ${esc(x.consecutivo || '')}</b><span class="chip ${e[1]}">${x.estado === 'pendiente' ? 'EN APROBACIÓN' : e[0].toUpperCase()}</span></div>
+  <div class="card adm-cab"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:nowrap"><b>Solicitud ${esc(x.consecutivo || '')}</b><span class="chip ${e[1]}">${x.estado === 'pendiente' ? 'En aprobación' : e[0]}</span></div>
   <div class="adm-quien">${esc(d.responsable || x.nombre || '')}<small>${esc(x.email || '')}</small></div>
   <div class="adm-kpis"><div><small>${x.estado === 'aprobado' ? 'Total aprobado' : x.estado === 'pendiente' && x.aj ? 'Total ajustado' : 'Total solicitado'}</small><b class="num">${fmtCOP(x.estado === 'aprobado' || (x.estado === 'pendiente' && x.aj) ? solTotalAprob(x) : x.total)}</b></div><div><small>Días</small><b class="num">${solDias(d.inicio, d.fin)}</b></div><div><small>Consignar a</small><b>${d.destino === 'tarjeta' ? '🛠️ Tarjeta' : '💳 Empleado'}</b></div></div>
   <table class="adm-datos">${fila('Proyecto', solTitulo(d))}${fila('Actividad', d.servicio)}${fila('Ciudad', d.ciudad)}${fila('OS', d.os)}${fila('Centro de costo', d.centroCosto)}${fila('Fechas', `${fechaCorta(d.inicio)} a ${fechaCorta(d.fin)}`)}${fila('Fecha de la solicitud', fechaCorta(d.fecha))}${fila('Cédula', d.cedula)}</table></div>
@@ -10607,7 +10609,7 @@ function vSolRecorrido(x) {
   else if (dev && (x.aprob1 || directo)) h += st('no', '2. Devuelta en la revisión de Administración', devTxt);
   else h += st(p === 2 ? 'now' : '', '2. Revisión de Administración', p === 2 ? 'Pendiente · ' + esc(revisoresLista().map(nombreCorto).join(' o ') || 'Administración') : '');
   h += st(x.estado === 'aprobado' ? 'ok' : '', x.estado === 'aprobado' ? '✔ OK: aprobada' : 'OK final: el anticipo queda en el viaje', x.estado === 'aprobado' ? '' : 'Le llega aviso y correo a quien la pidió');
-  return `<div class="card sol-rec"><div class="sr-h">RECORRIDO</div><div class="sr-tl">${h}</div>${dev ? '<p class="hint" style="margin:6px 0 0">Al corregirla y reenviarla empieza otra vez desde el primer paso.</p>' : ''}</div>`;
+  return `<div class="card sol-rec"><div class="sr-h">Recorrido</div><div class="sr-tl">${h}</div>${dev ? '<p class="hint" style="margin:6px 0 0">Al corregirla y reenviarla empieza otra vez desde el primer paso.</p>' : ''}</div>`;
 }
 
 /* ---------- Panel de aprobaciones: pestaña Solicitudes ---------- */
@@ -11602,7 +11604,7 @@ function tqElegirViaje(id) {
   const l = tqSugeridos(tq);
   $('#sheet').innerHTML = `<div class="sheet-back" data-close="1"><div class="sheet anim"><div class="sheet-head"><h3>¿A qué viaje va este tiquete?</h3><button class="x" data-close="1" aria-label="Cerrar">×</button></div>
     <p class="hint">✈️ ${esc(tq.g.proveedor)} · ${esc(tq.ruta || tq.g.desc)}${tq.ida ? ' · ida ' + fmtFecha(tq.ida) : ''} · <b class="num">${fmtCOP(tq.g.valor)}</b></p>
-    ${l.length ? `<div class="list">${l.map(({ v, dist }, i) => `<button class="item" data-act="tq-a-viaje" data-id="${esc(id)}" data-v="${esc(v.id)}"><span class="t">${esc(tituloViaje(v))}</span><span class="a">${i === 0 && dist <= 3 ? '<span class="chip st-LEGALIZADO">SUGERIDO</span>' : ''}</span><span class="s">${esc(subViaje(v))}${i === 0 && dist <= 3 ? ' · coincide con la fecha del vuelo' : ''}</span></button>`).join('')}</div>` : '<div class="empty">No tiene viajes abiertos. Cree uno nuevo y vuelva a asignar el tiquete.</div>'}
+    ${l.length ? `<div class="list">${l.map(({ v, dist }, i) => `<button class="item" data-act="tq-a-viaje" data-id="${esc(id)}" data-v="${esc(v.id)}"><span class="t">${esc(tituloViaje(v))}</span><span class="a">${i === 0 && dist <= 3 ? '<span class="chip st-LEGALIZADO">Sugerido</span>' : ''}</span><span class="s">${esc(subViaje(v))}${i === 0 && dist <= 3 ? ' · coincide con la fecha del vuelo' : ''}</span></button>`).join('')}</div>` : '<div class="empty">No tiene viajes abiertos. Cree uno nuevo y vuelva a asignar el tiquete.</div>'}
     <div class="row" style="margin-top:12px"><button class="btn" data-act="new-trip">➕ Crear un viaje nuevo</button></div>
     <p class="hint">Los viajes ya enviados a revisión o aprobados no aparecen.</p>
   </div></div>`;
@@ -11645,7 +11647,7 @@ const tqTxt = x => [x.ida && 'Ida ' + fmtFecha(x.ida), x.regreso && 'regreso ' +
 function vTqItem(x) {
   const v = x.viaje && S.viajes.find(y => y.id === x.viaje);
   return `<div class="card tq-card ${x.estado}"><div class="tq-h"><span class="tq-ic">✈️</span><div class="tq-t"><b>${esc(x.g.proveedor)} · ${esc(x.ruta || [x.origen, x.destino].filter(Boolean).join(' → ') || 'Tiquete aéreo')}</b><small>${esc(tqTxt(x))}</small></div><b class="num tq-v">${x.g.valor ? fmtCOP(x.g.valor) : 'Sin valor'}</b></div>
-    <div class="tq-m"><span class="chip st-SIS">PAGADO POR SISTRONIC</span>${x.numero ? `<span class="hint" style="margin:0">Tiquete ${esc(x.numero)}</span>` : ''}${x.pdf ? '<span class="hint" style="margin:0">📎 PDF</span>' : ''}</div>
+    <div class="tq-m"><span class="chip st-SIS">Pagado por Sistronic</span>${x.numero ? `<span class="hint" style="margin:0">Tiquete ${esc(x.numero)}</span>` : ''}${x.pdf ? '<span class="hint" style="margin:0">📎 PDF</span>' : ''}</div>
     ${x.estado === 'pendiente' ? `<div class="row"><button class="btn primary" data-act="tq-asignar" data-id="${esc(x.id)}">Asignar a viaje</button><button class="btn" data-act="tq-correo" data-id="${esc(x.id)}">Ver correo</button><button class="btn" data-act="tq-descartar" data-id="${esc(x.id)}">No es de trabajo</button></div>`
       : x.estado === 'otraCuenta' ? `<p class="hint" style="margin:6px 0 0">🔒 <b>Ya asignado en otra cuenta</b> por ${esc(quienTq(x.otro))}${x.otro && x.otro.viaje ? ' · ' + esc(x.otro.viaje) : ''}</p><div class="row"><button class="btn" data-act="tq-asignar" data-id="${esc(x.id)}">Asignar a viaje</button><button class="btn" data-act="tq-correo" data-id="${esc(x.id)}">Ver correo</button></div>`
       : x.estado === 'asignado' ? (() => { const vv = tqDondeEsta(x) || v; return `<p class="hint" style="margin:6px 0 0">🔒 <b>Ya asignado</b> a ${esc(vv ? nomViaje(vv) : 'un viaje')}${x.asignado ? ' · ' + fechaCorta(x.asignado) : ''}</p>${x.conflicto && vv ? `<div class="note" style="margin-top:8px">⚠ <b>Este tiquete también lo asignó ${esc(quienTq(x.conflicto))}</b>${x.conflicto.viaje ? ' en ' + esc(x.conflicto.viaje) : ''}, y lo hizo primero. Borre este gasto de ${esc(nomViaje(vv))} para no legalizarlo dos veces.</div>` : ''}<div class="row"><button class="btn" data-act="tq-asignar" data-id="${esc(x.id)}">Asignar a viaje</button><button class="btn" data-act="tq-correo" data-id="${esc(x.id)}">Ver correo</button></div>`; })()
@@ -11888,7 +11890,7 @@ function ccPintarHoja(anim) {
     <div class="field"><span>¿Quién la pagó?</span><div class="seg" role="group">${[['Empleado', 'Yo (Empleado)'], ['Sistronic', 'Sistronic']].map(([k, t]) => `<button type="button" data-act="cc-pago" data-v="${k}" aria-pressed="${p === k}">${t}</button>`).join('')}</div></div>
     <p class="hint">${p === 'Empleado' ? 'Se descuenta de su anticipo, como cualquier gasto suyo.' : p === 'Sistronic' ? 'Queda registrada en el viaje, sin descontarse de su anticipo.' : 'Si la pagó usted, se descuenta de su anticipo. Si la pagó Sistronic, solo queda registrada en el viaje.'}</p>
     <div class="field"><span>¿A qué viaje va?</span></div>
-    ${l.length ? `<div class="list">${l.map(({ v }, i) => `<button class="item" data-act="cc-a-viaje" data-v="${esc(v.id)}"><span class="t">${esc(tituloViaje(v))}</span><span class="a">${sug(i) ? '<span class="chip st-LEGALIZADO">SUGERIDO</span>' : ''}</span><span class="s">${esc(subViaje(v))}${sug(i) ? ' · coincide con la fecha' : ''}</span></button>`).join('')}</div>` : '<div class="empty">No tiene viajes abiertos. Cree uno nuevo y vuelva a asignar la cuenta de cobro.</div>'}
+    ${l.length ? `<div class="list">${l.map(({ v }, i) => `<button class="item" data-act="cc-a-viaje" data-v="${esc(v.id)}"><span class="t">${esc(tituloViaje(v))}</span><span class="a">${sug(i) ? '<span class="chip st-LEGALIZADO">Sugerido</span>' : ''}</span><span class="s">${esc(subViaje(v))}${sug(i) ? ' · coincide con la fecha' : ''}</span></button>`).join('')}</div>` : '<div class="empty">No tiene viajes abiertos. Cree uno nuevo y vuelva a asignar la cuenta de cobro.</div>'}
     <div class="row" style="margin-top:12px"><button class="btn" data-act="new-trip">➕ Crear un viaje nuevo</button></div>
     <p class="hint">Los viajes ya enviados a revisión o aprobados no aparecen.</p>
   </div></div>`;

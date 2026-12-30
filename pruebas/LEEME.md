@@ -2,6 +2,7 @@
 
 Revisan, antes de publicar, lo que no puede fallar:
 
+- `estilo.test.mjs`: 2.03, un solo estilo: en el celular todo lo que se toca mide 44 px o más, los textos se leen en claro y oscuro, nada se sale de la pantalla y cada estado tiene siempre el mismo color.
 - `reglas.test.mjs`: las reglas de Firebase (`../firebase/reglas-firestore.txt`): quién puede ver, cambiar, aprobar y devolver cada cosa.
 - `colaboradores.test.mjs`: v114, otra persona registra gastos en el viaje de un responsable; el bloqueo al enviar y que quien colaboró no apruebe.
 - `app.test.mjs`: la app en un navegador contra una base de prueba: estado de cada gasto, saldos, el Excel FO-AD-03, Reportes, la copia de seguridad y la recuperación.
