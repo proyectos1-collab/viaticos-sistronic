@@ -1039,6 +1039,7 @@ button.rs-row { cursor: pointer; }
 .ds-num summary { font-weight: 600; cursor: pointer; }
 details.ds-num { margin-top: 12px; }
 @media (prefers-color-scheme: dark) { .ds-x { color: #ffb4b4; } }
+.hist-g{border:0;background:none;color:var(--red);font-size:16px;min-width:36px;min-height:36px;margin:-10px -12px;cursor:pointer}
 
 /* 2.04: historial de movimientos */
 .hm-f { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
