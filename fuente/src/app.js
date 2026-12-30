@@ -613,7 +613,7 @@ function render0() {
   document.body.classList.toggle('modo-admin', enPanel || !haceViaticos());
   $('#tabs').hidden = enPanel || !haceViaticos();
   if (!haceViaticos() && enAjustes) {
-    $('#trip-name').textContent = tab === 'admin' ? (admVista === 'anticipos' ? '💰 Anticipos por persona' : admVista === 'pagos' ? (vePagos() ? '💸 Saldos a favor por pagar' : '💸 Mi saldo a favor') : '🛡️ Administración') : '⚙️ Configuración';
+    $('#trip-name').textContent = tab === 'admin' ? (admVista === 'historial' ? '🔒 Historial de movimientos' : admVista === 'anticipos' ? '💰 Anticipos por persona' : admVista === 'pagos' ? (vePagos() ? '💸 Saldos a favor por pagar' : '💸 Mi saldo a favor') : '🛡️ Administración') : '⚙️ Configuración';
     $('#trip-sub').textContent = 'Perfil: ' + nombrePerfil(miRol());
     $('#fab').hidden = true;
     ponerMain(vVolverOS() + ({ config: vConfig, conceptos: vConceptos, admin: vAdmin })[tab](viaje()));
@@ -639,8 +639,8 @@ function render0() {
     ponerMain(vVolverOS() + vSinViaje());
     pintarAvatar(); pintarAvisosBtn(); enfocarMain(); return;
   }
-  $('#trip-name').textContent = tab === 'soportes' ? '📄 Mis documentos soporte' : tab === 'admin' && admVista === 'usuarios' ? '👥 Usuarios y perfiles' : tab === 'admin' && admVista === 'anticipos' ? '💰 Anticipos por persona' : tab === 'admin' && admVista === 'pagos' ? (vePagos() ? '💸 Saldos a favor por pagar' : '💸 Mi saldo a favor') : tituloViaje(vh);
-  $('#trip-sub').textContent = tab === 'soportes' ? 'Los que usted registró' : tab === 'admin' && admVista === 'usuarios' ? `${USR.lista.filter(u => usrActivo(u, 10)).length} en línea · ${USR.lista.length} personas` : tab === 'admin' && admVista === 'anticipos' ? 'Cuánto tiene cada persona sin legalizar' : tab === 'admin' && admVista === 'pagos' ? (vePagos() ? 'Reintegros de las legalizaciones' : 'Lo que la empresa le debe') : subViaje(vh);
+  $('#trip-name').textContent = tab === 'soportes' ? '📄 Mis documentos soporte' : tab === 'admin' && admVista === 'historial' ? '🔒 Historial de movimientos' : tab === 'admin' && admVista === 'usuarios' ? '👥 Usuarios y perfiles' : tab === 'admin' && admVista === 'anticipos' ? '💰 Anticipos por persona' : tab === 'admin' && admVista === 'pagos' ? (vePagos() ? '💸 Saldos a favor por pagar' : '💸 Mi saldo a favor') : tituloViaje(vh);
+  $('#trip-sub').textContent = tab === 'soportes' ? 'Los que usted registró' : tab === 'admin' && admVista === 'historial' ? 'Quién hizo qué y cuándo' : tab === 'admin' && admVista === 'usuarios' ? `${USR.lista.filter(u => usrActivo(u, 10)).length} en línea · ${USR.lista.length} personas` : tab === 'admin' && admVista === 'anticipos' ? 'Cuánto tiene cada persona sin legalizar' : tab === 'admin' && admVista === 'pagos' ? (vePagos() ? 'Reintegros de las legalizaciones' : 'Lo que la empresa le debe') : subViaje(vh);
   const tb = tabBarra(tab), bt = ([k, l, i]) => `<button role="tab" aria-selected="${tb === k}" data-tab="${k}">${i}<span>${l}</span></button>`;
   ponerTabs(TABS.slice(0, 2).map(bt).join('') + `<button class="tab-nuevo" data-act="nuevo-gasto" aria-label="Registrar gasto" ${viajeBloqueado(vh) ? 'aria-disabled="true"' : ''}><i>${ICON.plus}</i><span>Registrar</span></button>` + TABS.slice(2).map(bt).join(''));
   $('#fab').hidden = true; // el botón de registrar ahora va en el centro de la barra inferior
@@ -1091,6 +1091,7 @@ function pintarMenu() {
     </div>` : ''}
     ${puede('usr') ? `<div class="dg"><div class="gt">Administrador</div>
       ${it('data-act="admin-usr"', '👥', 'Usuarios y perfiles', nAct ? `<span class="tg"><span class="sdot ok"><i></i>${nAct} en línea</span></span>` : '', tab === 'admin' && admVista === 'usuarios')}
+      ${esAdminPrincipal() ? it('data-act="hm-ir"', '🔒', 'Historial de movimientos', '', tab === 'admin' && admVista === 'historial') : ''}
     </div>` : ''}
     ${haceViaticos() ? `<div class="dg"><div class="gt">Mis viáticos</div>
       ${tiposNuevos().length ? it('data-act="new-trip"', '➕', 'Nuevo viaje') : ''}
@@ -6154,7 +6155,7 @@ async function ncGuardar() {
   const pf = perfil(), nc = { num, obs, por: correoActual(), nombre: (pf && pf.nombre) || correoActual(), fecha: new Date().toISOString() };
   ADM.ncGuardando = true; ADM.ncMsg = ''; render();
   try {
-    await FBX.M.setDoc(FBX.M.doc(FBX.db, 'legalizaciones', f.fs), { nc }, { merge: true });
+    await anotarDoc(FBX.M.doc(FBX.db, 'legalizaciones', f.fs), { nc }, legLinea(f, 'nc', { txt: `Nota ${num}${f.nc && f.nc.num ? ` (antes ${f.nc.num})` : ''}`, mot: obs }), { merge: true });
     f.nc = nc; ADM.ncEditando = false;
     const xs = (f.d.archivos || []).filter(a => a.id && !a.pdf && /\.xlsx$/i.test(a.nombre || '') && !/^Resumen de cortes/i.test(a.nombre || ''));
     let ok = 0; for (const a of xs) { try { await editarExcelDrive(a.id, zip => notaContableEnExcel(zip, nc)); ok++; } catch (e) { console.warn('nota contable en Excel', e); } }
@@ -6189,6 +6190,7 @@ async function admDecidir(estado, nota) {
     const pf0 = perfil(), yoNombre = (pf0 && pf0.nombre) || nombreCorto(correoActual()) || correoActual();
     // v1.20: primero se toma el consecutivo en la base central (uno distinto aunque otra persona revise al mismo tiempo)
     if (nueva && estado === 'aprobado') { const r = await legTomarConsecutivo(f, { ...props, firmado: '', aprob: { por: correoActual(), nombre: yoNombre, fecha: ahora, firma: S.firma || '' } }); f.num = r.num; f.cons = r.cons; }
+    if (nueva && estado === 'devuelto') await fsDecidirLeg(f, props, null, false, true); // 2.04: primero la base central, con su línea en el historial
     if (estado === 'aprobado') { // firma de quien aprueba (o revisa) en el Excel de la legalización
       const xs = (f.d.archivos || []).filter(a => a.id && !a.pdf && /\.xlsx$/i.test(a.nombre || '') && !/^Resumen de cortes/i.test(a.nombre || ''));
       const texto = `${nueva ? 'Revisó' : 'Aprobó'}: ${yoNombre} · ${fmtFecha(ahora.slice(0, 10))}`;
@@ -6201,7 +6203,7 @@ async function admDecidir(estado, nota) {
       props.firmaFicha = '1';
     }
     await GW.api('PATCH', `${DRIVE}/${f.id}?fields=id`, JSON.stringify({ appProperties: { ...props, nota: notaDrive(props.nota) } }), 'application/json; charset=UTF-8');
-    await fsDecidirLeg(f, props, estado === 'aprobado' ? f.d.aprobacion : null);
+    if (!(nueva && estado === 'devuelto')) await fsDecidirLeg(f, props, estado === 'aprobado' ? f.d.aprobacion : null, nueva);
     Object.assign(f.p, props); ADM.obs = null; ADM.devolviendo = false; ADM.decidiendo = false;
     toast(estado === 'aprobado' ? (nueva ? `Legalización revisada · ${f.cons}` : 'Legalización aprobada') : 'Legalización devuelta al trabajador');
     const d = f.d, para = d.email || f.dueño.emailAddress;
@@ -6225,7 +6227,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '2.08 (30/12/2026)';
+const APP_VERSION = '2.05 (30/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -6407,6 +6409,7 @@ async function copiaLeerBase(aviso) {
   const M = FBX.M, db = FBX.db, col = async (...p) => { const o = {}; (await M.getDocsFromServer(M.collection(db, ...p))).forEach(d => { o[d.id] = copiaLimpia(d.data()); }); return o; };
   const out = { app: 'viaticos', tipo: 'copia-base', version: 1, fecha: new Date().toISOString(), por: correoActual(), colecciones: {}, datos: {} };
   for (const c of ['usuarios', 'legalizaciones', 'solicitudes', 'tiquetes', 'docsoporte']) { aviso('Leyendo ' + c + '…'); out.colecciones[c] = await col(c); }
+  if (esAdminPrincipal()) try { out.colecciones.historial = await col('historial'); } catch {} // 2.04
   out.colecciones.config = {}; for (const c of ['empresa', 'acceso', 'consecutivos', 'retenciones']) { try { const d = await M.getDocFromServer(M.doc(db, 'config', c)); if (d.exists()) out.colecciones.config[c] = copiaLimpia(d.data()); } catch {} }
   const personas = Object.keys(out.colecciones.usuarios); let i = 0;
   for (const e of personas) { aviso(`Leyendo viajes y gastos (${++i} de ${personas.length})…`); out.datos[e] = await col('datos', e, 'recs'); }
@@ -6547,7 +6550,8 @@ function vLimpCfg() {
 /* v109: el administrador principal elimina del historial legalizaciones, solicitudes y viajes sin enviar, junto con el viaje y sus gastos
    en la app de cada persona. Antes de borrar se guarda una copia en su Drive (carpeta de copias de seguridad), desde donde se recuperan
    los viajes y gastos. El Excel, el PDF y las fotos de Drive no se tocan. Las fichas viejas que solo están en Drive se ocultan (histOculto). */
-const HIST = { tipo: 'leg', per: '', hasta: '', sel: {}, conViaje: true, plan: null, estado: '', msg: '', origen: '', txt: '', hecho: '', conColab: false, vj: '', gs: null };
+const HIST = { tipo: 'leg', per: '', hasta: '', sel: {}, conViaje: true, plan: null, estado: '', msg: '', origen: '', txt: '', mot: '', hecho: '', conColab: false, vj: '', gs: null };
+const histPuede = () => HIST.txt.trim().toUpperCase() === 'ELIMINAR' && HIST.mot.trim().length >= 3;
 const histOculto = id => !!id && (central().histOculto || []).includes(id);
 const HIST_EST = { pendiente: 'Pendiente', aprobado: 'Aprobada', devuelto: 'Devuelta', anulado: 'Anulada' };
 const histNombre = e => (CURSO.usr[e] && CURSO.usr[e].nombre) || (Object.values(SOL.todas || {}).find(x => x.email === e) || {}).nombre || String(e || '').split('@')[0];
@@ -6616,7 +6620,7 @@ function histLista() {
 async function histPreparar(items, conViaje, origen, conColab) {
   if (!esAdminPrincipal() || !items.length) return;
   if (!fbListo()) { toast('Necesita la base central: revise la conexión'); return; }
-  HIST.estado = 'preparando'; HIST.origen = origen; HIST.conColab = !!conColab; HIST.plan = null; HIST.txt = ''; HIST.msg = ''; HIST.hecho = ''; render();
+  HIST.estado = 'preparando'; HIST.origen = origen; HIST.conColab = !!conColab; HIST.plan = null; HIST.txt = HIST.mot = ''; HIST.msg = ''; HIST.hecho = ''; render();
   try {
     const M = FBX.M, db = FBX.db, P = { items, legs: new Set(), sols: new Set(), ds: new Set(), ocultar: new Set(), recs: {}, borrar: [], gastos: [], nViajes: 0, conViaje, pagos: new Map(), dev: new Map(), devDrive: [], notas: new Set(), coX: [], coDel: [], colab: {}, aparte: [], quitaV: {} };
     const viajes = new Map();
@@ -6685,6 +6689,7 @@ async function histPreparar(items, conViaje, origen, conColab) {
 }
 async function histEjecutar() {
   const P = HIST.plan; if (!P || HIST.estado !== 'confirmar' || !esAdminPrincipal()) return;
+  const mot = HIST.mot.trim().slice(0, 300); if (mot.length < 3) { toast('Escriba el motivo'); const m = $('#hist-mot'); if (m) m.focus(); return; }
   if (HIST.txt.trim().toUpperCase() !== 'ELIMINAR') { toast('Escriba ELIMINAR para confirmar'); return; }
   if (!fbListo()) { toast('Necesita la base central: revise la conexión'); return; }
   // v110: si la sesión de Google venció (dura una hora), se renueva aquí mismo en vez de pedir que la conecte
@@ -6703,31 +6708,61 @@ async function histEjecutar() {
     await GW.subir(await z.generateAsync({ type: 'uint8array', compression: 'DEFLATE' }), `copia-base-${dia}-${hora}-antes-de-eliminar.zip`, 'application/zip', COPIA_CARPETA, '', '');
     try { const XLSX = await cargarXLSX(); await GW.subir(new Uint8Array(copiaExcel(XLSX, C)), `copia-base-${dia}-${hora}-antes-de-eliminar.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', COPIA_CARPETA, '', ''); } catch (e) { console.warn('excel de la copia', e); }
     COPIA.lista = null;
-    const ahora = Date.now(), tumba = r => b => { const mod = Math.max(ahora, r.mod + 1); b.set(M.doc(db, 'datos', r.e, 'recs', r.id), { k: r.x.k, t: r.x.t, mod, viaje: r.x.viaje || '', corte: r.x.corte || '', j: JSON.stringify({ mod, x: 1 }), borr: yo }); };
-    const lotes = async (ops, n = 400) => { for (let i = 0; i < ops.length; i += n) { const b = M.writeBatch(db); ops.slice(i, i + n).forEach(f => f(b)); await b.commit(); } };
+    /* 2.04: por cada viaje va una línea en el historial, en la misma escritura que su primer registro borrado; los demás usan esa misma. Si la base
+       central aún tiene las reglas de antes, se borra sin línea (como en anotar) */
+    const js = t => { try { return JSON.parse(t) || {}; } catch { return {}; } }, llave = r => r.e + '|' + (r.x.viaje || ''), porV = new Map(), HL = {};
+    for (const r of P.borrar) { const k = llave(r); if (!porV.has(k)) porV.set(k, []); porV.get(k).push(r); }
+    const lineaV = k => {
+      const l = porV.get(k), e = l[0].e, gs = l.filter(r => r.x.t === 'g').map(r => js(r.x.j).d || {}), v = Object.values(P.recs[e] || {}).filter(x => x.t === 'v' && x.viaje === l[0].x.viaje).map(x => js(x.j).d).filter(Boolean)[0], ng = `${gs.length} gasto${gs.length === 1 ? '' : 's'}`;
+      return { col: 'datos', id: k, acc: 'eliminar', email: e, nombre: histNombre(e), ref: v ? nomViaje(v) : 'Viaje', valor: sum(gs, g => Number(g.valor) || 0), mot,
+        txt: l.some(r => r.x.t === 'v') ? `El viaje y ${ng}` : `${ng}: ${gs.slice(0, 8).map(g => `${g.sub || g.concepto || 'Gasto'} del ${fechaCorta(g.fecha)} por ${fmtCOP(g.valor)}`).join('; ')}${gs.length > 8 ? ' y otros' : ''}` };
+    };
+    const ahora = Date.now(), tumba = r => (b, con) => {
+      const mod = Math.max(ahora, r.mod + 1), k = llave(r);
+      if (con && !HL[k]) { const h = M.doc(M.collection(db, 'historial')); b.set(h, histLinea(lineaV(k))); HL[k] = h.id; }
+      b.set(M.doc(db, 'datos', r.e, 'recs', r.id), { k: r.x.k, t: r.x.t, mod, viaje: r.x.viaje || '', corte: r.x.corte || '', j: JSON.stringify({ mod, x: 1 }), borr: yo, ...(con ? { hist: HL[k] } : {}) });
+    };
+    const lotes = async (ops, n = 400) => {
+      for (let i = 0; i < ops.length; i += n) {
+        const antes = Object.keys(HL), va = con => { const b = M.writeBatch(db); ops.slice(i, i + n).forEach(f => f(b, con)); return b.commit(); };
+        try { await va(true); }
+        catch (e) { for (const k of Object.keys(HL)) if (!antes.includes(k)) delete HL[k]; if (!e || e.code !== 'permission-denied') throw e; try { await va(false); } catch { throw e; } }
+      }
+    };
+    const lineaLeg = id => { const L = ADM.fsLegs[id] || {}, d = fichaNorm(js(L.d)); return { col: 'legalizaciones', id, email: L.email || id.split('__')[0], nombre: d.trabajador || L.nombre || histNombre(L.email), ref: [L.cons, tituloFicha(d)].filter(Boolean).join(' · '), valor: d.total }; };
     /* 2.02: lo que necesita las reglas nuevas va de primero: si faltan, no se alcanza a borrar nada */
     const iso = new Date().toISOString(), motivo = gs => `El administrador eliminó ${gs.length === 1 ? 'un gasto' : gs.length + ' gastos'}: ${gs.slice(0, 4).map(g => `${g.sub || g.concepto || 'Gasto'} del ${fechaCorta(g.fecha)} por ${fmtCOP(g.valor)}`).join('; ')}${gs.length > 4 ? ' y otros' : ''}. Revise y vuelva a enviarla.`.replace(/\u00a0/g, ' ').slice(0, OBS_MAX);
     const devs = [...P.dev.values()].map(o => ({ ...o, c: { estado: 'devuelto', nota: motivo(o.gs), decididoPor: yo, decididoEn: iso, firmado: '', aprob: null, nc: null } }));
-    const nuevas = [...devs.map(o => b => b.set(M.doc(db, 'legalizaciones', o.L._id), o.c, { merge: true })), ...[...P.notas].filter(id => !P.legs.has(id) && !P.dev.has(id)).map(id => b => b.set(M.doc(db, 'legalizaciones', id), { nc: null }, { merge: true })),
-      ...P.coX.flatMap(o => [b => b.set(M.doc(db, 'colab', o.k, 'gastos', o.id), { por: o.x.por, nombre: o.x.nombre || '', mod: Math.max(Date.now(), (Number(o.x.mod) || 0) + 1), j: '', foto: false, fv: 0, x: true, borradoPor: yo }), b => b.delete(M.doc(db, 'colab', o.k, 'fotos', o.id))]),
-      // el viaje se marca borrado en la misma escritura que quita lo de sus colaboradores: así la app del responsable no lo vuelve a publicar
-      ...(P.coDel.length ? P.borrar.filter(r => r.x.t === 'v').map(tumba) : []), ...P.coDel.map(r => b => b.delete(M.doc(db, ...r)))];
-    if (nuevas.length) { paso('Actualizando legalizaciones y colaboradores…'); try { await lotes(nuevas); } catch (e) { if (e && e.code === 'permission-denied') e.v202 = 1; throw e; } }
+    const legsC = [...devs.map(o => [o.L._id, o.c, { ...lineaLeg(o.L._id), acc: 'devuelto', txt: o.c.nota, mot }]),
+      ...[...P.notas].filter(id => !P.legs.has(id) && !P.dev.has(id)).map(id => [id, { nc: null }, { ...lineaLeg(id), acc: 'sinnc', txt: 'Nota ' + (((ADM.fsLegs[id] || {}).nc || {}).num || ''), mot }])];
+    const coX = P.coX.flatMap(o => [b => b.set(M.doc(db, 'colab', o.k, 'gastos', o.id), { por: o.x.por, nombre: o.x.nombre || '', mod: Math.max(Date.now(), (Number(o.x.mod) || 0) + 1), j: '', foto: false, fv: 0, x: true, borradoPor: yo }), b => b.delete(M.doc(db, 'colab', o.k, 'fotos', o.id))]);
+    // el viaje se marca borrado en la misma escritura que quita lo de sus colaboradores: así la app del responsable no lo vuelve a publicar
+    const porCo = new Map(); for (const c of P.coDel) porCo.set(c[1], [...(porCo.get(c[1]) || []), b => b.delete(M.doc(db, ...c))]);
+    if (P.coDel.length) for (const r of P.borrar.filter(r => r.x.t === 'v')) { const k = r.e + '__' + r.x.viaje; porCo.set(k, [tumba(r), ...(porCo.get(k) || [])]); }
+    if (legsC.length || coX.length || porCo.size) {
+      paso('Actualizando legalizaciones y colaboradores…');
+      try {
+        for (let i = 0; i < legsC.length; i += 6) { const q = legsC.slice(i, i + 6); await anotar(q.map(x => x[2]), (b, h) => q.forEach(([id, c], j) => b.set(M.doc(db, 'legalizaciones', id), h ? { ...c, hist: h[j] } : c, { merge: true }))); }
+        await lotes(coX); for (const ops of porCo.values()) await lotes(ops);
+      } catch (e) { if (e && e.code === 'permission-denied') e.v202 = 1; throw e; }
+    }
     // Documentos soporte, con su número. Van antes que los gastos: si faltan las reglas nuevas no se alcanza a borrar nada
     if (P.ds.size) {
       paso('Eliminando documentos soporte…'); const l = [...P.ds].map(id => DS.docs[id]).filter(Boolean);
-      for (let i = 0; i < l.length; i += 100) { const b = M.writeBatch(db); for (const x of l.slice(i, i + 100)) { b.delete(M.doc(db, 'docsoporte', x._id)); if (x.num) b.delete(M.doc(db, 'dsn', String(x.num))); } try { await b.commit(); } catch (e) { if (e && e.code === 'permission-denied') e.ds = !i; throw e; } }
+      try { await histEliminar('docsoporte', l.map(x => ({ id: x._id, num: x.num, email: x.email, nombre: x.quien, ref: [dsNumTxt(x), x.concepto, x.nombre].filter(Boolean).join(' · '), valor: x.total, txt: 'Estado: ' + DS_EST[x.estado][0] })), mot, (b, x) => { if (x.num) b.delete(M.doc(db, 'dsn', String(x.num))); }); }
+      catch (e) { if (e && e.nada) e.ds = true; throw e; }
       for (const x of l) delete DS.docs[x._id];
     }
     // 2. Fichas viejas de Drive: quedan ocultas para todos (los archivos son de cada persona y no se pueden borrar desde aquí)
     if (P.ocultar.size) { paso('Ocultando las fichas de Drive…'); await guardarCentral({ histOculto: [...new Set([...(central().histOculto || []), ...P.ocultar])] }); }
     // 3. Legalizaciones y solicitudes
     paso('Eliminando legalizaciones y solicitudes…');
-    const refs = [...[...P.legs].map(id => M.doc(db, 'legalizaciones', id)), ...[...P.sols].map(id => M.doc(db, 'solicitudes', id)), ...[...P.pagos.keys()].map(id => M.doc(db, 'pagosSaldo', id))];
-    for (let i = 0; i < refs.length; i += 400) { const b = M.writeBatch(db); refs.slice(i, i + 400).forEach(r => b.delete(r)); await b.commit(); }
-    // 4. Viaje y gastos: se marcan como borrados (con fecha de ahora, para que ganen en el celular de la persona)
+    await histEliminar('legalizaciones', [...P.legs].map(id => { const L = ADM.fsLegs[id] || {}; return { ...lineaLeg(id), txt: `Estado: ${HIST_EST[L.estado] || L.estado || ''}${L.nc && L.nc.num ? ' · nota contable ' + L.nc.num : ''}` }; }), mot);
+    await histEliminar('solicitudes', [...P.sols].map(id => { const x = SOL.todas[id] || {}, it = x._id ? histSolItem(x) : {}; return { id, email: x.email || id.split('__')[0], nombre: x.nombre || histNombre(x.email), ref: [x.consecutivo, x._id ? solTitulo(solDatos(x)) : ''].filter(Boolean).join(' · '), valor: it.valor, txt: 'Estado: ' + (HIST_EST[x.estado] || x.estado || '') }; }), mot);
+    await histEliminar('pagosSaldo', [...P.pagos].map(([id, p]) => ({ id, email: p.email, nombre: p.nombre || histNombre(p.email), ref: p.leg_txt, valor: p.valor, txt: `${esCruceP(p) ? 'Cruce' : 'Pago'} del ${fmtFecha(p.fecha)}, registrado por ${p.porNombre || p.por}${p.anulado ? ' (estaba anulado)' : ''}` })), mot);
+    // 4. Viaje y gastos: se marcan como borrados (con fecha de ahora, para que ganen en el celular de la persona). 2.04: una línea por viaje
     paso('Eliminando viajes y gastos…');
-    await lotes(P.borrar.map(tumba));
+    for (const l of porV.values()) await lotes(l.map(tumba));
     // 5. Facturas y tiquetes de esos gastos quedan libres
     if (P.gastos.length) paso('Liberando facturas y tiquetes…');
     for (const { e, g } of P.gastos) {
@@ -6774,7 +6809,7 @@ async function histEjecutar() {
     if (/^(leg|sol|ds|viaje):/.test(HIST.origen)) { DS.abierta = ''; ADM.abierta = ''; SOL.admAbierta = ''; CURSO.abierto = ''; window.scrollTo(0, 0); }
     if (HIST.gs) { const q = new Set(P.gastos.map(x => x.g.id)); HIST.gs.l = HIST.gs.l.filter(g => !q.has(g.id)); }
     CURSO.cache = null;
-    HIST.plan = null; HIST.estado = 'hecho'; HIST.sel = {}; HIST.txt = '';
+    HIST.plan = null; HIST.estado = 'hecho'; HIST.sel = {}; HIST.txt = HIST.mot = '';
   } catch (e) {
     HIST.estado = 'error'; console.warn('eliminar historial', e);
     HIST.msg = e && e.v202 ? 'No se eliminó nada: la base central no lo permitió. Faltan las reglas nuevas (v202) en Firebase. Péguelas e intente otra vez.' : e && e.ds ? 'No se eliminó nada: la base central no lo permitió. Para eliminar un documento que ya tiene número DSN faltan las reglas nuevas (v201) en Firebase. Péguelas e intente otra vez.' : 'No se pudo terminar: ' + (e && e.code === 'permission-denied' ? 'la base central no lo permitió. Revise que estén pegadas las reglas v109 de Firebase.' : fbErrTxt(e)) + ' Lo que alcanzó a borrarse está en la copia de su Drive.';
@@ -6803,8 +6838,10 @@ function vHistConfirm(solo) {
     ${P.aparte.length ? `<label class="limp-item" style="border:0;padding:4px 0;background:none"><input type="checkbox" id="hist-concolab" ${HIST.conColab ? 'checked' : ''}><span style="font-size:14px">Eliminar también lo que legalizaron aparte sus colaboradores: ${esc(P.aparte.map(x => x.nombre + (x.cons ? ' (' + x.cons + ')' : '')).join(', '))}</span></label>` : ''}
     <p class="hist-p"><b>No se toca:</b></p><ul class="hist-ul">${soloDs ? '<li>Los gastos: siguen en el viaje con el mismo valor, pero quedan sin soporte. Se actualizan cuando la persona abra la app.</li>' : ''}${P.dsEnv ? '<li>Lo que ya se envió: esa legalización y su Excel quedan como están. Para quitarlos, elimine la legalización.</li>' : ''}<li>${nN ? 'El PDF, las fotos y el resto del Excel' : 'El Excel, el PDF y las fotos'} en Google Drive.${P.dev.size ? ' El Excel se reemplaza cuando la persona la reenvíe.' : ''}</li></ul>${nums.length ? '<div class="note" style="margin:0">⚠ Si Contabilidad ya transmitió a la DIAN ' + (nums.length === 1 ? 'este número' : 'alguno de estos números') + ', no lo vuelva a usar.</div>' : ''}
     <div class="note ok" style="margin:0">💾 Antes de borrar se guarda una copia de seguridad en su Drive. ${soloDs || soloNP ? 'El registro queda guardado ahí, pero la app no lo vuelve a poner sola.' : 'Desde Configuración › Copia de seguridad › Recuperar se pueden devolver los viajes y gastos.'}</div>
+    <div class="note" style="margin:0">🔒 En el Historial de movimientos queda para siempre qué era, de quién, su valor, quién lo eliminó, cuándo y el motivo.</div>
+    <label class="field"><span>Motivo *</span><input id="hist-mot" maxlength="300" value="${esc(HIST.mot)}" placeholder="Ej.: era un registro de prueba" autocomplete="off"></label>
     <label class="field"><span>Escriba ELIMINAR para confirmar</span><input id="hist-txt" value="${esc(HIST.txt)}" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
-    <div class="row"><button class="btn hist-rojo" id="hist-ok-btn" data-act="hist-ok" ${HIST.txt.trim().toUpperCase() === 'ELIMINAR' ? '' : 'disabled'}>🗑 Eliminar definitivamente</button><button class="btn" data-act="hist-cancelar">Cancelar</button></div>`);
+    <div class="row"><button class="btn hist-rojo" id="hist-ok-btn" data-act="hist-ok" ${histPuede() ? '' : 'disabled'}>🗑 Eliminar definitivamente</button><button class="btn" data-act="hist-cancelar">Cancelar</button></div>`);
 }
 // Botón en el detalle de una legalización o solicitud (solo administrador principal)
 function vHistZona(tipo, id) {
@@ -7133,7 +7170,7 @@ async function guardarCentralFB(parcial) {
   for (const k of Object.keys(parcial)) if (parcial[k] == null) delete base[k];
   const datos = { ...base, aprobadores: listaAprob(), admin: ADMIN_CORREO, actualizado: new Date().toISOString() };
   CENTRAL = limpiarCentral(datos); datos.aprobadores = aprobadoresDePerfiles(); // con los perfiles nuevos
-  await FBX.M.setDoc(FBX.M.doc(FBX.db, 'config', 'empresa'), datos);
+  await cfgTurno(() => cfgEscribir(datos));
   ponerListaAprob(datos.aprobadores); ponerCentral(datos); FBX.remotoAct = datos.actualizado; FBX.accesoH = ''; await fbSubirAcceso();
   return datos;
 }
@@ -7246,7 +7283,7 @@ async function revComAlDia() {
 }
 function fbEscuchar() {
   fbParar(); const M = FBX.M, db = FBX.db;
-  FBX.subs.push(M.onSnapshot(M.doc(db, 'config', 'empresa'), d => { FBX.remotoAct = d.exists() ? String(d.data().actualizado || '') : ''; FBX.remotoCfg = d.exists() ? d.data() : null; if (d.exists()) fbAplicarCentral(d.data()); try { notiEncuesta(); } catch (e) { console.error(e); } if (esAdminPrincipal()) { fbSubirConfig(); revComAlDia(); } }, fbFallo));
+  FBX.subs.push(M.onSnapshot(M.doc(db, 'config', 'empresa'), d => { FBX.remotoAct = d.exists() ? String(d.data().actualizado || '') : ''; FBX.remotoCfg = d.exists() ? d.data() : null; if (d.exists()) fbAplicarCentral(d.data()); try { notiEncuesta(); } catch (e) { console.error(e); } if (esAdminPrincipal()) { fbSubirConfig(); revComAlDia(); } else if (puede('usr')) fbSubirAcceso(); }, fbFallo));
   if (esAdminPrincipal() || puede('usr') || veAnticipos() || vePagos()) FBX.subs.push(M.onSnapshot(M.collection(db, 'usuarios'), sn => fbUsuarios(sn).catch(console.error), fbFallo));
   FBX.subs.push(M.onSnapshot(M.doc(db, 'config', 'avisos'), d => { PUSH.cfg = d.exists() ? d.data() : null; PUSH.leida = true; dirPublicar(); pushConectar(); }, e => console.warn('avisos', e && e.code))); // 1.59
   fbEscucharDatos(); fbEscucharMisLegs(); fbEscucharMisSols(); colabEscuchar(); cliEscuchar();
@@ -7264,26 +7301,31 @@ function fbAplicarCentral(d) {
   ponerCentral(d); rolCambio(); render();
 }
 // Solo el administrador: sube la configuración central si la de Firebase falta o es más vieja
-async function fbSubirConfig() {
+function fbSubirConfig() { return cfgTurno(fbSubirConfig1).then(() => fbListo() && FBX.remotoAct !== undefined && !FBX.cfgErr ? fbSubirAcceso() : undefined); }
+async function fbSubirConfig1() {
   if (!esAdminPrincipal() || !fbListo() || FBX.remotoAct === undefined) return;
-  const act = centralAct(), M = FBX.M;
+  const act = centralAct();
   try {
-    if (act && FBX.remotoAct < act) { await M.setDoc(M.doc(FBX.db, 'config', 'empresa'), { ...central(), aprobadores: listaAprob(), admin: ADMIN_CORREO, actualizado: act }); FBX.remotoAct = act; }
+    if (act && FBX.remotoAct < act) { await cfgEscribir({ ...central(), aprobadores: listaAprob(), admin: ADMIN_CORREO, actualizado: act }); FBX.remotoAct = act; }
     if (FBX.cfgErr) { FBX.cfgErr = ''; if (tab === 'admin') render(); }
-    await fbSubirAcceso();
   } catch (e) { FBX.cfgErr = (e && e.message) || String(e); if (tab === 'admin') render(); fbFallo(e); } // 1.52: antes fallaba en silencio
 }
 const bloqMapa = () => { try { return JSON.parse(localStorage.getItem('bloq:correos') || '{}') || {}; } catch { return {}; } };
 // Quién entra y quién aprueba, con correos (las reglas del servidor no pueden usar huellas)
-async function fbSubirAcceso() {
-  const pr = esAdminPrincipal(); if (!(pr || puede('usr')) || !fbListo()) return;
+function fbSubirAcceso() { return cfgTurno(fbSubirAcceso1); }
+async function fbSubirAcceso1() {
+  const pr = esAdminPrincipal(); if (!(pr || puede('usr')) || !fbListo() || FBX.remotoAct === undefined) return; // 2.04: nunca antes de leer la configuración (en un equipo nuevo quitaba y volvía a poner los permisos)
   const bl = central().bloqueados || [], mapa = bloqMapa();
   for (const u of USR.lista || []) if (u.sha && bl.includes(u.sha)) mapa[u.sha] = u.email;
   const datos = { aprobadores: pr ? listaAprob() : aprobadoresDePerfiles(), contadores: contadoresLista(), lectores: lectoresLista(), pagadores: pagadoresLista(), soportes: soportistasLista(), admins: adminsLista(), bloqueados: [...new Set(bl.map(x => mapa[x]).filter(Boolean))] };
   if (pr) datos.externos = listaExt();
   const h = JSON.stringify(datos);
   if (h === FBX.accesoH) return;
-  try { await FBX.M.setDoc(FBX.M.doc(FBX.db, 'config', 'acceso'), { ...datos, actualizado: new Date().toISOString() }, { merge: !pr }); FBX.accesoH = h; } catch (e) { fbFallo(e); }
+  try { // 2.04: solo se escribe si cambió algo, y con su línea en el historial
+    const ref = FBX.M.doc(FBX.db, 'config', 'acceso'), sn = await FBX.M.getDocFromServer(ref), txt = accesoCambios(sn.exists() ? sn.data() : null, datos), w = { ...datos, actualizado: new Date().toISOString() };
+    if (!sn.exists()) await FBX.M.setDoc(ref, w); else if (txt) await anotarDoc(ref, w, { col: 'config', id: 'acceso', acc: 'cambio', ref: 'Permisos', txt }, { merge: !pr });
+    FBX.accesoH = h;
+  } catch (e) { fbFallo(e); }
 }
 const rolDe = e => nombrePerfil(rolDeCorreo(e));
 // Perfil y resumen de esta persona en usuarios/{correo}. Solo escribe si algo cambió (o al conectarse).
@@ -7518,6 +7560,140 @@ async function legPonerAlDia() {
   return n;
 }
 // Trabajador: la nota contable que puso contabilidad queda en la revisión del viaje (o del corte) y sale en su Excel
+/* ----- 2.04 (pedido de Andres): historial de movimientos que nadie puede cambiar ni borrar -----
+   Cada aprobación, devolución, nota contable, pago, cruce, anulación, eliminación y cambio de perfiles o permisos deja una línea en
+   historial/{id}. La línea va en la misma escritura que la acción y las reglas de Firebase lo exigen (campo "hist" del documento, o
+   config/eliminacion cuando el documento se borra): si la línea no se guarda, la acción tampoco. La hora la pone el servidor.
+   Solo lo consulta el administrador principal, en Administrador › Historial de movimientos. */
+const HM = { mes: '', per: '', tipo: '', lista: null, de: '', cargando: false, error: '', n: 60 };
+function histLinea(l) {
+  const p = perfil() || {}, t = (x, n) => String(x == null ? '' : x).slice(0, n);
+  return { t: FBX.M.serverTimestamp(), por: correoActual(), porNom: t(p.nombre || correoActual(), 80), per: t(esAdminPrincipal() ? 'Administrador principal' : nombrePerfil(miRol()), 40), col: l.col, id: l.id, acc: l.acc,
+    email: l.email || '', nombre: t(l.nombre, 80), ref: t(l.ref, 200), valor: Math.round(Number(l.valor) || 0), txt: t(l.txt, 2800), mot: t(l.mot, 500) };
+}
+// Guarda las líneas y la acción juntas. arma(b, ids) pone la acción en el lote; ids son las líneas (null si la base central todavía tiene las
+// reglas de antes de la 2.04: ahí se guarda sin línea para no frenar el trabajo; con las reglas nuevas eso ya no se acepta).
+async function anotar(lineas, arma) {
+  const M = FBX.M, b = M.writeBatch(FBX.db), ids = lineas.map(l => { const r = M.doc(M.collection(FBX.db, 'historial')); b.set(r, histLinea(l)); return r.id; });
+  arma(b, ids);
+  try { await b.commit(); return ids; }
+  catch (e) {
+    if (!e || e.code !== 'permission-denied') throw e;
+    const s = M.writeBatch(FBX.db); arma(s, null);
+    try { await s.commit(); } catch { throw e; }
+    console.warn('sin historial: faltan las reglas 2.04'); return null;
+  }
+}
+// La acción es un solo documento: se le pone el número de su línea
+const anotarDoc = (ref, datos, linea, op, extra) => anotar([linea], (b, h) => { b.set(ref, h ? { ...datos, hist: h[0] } : datos, op || {}); if (extra) extra(b); });
+const legLinea = (f, acc, m = {}) => ({ col: 'legalizaciones', id: f.fs, acc, email: (ADM.fsLegs[f.fs] || {}).email || duenoFicha(f), nombre: f.d.trabajador || '', ref: [f.cons, tituloFicha(f.d)].filter(Boolean).join(' · '), valor: f.d.total, ...m });
+// Elimina documentos de una colección con su línea. De a seis: las reglas revisan máximo 20 documentos por lote
+async function histEliminar(col, l, mot, borra) {
+  for (let i = 0; i < l.length; i += 6) {
+    const q = l.slice(i, i + 6);
+    try {
+      await anotar(q.map(x => ({ col, acc: 'eliminar', mot, ...x })), (b, h) => {
+        if (h) b.set(FBX.M.doc(FBX.db, 'config', 'eliminacion'), { m: Object.fromEntries(q.map((x, j) => [col + '/' + x.id, h[j]])) });
+        for (const x of q) { b.delete(FBX.M.doc(FBX.db, col, x.id)); if (borra) borra(b, x); }
+      });
+    } catch (e) { if (e && e.code === 'permission-denied') e.nada = !i; throw e; }
+  }
+}
+/* Cambios de configuración: qué cambió, en palabras. Vacío si no cambió nada de quién aprueba o quién entra */
+const CFG_ANOTA = ['perfiles', 'perfilesDef', 'aprobPerfil', 'aprobDe', 'aprobBase', 'liderPerfil', 'liderDe', 'liderBase', 'lideres', 'revisores', 'revPerfiles', 'revFijos', 'revLeg', 'revLegPers', 'revLegDe', 'revLegTodos', 'areas', 'areaDe', 'aprobadores', 'bloqueados', 'histOculto'];
+const enOrden = x => JSON.stringify(x, (k, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(q => [q, v[q]])) : v);
+const listaIg = (a, b) => enOrden([...(a || [])].sort()) === enOrden([...(b || [])].sort());
+function cfgCambios(a, b) {
+  a = a || {}; b = b || {}; if (!CFG_ANOTA.some(k => enOrden(a[k]) !== enOrden(b[k]))) return '';
+  const out = [], nm = e => nombreCorto(e), ns = l => (l || []).map(nm).join(', ') || 'nadie', une = (x, y) => [...new Set([...Object.keys(x || {}), ...Object.keys(y || {})])];
+  const def = (c, id) => (c.perfilesDef || {})[id] || PERFILES_BASE[id] || null, nd = id => (def(b, id) || def(a, id) || {}).nombre || id, tp = Object.fromEntries(PERMS.flatMap(g => g[1].map(x => [x[0], x[2]])));
+  for (const e of une(a.perfiles, b.perfiles)) { const x = (a.perfiles || {})[e], y = (b.perfiles || {})[e]; if (x !== y) out.push(`${nm(e)}: de ${x ? nd(x) : 'sin perfil asignado'} a ${y ? nd(y) : 'sin perfil asignado'}`); }
+  for (const id of une(a.perfilesDef, b.perfilesDef)) {
+    const x = def(a, id), y = def(b, id); if (enOrden(x) === enOrden(y)) continue;
+    if (!x || !y) { out.push(`Perfil ${(x || y).nombre} ${x ? 'borrado' : 'creado'}`); continue; }
+    const mas = PERM_KEYS.filter(k => (y.p || {})[k] && !(x.p || {})[k]), men = PERM_KEYS.filter(k => (x.p || {})[k] && !(y.p || {})[k]);
+    if (mas.length || men.length || x.nombre !== y.nombre) out.push(`Perfil ${y.nombre}${x.nombre !== y.nombre ? ` (antes ${x.nombre})` : ''}: ${[mas.length ? 'ahora puede ' + mas.map(k => tp[k]).join(', ') : '', men.length ? 'ya no puede ' + men.map(k => tp[k]).join(', ') : ''].filter(Boolean).join('; ') || 'cambió el nombre'}`);
+  }
+  const lp = c => c.aprobPerfil || Object.fromEntries(Object.entries(c.liderPerfil || {}).map(([k, e]) => [k, [e]]));
+  for (const id of une(lp(a), lp(b))) if (!listaIg(lp(a)[id], lp(b)[id])) out.push(`Solicitudes de ${nd(id)}: antes aprobaba ${ns(lp(a)[id])}, ahora ${ns(lp(b)[id])}`);
+  if (!listaIg(a.revPerfiles, b.revPerfiles)) out.push('Revisión final por perfil: ' + ((b.revPerfiles || []).map(nd).join(', ') || 'ninguno'));
+  if (!listaIg(a.revFijos || a.revisores, b.revFijos || b.revisores) && !(a.revPerfiles && !a.revFijos)) out.push(`Revisión final: antes ${ns(a.revFijos || a.revisores)}, ahora ${ns(b.revFijos || b.revisores)}`);
+  for (const k of ['adm', 'ing', 'com']) { const x = (a.revLegTodos || {})[k], y = (b.revLegTodos || {})[k]; if (x && !listaIg(x, y)) out.push(`Legalizaciones (${RUTA_TXT(k)}): antes revisaba ${ns(x)}, ahora ${ns(y)}`); }
+  const mapa = bloqMapa(), qb = h => (USR.lista.find(u => u.sha === h) || {}).email || mapa[h] || 'una cuenta';
+  for (const h of (b.bloqueados || []).filter(x => !(a.bloqueados || []).includes(x))) out.push('Bloqueó a ' + qb(h));
+  for (const h of (a.bloqueados || []).filter(x => !(b.bloqueados || []).includes(x))) out.push('Desbloqueó a ' + qb(h));
+  for (const id of (b.histOculto || []).filter(x => !(a.histOculto || []).includes(x))) { const f = ADM.fichas.find(x => x.id === id); out.push('Quitó de las listas la ficha de Drive ' + (f ? `${tituloFicha(f.d)} de ${f.d.trabajador || duenoFicha(f)}, ${fmtCOP(f.d.total)}` : id)); }
+  return out.join('\n') || 'Se pusieron al día las listas de quién aprueba y quién revisa';
+}
+const ACC_TXT = { aprobadores: 'aprobar', contadores: 'poner la nota contable', lectores: 'consultar lo de todos', pagadores: 'registrar pagos', soportes: 'revisar documentos soporte', admins: 'administrar', bloqueados: 'BLOQUEADO', externos: 'entrar con correo externo' };
+function accesoCambios(a, b) {
+  const per = {};
+  for (const [k, t] of Object.entries(ACC_TXT)) { if (!(k in b)) continue; const x = (a || {})[k] || [], y = b[k] || [];
+    for (const e of y) if (!x.includes(e)) (per[e] = per[e] || { m: [], q: [] }).m.push(t); for (const e of x) if (!y.includes(e)) (per[e] = per[e] || { m: [], q: [] }).q.push(t); }
+  return Object.entries(per).map(([e, o]) => `${nombreCorto(e)} (${e}): ${[o.m.length ? 'ahora: ' + o.m.join(', ') : '', o.q.length ? 'ya no: ' + o.q.join(', ') : ''].filter(Boolean).join('; ')}`).join('\n');
+}
+// Las escrituras de configuración van una detrás de otra, para no anotar dos veces el mismo cambio
+let cfgCola = Promise.resolve();
+const cfgTurno = f => { const p = cfgCola.then(f, f); cfgCola = p.catch(() => {}); return p; };
+async function cfgEscribir(datos) {
+  // Una lista vacía que en la base central no existe no es un cambio
+  datos = { ...datos }; if (FBX.remotoCfg) for (const k of CFG_ANOTA) if (FBX.remotoCfg[k] == null && datos[k] && typeof datos[k] === 'object' && !Object.keys(datos[k]).length) delete datos[k];
+  const ref = FBX.M.doc(FBX.db, 'config', 'empresa'), txt = FBX.remotoCfg ? cfgCambios(FBX.remotoCfg, datos) : '';
+  if (!txt) await FBX.M.setDoc(ref, datos); else await anotarDoc(ref, datos, { col: 'config', id: 'empresa', acc: 'cambio', ref: 'Perfiles y aprobadores', txt });
+  FBX.remotoCfg = datos;
+}
+/* Pantalla */
+const HM_TIPOS = [['', 'Todo'], ['sol', 'Solicitudes'], ['leg', 'Legalizaciones'], ['pag', 'Pagos y cruces'], ['ds', 'Documentos soporte'], ['usr', 'Usuarios y permisos'], ['eli', 'Eliminados']];
+const HM_COL = { solicitudes: ['sol', 'solicitud'], legalizaciones: ['leg', 'legalización'], pagosSaldo: ['pag', 'pago'], docsoporte: ['ds', 'documento soporte'], datos: ['via', 'viaje'], config: ['usr', ''] };
+const hmTipo = x => x.acc === 'eliminar' || x.acc === 'sinnc' ? 'eli' : (HM_COL[x.col] || [''])[0];
+function hmQue(x) {
+  const n = (HM_COL[x.col] || ['', 'registro'])[1], una = /^(solicitud|legalización)$/.test(n) ? 'una ' : 'un ';
+  return { aprobado1: ['✅', 'Aprobó ' + una + n + ' (paso 1)'], aprobado: ['✅', (x.col === 'docsoporte' ? 'Aprobó ' : 'Revisó ') + una + n], devuelto: ['↩️', 'Devolvió ' + una + n], nc: ['🧾', 'Puso la nota contable'], sinnc: ['🗑️', 'Eliminó una nota contable'], firmar: ['✏️', 'Corrigió el valor de un documento soporte'],
+    contabilizado: ['🧾', 'Puso el número a un documento soporte'], pago: ['💸', 'Registró un pago'], cruce: ['🔁', 'Cruzó un saldo a favor'], anulado: ['✖️', 'Anuló un pago o cruce'], eliminar: ['🗑️', x.col === 'datos' && !/^El viaje/.test(x.txt) ? 'Eliminó gastos de un viaje' : 'Eliminó ' + una + n],
+    cambio: ['👤', x.id === 'acceso' ? 'Cambiaron los permisos en la base central' : 'Cambió perfiles o aprobadores'] }[x.acc] || ['•', x.acc];
+}
+const hmHora = x => x.t && x.t.toDate ? x.t.toDate() : null;
+async function hmCargar(forzar) {
+  if (!esAdminPrincipal() || HM.cargando) return; HM.mes = HM.mes || todayISO().slice(0, 7);
+  if (!forzar && HM.de === HM.mes) return; const m = HM.mes;
+  HM.cargando = true; HM.error = ''; if (HM.de !== m) HM.lista = null; HM.n = 60;
+  try {
+    if (!fbListo()) throw new Error('Sin conexión con la base central. Intente en un momento.');
+    const M = FBX.M, [a, k] = m.split('-').map(Number), l = [];
+    (await conTopeE(M.getDocsFromServer(M.query(M.collection(FBX.db, 'historial'), M.where('t', '>=', new Date(a, k - 1, 1)), M.where('t', '<', new Date(a, k, 1)))), 20000)).forEach(d => l.push({ ...d.data(), _id: d.id }));
+    HM.lista = l.sort((x, y) => hmHora(y) - hmHora(x)); HM.de = m;
+  } catch (e) { HM.de = m; HM.error = e && e.code === 'permission-denied' ? 'Todavía faltan en Firebase las reglas nuevas (se ponen solas uno o dos minutos después de publicar). Mientras tanto no se guarda el historial.' : (e && e.message) || 'No se pudo leer'; }
+  HM.cargando = false; if (HM.mes !== m) return hmCargar(); if (tab === 'admin' && admVista === 'historial') render();
+}
+const hmFiltrada = () => (HM.lista || []).filter(x => (!HM.per || x.por === HM.per || x.email === HM.per) && (!HM.tipo || hmTipo(x) === HM.tipo));
+function vHistMov() {
+  if (!HM.de && !HM.cargando) setTimeout(() => { hmCargar(); render(); });
+  const l = hmFiltrada(), per = new Map(); for (const x of HM.lista || []) { if (x.por) per.set(x.por, x.porNom || nombreCorto(x.por)); if (x.email && !per.has(x.email)) per.set(x.email, x.nombre || nombreCorto(x.email)); }
+  if (HM.per && !per.has(HM.per)) per.set(HM.per, nombreCorto(HM.per));
+  const hoy = todayISO(), ayer = isoDe(new Date(Date.now() - 864e5)); let dia = '', h = `<h2>Historial de movimientos</h2>
+  <p class="hint" style="margin:0 0 10px">🔒 Solo lo ve usted y nadie lo puede cambiar ni borrar desde la app. Empieza el día en que se publicó esta función.</p>
+  <div class="card form hm-f"><label class="field"><span>Mes</span><input id="hm-mes" type="month" max="${hoy.slice(0, 7)}" value="${esc(HM.mes || hoy.slice(0, 7))}"></label>
+    <label class="field"><span>Persona</span><select id="hm-per"><option value="">Todas las personas</option>${[...per].sort((a, b) => String(a[1]).localeCompare(String(b[1]), 'es')).map(([e, n]) => `<option value="${esc(e)}" ${e === HM.per ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
+    <label class="field"><span>Qué</span><select id="hm-tipo">${HM_TIPOS.map(([k, t]) => `<option value="${k}" ${k === HM.tipo ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>`;
+  if (HM.error) return h + `<div class="note">⚠ ${esc(HM.error)}</div><div class="row"><button class="btn" data-act="hm-recargar">Intentar otra vez</button></div>`;
+  if (!HM.lista) return h + '<div class="empty"><span class="spin"></span> Leyendo el historial…</div>';
+  if (!l.length) return h + `<div class="empty">No hay movimientos ${HM.per || HM.tipo ? 'con esos filtros' : 'en este mes'}.</div>`;
+  h += `<div class="hint" style="margin:0 0 4px">${l.length} movimiento${l.length === 1 ? '' : 's'}</div><div class="hm-l">`;
+  for (const x of l.slice(0, HM.n)) {
+    const t = hmHora(x), d = isoDe(t), [ic, q] = hmQue(x);
+    if (d !== dia) { dia = d; h += `<div class="hm-d">${d === hoy ? 'Hoy' : d === ayer ? 'Ayer' : fmtFecha(d)}</div>`; }
+    h += `<div class="hm-i"><span class="e">${ic}</span><div><b>${esc(q)}</b>${x.acc === 'cambio' ? '' : `<div>${esc([x.ref, x.nombre || (x.email && nombreCorto(x.email))].filter(Boolean).join(' · '))}${x.valor ? ` · <span class="num">${fmtCOP(x.valor)}</span>` : ''}</div>`}${x.txt ? `<div class="hm-t">${escBr(x.txt)}</div>` : ''}${x.mot ? `<div class="hm-m">${x.acc === 'aprobado' || x.acc === 'pago' || x.acc === 'cruce' || x.acc === 'nc' ? 'Observación' : 'Motivo'}: ${escBr(x.mot)}</div>` : ''}<small>${esc(x.porNom || x.por)}${x.per ? ' (' + esc(x.per) + ')' : ''} · ${pad(t.getHours())}:${pad(t.getMinutes())}</small></div></div>`;
+  }
+  return h + `</div><div class="row">${l.length > HM.n ? `<button class="btn" data-act="hm-mas">Ver más (${l.length - HM.n})</button>` : ''}<button class="btn" data-act="hm-recargar">Actualizar</button><button class="btn primary" data-act="hm-excel">📊 Descargar en Excel</button></div>`;
+}
+async function hmExcel() {
+  const XLSX = await cargarXLSX(), l = hmFiltrada(), a = [['Fecha', 'Hora', 'Qué pasó', 'Registro', 'De quién', 'Correo', 'Valor', 'Detalle', 'Motivo u observación', 'Quién lo hizo', 'Su correo', 'Su perfil']];
+  for (const x of l) { const t = hmHora(x); a.push([xDate(isoDe(t)), `${pad(t.getHours())}:${pad(t.getMinutes())}`, hmQue(x)[1], x.ref || '', x.nombre || '', x.email || '', Number(x.valor) || 0, x.txt || '', x.mot || '', x.porNom || '', x.por, x.per || '']); }
+  const ws = XLSX.utils.aoa_to_sheet(a, { cellDates: true }); ws['!cols'] = [11, 7, 34, 36, 24, 28, 13, 50, 40, 24, 28, 20].map(w => ({ wch: w }));
+  for (let r = 1; r < a.length; r++) for (const [c, z] of [[0, 'dd/mm/yyyy'], [6, '#,##0']]) { const x = ws[XLSX.utils.encode_cell({ r, c })]; if (x) x.z = z; }
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Historial');
+  await entregarArchivo(new Blob([XLSX.write(wb, { type: 'array', bookType: 'xlsx' })], { type: XLSX_MIME }), `Historial de movimientos - ${HM.mes}.xlsx`);
+}
 async function aplicarNC(ncs, todas) {
   if (!S || (!ncs.length && !todas)) return;
   let n = 0, q = 0;
@@ -7555,21 +7731,22 @@ function admUnir() {
 async function legTomarConsecutivo(f, campos) {
   const M = FBX.M, ref = M.doc(FBX.db, 'legalizaciones', f.fs), cref = M.doc(FBX.db, 'config', 'consecutivosLeg');
   const ya = (await M.getDocFromServer(ref)).data() || {};
-  if (Number(ya.num) > 0) { await M.setDoc(ref, campos, { merge: true }); return { num: Number(ya.num), cons: ya.cons }; } // devuelta y revisada otra vez: conserva su número
+  if (Number(ya.num) > 0) { await anotarDoc(ref, campos, legLinea({ ...f, cons: ya.cons }, 'aprobado', { mot: campos.nota }), { merge: true }); return { num: Number(ya.num), cons: ya.cons }; } // devuelta y revisada otra vez: conserva su número
   let ult = null;
   for (let i = 0; i < 12; i++) {
     let n0 = 0; try { const c = await M.getDocFromServer(cref); n0 = c.exists() ? Number(c.data().lg) || 0 : 0; } catch {}
-    const num = n0 + 1, cons = 'LG-' + String(num).padStart(4, '0'), b = M.writeBatch(FBX.db);
-    b.set(cref, { lg: num, ult: f.fs }); b.set(ref, { ...campos, num, cons }, { merge: true });
-    try { await b.commit(); return { num, cons }; }
+    const num = n0 + 1, cons = 'LG-' + String(num).padStart(4, '0');
+    try { await anotarDoc(ref, { ...campos, num, cons }, legLinea({ ...f, cons }, 'aprobado', { mot: campos.nota }), { merge: true }, b => b.set(cref, { lg: num, ult: f.fs })); return { num, cons }; }
     catch (e) { ult = e; if (e && e.code && !/permission-denied|aborted|failed-precondition|unavailable/.test(e.code)) break; await new Promise(r => setTimeout(r, 250 + Math.random() * 600)); }
   }
   throw new Error(ult && ult.code === 'permission-denied' ? 'El servidor no dejó tomar el consecutivo (faltan las reglas nuevas o no le toca revisarla). Intente otra vez.' : 'No se pudo tomar el consecutivo. Intente otra vez.');
 }
-async function fsDecidirLeg(f, props, aprob) {
+// 2.04: "ya" = la decisión quedó anotada al tomar el consecutivo y aquí solo se completa la firma; "exige" = si la base no la acepta, no sigue
+async function fsDecidirLeg(f, props, aprob, ya, exige) {
   if (!f.fs || !fbListo()) return;
-  try { await FBX.M.setDoc(FBX.M.doc(FBX.db, 'legalizaciones', f.fs), { estado: props.estado, nota: props.nota || '', decididoPor: props.decididoPor, decididoEn: props.decididoEn, firmado: props.firmado || '', aprob: aprob || null }, { merge: true }); pushAvisar('legalizaciones', f.fs); }
-  catch (e) { console.warn('decisión en la base central', e); }
+  const ref = FBX.M.doc(FBX.db, 'legalizaciones', f.fs), d = { estado: props.estado, nota: props.nota || '', decididoPor: props.decididoPor, decididoEn: props.decididoEn, firmado: props.firmado || '', aprob: aprob || null };
+  try { if (ya) await FBX.M.setDoc(ref, d, { merge: true }); else await anotarDoc(ref, d, legLinea(f, props.estado, { mot: props.nota }), { merge: true }); pushAvisar('legalizaciones', f.fs); }
+  catch (e) { if (exige) throw new Error(e && e.code === 'permission-denied' ? 'La base central no aceptó la decisión (permisos). Actualice la app e intente otra vez.' : fbErrTxt(e)); console.warn('decisión en la base central', e); }
 }
 /* ----- v114: colaboradores en el viaje de otra persona -----
    El responsable (dueño del viaje) agrega correos en Viaje › Colaboradores (v.colab). Su app publica colab/{correo__viaje} con los datos
@@ -7754,7 +7931,7 @@ async function colabGuardar(g, otro) {
   if (otro) { const base = { fecha: g.fecha, concepto: g.concepto, pagadoPor: g.pagadoPor }; abrirGasto(); Object.assign(editando, base); pintarGasto(); }
   else cerrarSheet();
 }
-/* 2.08: deja un gasto ya armado (tiquete o cuenta de cobro del correo) en el viaje donde se colabora, igual que si lo registrara a mano.
+/* 2.05: deja un gasto ya armado (tiquete o cuenta de cobro del correo) en el viaje donde se colabora, igual que si lo registrara a mano.
    Si algo falla lanza un error con el motivo y el gasto queda sin asignar. */
 async function colabPoner(k, g, src) {
   if (!CO.lista[k]) throw new Error('ya no es colaborador de ese viaje');
@@ -8826,8 +9003,11 @@ const dsCorrCalc = x => { const s = DS.corrDe === 'sub'; return (s ? dsCalc : ds
 const dsSiguiente = () => { const D = dsnCfg(), m = Math.max(0, ...Object.values(DS.docs).map(x => Number(x.num) || 0)); return Math.min(D.hasta, m >= D.desde && m < D.hasta ? m + 1 : D.desde); };
 async function dsCambiar(x, d, msg, extra) {
   if (DS.ocup) return false; if (!fbListo() || !navigator.onLine) { toast('Sin conexión con la base central. Intente en un momento.', 4000); return false; }
-  DS.ocup = true; const M = FBX.M; document.querySelectorAll('.ds-rev button').forEach(b => { b.disabled = true; });
-  try { const b = M.writeBatch(FBX.db); b.set(M.doc(FBX.db, 'docsoporte', x._id), d, { merge: true }); if (extra) extra(b); await conTopeE(b.commit(), 20000); DS.docs[x._id] = { ...x, ...d }; DS.modo = ''; DS.chk = {}; toast(msg, 3500); return true; }
+  DS.ocup = true; const M = FBX.M, y = { ...x, ...d }; document.querySelectorAll('.ds-rev button').forEach(b => { b.disabled = true; });
+  try {
+    const l = { col: 'docsoporte', id: x._id, acc: d.estado, email: x.email, nombre: x.quien, ref: [dsNumTxt(y), x.concepto, x.nombre].filter(Boolean).join(' · '), valor: y.total,
+      txt: d.estado === 'firmar' ? `Total: de ${fmtCOP(x.total)} a ${fmtCOP(y.total)}` : d.estado === 'contabilizado' && x.num ? `Antes ${dsNumTxt(x)}` : '', mot: d.estado === 'firmar' ? d.corr.motivo : d.nota };
+    await conTopeE(anotarDoc(M.doc(FBX.db, 'docsoporte', x._id), d, l, { merge: true }, extra), 20000); DS.docs[x._id] = { ...x, ...d }; DS.modo = ''; DS.chk = {}; toast(msg, 3500); return true; }
   catch (e) { console.error(e); toast('No se pudo guardar: ' + dsErr(e), 5000); return e; } finally { DS.ocup = false; olvidarEscrito(); render(); }
 }
 const dsFirma = () => ({ decididoPor: correoActual(), decididoNom: (perfil() || {}).nombre || '', decididoEn: new Date().toISOString() });
@@ -9159,7 +9339,7 @@ async function cargarResumenes() {
   } catch (e) { USR.error = e.message || 'No se pudo cargar'; }
   USR.cargando = false; if (tab === 'admin') render();
 }
-const vistaAdmOk = v => v === 'usuarios' ? puede('usr') : v === 'anticipos' ? veAnticipos() : v === 'pagos' ? veMiSaldo() : ['empresa', 'proyectos', 'conceptos'].includes(v) ? puede('emp') : administra();
+const vistaAdmOk = v => v === 'historial' ? esAdminPrincipal() : v === 'usuarios' ? puede('usr') : v === 'anticipos' ? veAnticipos() : v === 'pagos' ? veMiSaldo() : ['empresa', 'proyectos', 'conceptos'].includes(v) ? puede('emp') : administra();
 function abrirAdmin(vista) {
   if (!vistaAdmOk(vista || 'menu')) return;
   admVista = vista || 'menu'; admAbierto = ''; admBloq = ''; admEstado = null; tab = 'admin';
@@ -9193,8 +9373,8 @@ function vAdminCfg() {
 }
 function vAdmin() {
   if (!cfgAbierta || !vistaAdmOk(admVista)) { tab = 'gastos'; return viaje() ? vGastos(viaje()) : vSinViaje(); }
-  const volver = admVista === 'usuarios' || admVista === 'anticipos' || admVista === 'pagos' ? '' : `<div class="row" style="margin:0 0 6px"><button class="btn" data-act="cp-volver">‹ Configuración</button></div>`;
-  return volver + ({ empresa: vAdmEmpresa, proyectos: vAdmProyectos, usuarios: vAdmUsuarios, anticipos: vAdmAnticipos, pagos: vAdmPagos }[admVista] || (() => vAdminCfg()))();
+  const volver = admVista === 'usuarios' || admVista === 'anticipos' || admVista === 'pagos' || admVista === 'historial' ? '' : `<div class="row" style="margin:0 0 6px"><button class="btn" data-act="cp-volver">‹ Configuración</button></div>`;
+  return volver + ({ empresa: vAdmEmpresa, proyectos: vAdmProyectos, usuarios: vAdmUsuarios, anticipos: vAdmAnticipos, pagos: vAdmPagos, historial: vHistMov }[admVista] || (() => vAdminCfg()))();
 }
 const vAdmEstado = () => { const e = admEstado; if (!e) return ''; return e.estado === 'guardando' ? '<div class="note ia-busy"><span class="spin"></span> <span class="txt">Guardando para todos…</span></div>' : e.estado === 'ok' ? `<div class="note ok">✔ ${esc(e.msg)}</div>` : `<div class="note">⚠ ${esc(e.msg)}</div>`; };
 function vAdmEmpresa() {
@@ -9601,12 +9781,12 @@ function fbEscucharPagos() {
 /* 1.76: registrar, cruzar o anular un pago pinta la pantalla una sola vez, cuando ya quedó guardado. Antes se pintaba 3 o 4 veces
    (guardando, aviso de la base, guardado y al quitar el mensaje): la tarjeta se cerraba, volvía a salir y la pantalla saltaba.
    Mientras se guarda, lo que llega de la base espera en PAGV.espera. Sin internet no se queda esperando: se sube cuando vuelva. */
-async function pagEscribir(btn, ref, datos, op) {
+async function pagEscribir(btn, ref, datos, op, linea) {
   PAGV.guardando = true; PAGV.espera = null;
   document.querySelectorAll('[data-act="pag-guardar"],[data-act="cru-guardar"],[data-act="pag-anular-ok"]').forEach(b => { b.disabled = true; });
   if (btn) btn.innerHTML = '<span class="spin"></span> Guardando…';
   let lento = false, error = null;
-  const w = FBX.M.setDoc(ref, datos, op || {}).catch(e => { if (lento) { toast('No se pudo guardar: ' + (e.message || e)); return; } error = e; });
+  const w = anotarDoc(ref, datos, { col: 'pagosSaldo', id: ref.id, ...linea }, op).catch(e => { if (lento) { toast('No se pudo guardar: ' + (e.message || e)); return; } error = e; });
   await Promise.race([w, new Promise(ok => setTimeout(() => { lento = true; ok(); }, 8000))]);
   const o = PAGV.espera; PAGV.guardando = false; PAGV.espera = null;
   if (error) { if (o && !op) delete o[ref.id]; if (o && op && PAGOS[ref.id]) o[ref.id] = PAGOS[ref.id]; } // lo que no se guardó no se muestra
@@ -9785,7 +9965,8 @@ async function cruGuardar(id, btn) {
   const M = FBX.M, p = perfil() || {};
   try {
     const ya = await pagEscribir(btn, M.doc(M.collection(FBX.db, 'pagosSaldo')), { leg: id, email: x.e, nombre: x.nombre, leg_txt: [tituloFicha(x.f.d), x.f.cons].filter(Boolean).join(' · '), saldo: x.favor, valor, fecha: todayISO(), medio: CRUCE_M, obs,
-      viaje: v.id, viaje_txt: String(v.titulo || '').slice(0, 150), por: correoActual(), porNombre: p.nombre || '', creado: M.serverTimestamp(), anulado: null });
+      viaje: v.id, viaje_txt: String(v.titulo || '').slice(0, 150), por: correoActual(), porNombre: p.nombre || '', creado: M.serverTimestamp(), anulado: null }, null,
+      { acc: 'cruce', email: x.e, nombre: x.nombre, ref: [x.f.cons, tituloFicha(x.f.d)].filter(Boolean).join(' · '), valor, txt: 'Con el anticipo de ' + (v.titulo || 'otro viaje'), mot: obs });
     PAGV.abierta = ''; PAGV.cruAbierto = ''; PAGV.cruV = ''; toast(`✔ ${fmtCOP(valor)} cruzados con el anticipo de ${v.titulo || 'ese viaje'}.${ya ? '' : PAG_LENTO}`, 5000);
   } catch (e) { toast('No se pudo guardar: ' + (/permission/i.test(e.message || '') ? 'falta pegar las reglas nuevas de Firebase (1.57) o no tiene el permiso.' : e.message || e)); }
   render();
@@ -9799,7 +9980,8 @@ async function pagGuardar(id, btn) {
   const M = FBX.M, p = perfil() || {};
   try {
     const ya = await pagEscribir(btn, M.doc(M.collection(FBX.db, 'pagosSaldo')), { leg: id, email: x.e, nombre: x.nombre, leg_txt: [tituloFicha(x.f.d), x.f.cons].filter(Boolean).join(' · '), saldo: x.favor, valor, fecha, medio, obs,
-      por: correoActual(), porNombre: p.nombre || '', creado: M.serverTimestamp(), anulado: null });
+      por: correoActual(), porNombre: p.nombre || '', creado: M.serverTimestamp(), anulado: null }, null,
+      { acc: 'pago', email: x.e, nombre: x.nombre, ref: [x.f.cons, tituloFicha(x.f.d)].filter(Boolean).join(' · '), valor, txt: `${medio}, con fecha ${fmtFecha(fecha)}`, mot: obs });
     PAGV.abierta = ''; toast(`✔ Pago de ${fmtCOP(valor)} a ${x.nombre} registrado.${ya ? '' : PAG_LENTO}`, 5000);
   } catch (e) { toast('No se pudo guardar: ' + (/permission/i.test(e.message || '') ? 'falta pegar las reglas nuevas de Firebase o no tiene el permiso.' : e.message || e)); }
   render();
@@ -9809,7 +9991,8 @@ const confirmarMayor = (id, v) => { const k = id + '|' + v; if (pagMayor === k) 
 async function pagAnular(id, btn) {
   const motivo = String(($('#pag-motivo') || {}).value || '').trim().slice(0, 300);
   if (!motivo) return toast('Escriba el motivo para anular el pago');
-  try { await pagEscribir(btn, FBX.M.doc(FBX.db, 'pagosSaldo', id), { anulado: { por: correoActual(), en: new Date().toISOString(), motivo } }, { merge: true }); PAGV.anulando = ''; toast('Pago anulado. Sigue en el historial.'); }
+  const pg = PAGOS[id]; if (!pg) return;
+  try { await pagEscribir(btn, FBX.M.doc(FBX.db, 'pagosSaldo', id), { anulado: { por: correoActual(), en: new Date().toISOString(), motivo } }, { merge: true }, { acc: 'anulado', email: pg.email, nombre: pg.nombre, ref: pg.leg_txt, valor: pg.valor, txt: `${esCruceP(pg) ? 'Cruce' : 'Pago'} del ${fmtFecha(pg.fecha)}, registrado por ${pg.porNombre || pg.por}`, mot: motivo }); PAGV.anulando = ''; toast('Pago anulado. Sigue en el historial.'); }
   catch (e) { toast('No se pudo anular: ' + (e.message || e)); }
   render();
 }
@@ -10793,7 +10976,8 @@ async function solDecidir(estado, nota) {
       const cambio = SOL.ajuste && JSON.stringify(l) !== JSON.stringify((d.lineas || []).map(a => ({ c: a.c, det: a.det || '', v: Number(a.v), n: Number(a.n) })));
       upd.aj = cambio ? JSON.stringify(l) : ''; upd.totalAprobado = solTotalLin(l);
     }
-    await FBX.M.setDoc(FBX.M.doc(FBX.db, 'solicitudes', x._id), upd, { merge: true });
+    await anotarDoc(FBX.M.doc(FBX.db, 'solicitudes', x._id), upd, { col: 'solicitudes', id: x._id, acc: p1 ? 'aprobado1' : estado, email: x.email, nombre: x.nombre || d.responsable, ref: [x.consecutivo, solTitulo(d)].filter(Boolean).join(' · '), valor: upd.totalAprobado != null ? upd.totalAprobado : x.total,
+      txt: upd.aj ? `Ajustó los valores: pidió ${fmtCOP(x.total)}` : '', mot: upd.nota }, { merge: true });
     pushAvisar('solicitudes', x._id);
     Object.assign(x, upd); SOL.decidiendo = false; SOL.devolviendo = false; SOL.ajuste = null; SOL.pideFirma = false;
     toast(p1 ? `Solicitud ${x.consecutivo} aprobada: pasó a revisión de Administración` : estado === 'aprobado' ? `Solicitud ${x.consecutivo} aprobada` : `Solicitud ${x.consecutivo} devuelta al trabajador`);
@@ -11072,7 +11256,7 @@ document.addEventListener('click', async e => {
     case 'hist-tipo': HIST.tipo = t.dataset.v; HIST.sel = {}; HIST.hecho = ''; render(); break;
     case 'hist-todas': { const L = histLista(), todas = L.every(x => HIST.sel[x.id]); HIST.sel = {}; if (!todas) L.forEach(x => { HIST.sel[x.id] = true; }); render(); break; }
     case 'hist-revisar': { const L = histLista().filter(x => HIST.sel[x.id]); if (L.length) histPreparar(L.map(x => x.it), HIST.tipo === 'viaje' || HIST.conViaje, 'cfg'); break; }
-    case 'hist-cancelar': HIST.plan = null; HIST.estado = ''; HIST.txt = ''; render(); break;
+    case 'hist-cancelar': HIST.plan = null; HIST.estado = ''; HIST.txt = HIST.mot = ''; render(); break;
     case 'hist-ok': histEjecutar(); break;
     case 'limp-borrar': LIMP.ok = true; render(); break;
     case 'limp-no': LIMP.ok = false; render(); break;
@@ -11274,6 +11458,10 @@ document.addEventListener('click', async e => {
     case 'usr-recargar': cargarResumenes(); break;
     case 'usr-bloquear': if (admBloq !== t.dataset.e) { admBloq = t.dataset.e; render(); break; } bloquearUsuario(t.dataset.e, true); break;
     case 'usr-desbloquear': bloquearUsuario(t.dataset.e, false); break;
+    case 'hm-ir': cerrarMenu(); cfgAbierta = true; if (modoAdmin) ponerModoAdmin(false); HM.de = ''; abrirAdmin('historial'); break;
+    case 'hm-mas': HM.n += 60; render(); break;
+    case 'hm-recargar': hmCargar(true); HM.error = ''; render(); break;
+    case 'hm-excel': hmExcel().catch(e => toast('No se pudo hacer el Excel: ' + (e.message || e))); break;
     case 'ant-ir': cerrarMenu(); cfgAbierta = true; if (modoAdmin) ponerModoAdmin(false); abrirAdmin('anticipos'); break;
     case 'ant-filtro': ANTV.f = t.dataset.f; render(); break;
     case 'pag-ir': cerrarMenu(); cfgAbierta = true; if (modoAdmin) ponerModoAdmin(false); PAGV.abierta = ''; abrirAdmin('pagos'); break;
@@ -11370,7 +11558,7 @@ document.addEventListener('input', e => {
   if (el.id === 'dr-correos') { driveCfg().correos = el.value; guardar(); }
   if (el.id === 'ia-key') { IA.key = el.value.trim(); IA.propia = !!IA.key; IA.cambio = new Date().toISOString(); guardarIA(); }
   if (el.id === 'ia-modelo') { IA.modelo = el.value.trim() || IA_MODELOS[0]; guardarIA(); }
-  if (el.id === 'hist-txt') { HIST.txt = el.value; const b = $('#hist-ok-btn'); if (b) b.disabled = HIST.txt.trim().toUpperCase() !== 'ELIMINAR'; }
+  if (el.id === 'hist-txt' || el.id === 'hist-mot') { HIST[el.id.slice(5)] = el.value; const b = $('#hist-ok-btn'); if (b) b.disabled = !histPuede(); }
   if (el.id === 'cp-buscar') { cpBuscar = el.value; const pos = el.selectionStart; render(); const n = $('#cp-buscar'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch {} } }
   if (el.dataset.lista) { S.listas[el.dataset.lista] = el.value.split('\n').map(s => s.trim()).filter(Boolean); guardar(); }
 });
@@ -11390,6 +11578,8 @@ document.addEventListener('change', async e => {
   if (el.dataset.areaLider) { const A = JSON.parse(JSON.stringify(areasCfg())); if (!A[el.dataset.areaLider]) return; A[el.dataset.areaLider].lider = el.value; guardarAreas({ areas: A }, el.value ? `${nombreCorto(el.value)} es líder de ${A[el.dataset.areaLider].nombre}.` : `${A[el.dataset.areaLider].nombre} quedó sin líder.`); return; }
   if (el.dataset.aprobAgregar) { if (!el.value) return; const id = el.dataset.aprobAgregar; guardarAprobPerfil(id, [...aprobPerfilLista(id), el.value], `${nombreCorto(el.value)} aprueba las solicitudes del perfil ${nombrePerfil(id)}.`); return; }
   if (el.id === 'ant-per') { ANTV.per = el.value; admAbierto = ''; render(); return; }
+  if (el.id === 'hm-mes') { if (/^\d{4}-\d{2}$/.test(el.value)) { HM.mes = el.value; hmCargar(); render(); } return; }
+  if (el.id === 'hm-per' || el.id === 'hm-tipo') { HM[el.id.slice(3)] = el.value; HM.n = 60; render(); return; }
   if (el.id === 'pag-per') { PAGV.per = el.value; PAGV.abierta = ''; render(); return; }
   if (el.id === 'cru-viaje') { PAGV.cruV = el.value; const d = el.closest('.cru-form'); PAGV.cruAbierto = d ? d.dataset.fs : ''; render(); return; }
   if (el.dataset.revLegAgregar) { if (!el.value) return; const k = el.dataset.revLegAgregar; guardarRevLeg(k, [...revLegTodos()[k], el.value], `${nombreCorto(el.value)} revisa las legalizaciones con ${RUTA_TXT(k)}.`); return; }
@@ -11668,7 +11858,7 @@ async function tqBuscar(manual) {
   else if (manual && !TQ.error && !TQ.revividos) toast(TQ.faltan ? `Faltan ${TQ.faltan} correos por leer: toque Buscar tiquetes otra vez` : (TQ.enCorreo && TQ.enCorreo.length ? `No hay tiquetes nuevos; ${TQ.enCorreo.length === 1 ? '1 ya estaba asignado' : TQ.enCorreo.length + ' ya estaban asignados'} (vea abajo)` : 'No hay tiquetes nuevos en su correo'), 5000);
   if (!hojaAbierta() && !escribiendo()) render(); else { pintarTQ(); pintarAvisosBtn(); }
 }
-/* 2.08 (pedido de Andres): los viajes donde la persona colabora también salen al asignar tiquetes y cuentas de cobro.
+/* 2.05 (pedido de Andres): los viajes donde la persona colabora también salen al asignar tiquetes y cuentas de cobro.
    El viaje ajeno (colabViaje, con _colab) no está en S.viajes: el gasto se guarda en colab/{k}/gastos y la app del responsable lo pasa a su
    viaje. Si ahí cada uno legaliza lo suyo, pasa al viaje propio de la persona, como cualquier gasto registrado a mano. */
 const tqViajes = () => [...S.viajes, ...colabDeOtros().map(d => colabViaje(d._id))];

@@ -140,7 +140,7 @@ const H = await p.evaluate(async () => {
   out.plan = { legs: HIST.plan.legs.size, borrar: HIST.plan.borrar.length, gastos: HIST.plan.gastos.length, viajes: HIST.plan.nViajes };
   out.conf = !!document.querySelector('#hist-ok-btn[disabled]') && document.querySelector('#hist-conf').textContent.includes('Se elimina');
   await histEjecutar(); out.sinTexto = HIST.estado === 'confirmar';
-  HIST.txt = 'ELIMINAR'; await histEjecutar(); out.estado = HIST.estado; out.msg = HIST.hecho || HIST.msg;
+  HIST.txt = 'ELIMINAR'; await histEjecutar(); out.sinMotivo = HIST.estado === 'confirmar'; HIST.mot = 'Registro de prueba'; await histEjecutar(); out.estado = HIST.estado; out.msg = HIST.hecho || HIST.msg;
   const M = FBX.M, db = FBX.db, e = 'ana@sistronic.com.co';
   out.legExiste = (await M.getDocFromServer(M.doc(db, 'legalizaciones', e + '__vD:viaje'))).exists();
   out.borrados = []; for (const k of ['v%3AvD', 'g%3AvD0', 'g%3AvD1']) { const d = await M.getDocFromServer(M.doc(db, 'datos', e, 'recs', k)); out.borrados.push(!!JSON.parse(d.data().j).x); }
@@ -151,6 +151,7 @@ const H = await p.evaluate(async () => {
 t('el administrador ve el botón Eliminar del historial', H.boton, JSON.stringify(H));
 t('revisa qué se borra: 1 legalización, el viaje y sus 2 gastos', H.plan && H.plan.legs === 1 && H.plan.borrar === 3 && H.plan.gastos === 2 && H.plan.viajes === 1, JSON.stringify(H.plan));
 t('pide escribir ELIMINAR (botón gris hasta escribirla)', H.conf && H.sinTexto);
+t('2.04: y el motivo', H.sinMotivo);
 t('guarda la copia en Drive antes de borrar', H.subidos && H.subidos.some(n => /antes-de-eliminar\.zip$/.test(n)), JSON.stringify(H.subidos));
 t('elimina la legalización y queda fuera de la lista', H.estado === 'hecho' && !H.legExiste && !H.enLista, H.msg);
 t('el viaje y sus gastos quedan borrados para la persona', H.borrados && H.borrados.every(Boolean), JSON.stringify(H.borrados));

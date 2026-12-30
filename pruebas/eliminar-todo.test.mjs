@@ -4,7 +4,7 @@ import { doc, setDoc, getDoc, getDocs, collection, query, where, writeBatch, ser
 import { chromium } from 'playwright';
 import fs from 'fs'; import http from 'http'; import path from 'path'; import { fileURLToPath } from 'url';
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), OUT = process.env.OUT || ''; if (OUT) fs.mkdirSync(OUT, { recursive: true });
-const env = await initializeTestEnvironment({ projectId: 'viaticos-sistronic-4507d', firestore: { rules: fs.readFileSync(path.join(RAIZ, 'firebase/reglas-firestore.txt'), 'utf8'), host: '127.0.0.1', port: 8085 } });
+const env = await initializeTestEnvironment({ projectId: 'viaticos-sistronic-4507d', firestore: { rules: fs.readFileSync(path.join(RAIZ, 'firebase/reglas-firestore.txt'), 'utf8').replace('function exige() { return false; }', 'function exige() { return true; }'), host: '127.0.0.1', port: 8085 } });
 await env.clearFirestore();
 let ok = 0, mal = 0; const t = (n, c, d = '') => { if (c) { ok++; console.log('  ✔', n); } else { mal++; console.log('  ✖', n, d); } };
 const ADM = 'proyectos1@sistronic.com.co', ANA = 'administracion@sistronic.com.co', JU = 'juan@sistronic.com.co', LU = 'lucia@sistronic.com.co';
@@ -27,7 +27,7 @@ const txt = (p, s = '#main') => p.evaluate(s => (document.querySelector(s) || { 
 const espera = (p, f, a) => p.waitForFunction(f, a, { timeout: 20000 }).then(() => true).catch(() => false);
 const V = (id, mas = {}) => ({ id, cliente: 'Cliente ' + id, cot: '100-' + id, os: '3201', servicio: 'Tableros', ciudad: 'Yumbo', inicio: AN + '-01-01', fin: AN + '-12-31', trabajador: 'Juan Prueba', cedula: '16234567', anticipos: [], anticipo: 0, cortes: [], gastos: [], ...mas });
 const G = (id, d, valor, desc, m = {}) => ({ id, fecha: AN + '-01-' + d, concepto: 'Transporte', sub: desc, valor, desc, proveedor: 'P ' + id, factura: '', soporte: 'No', pagadoPor: 'Empleado', ...m });
-const REGLAS = fs.readFileSync(path.join(RAIZ, 'firebase/reglas-firestore.txt'), 'utf8'), ponerReglas = r => fetch('http://127.0.0.1:8085/emulator/v1/projects/viaticos-sistronic-4507d:securityRules', { method: 'PUT', body: JSON.stringify({ rules: { files: [{ name: 'r', content: r }] } }) }).then(r => r.ok);
+const REGLAS = fs.readFileSync(path.join(RAIZ, 'firebase/reglas-firestore.txt'), 'utf8').replace('function exige() { return false; }', 'function exige() { return true; }') /* 2.04: como quedan al final, nada se acepta sin su línea en el historial */, ponerReglas = r => fetch('http://127.0.0.1:8085/emulator/v1/projects/viaticos-sistronic-4507d:securityRules', { method: 'PUT', body: JSON.stringify({ rules: { files: [{ name: 'r', content: r }] } }) }).then(r => r.ok);
 const lee = async (...r) => { let x; await libre(async d => { const s = await getDoc(doc(d, ...r)); x = s.exists() ? s.data() : null; }); return x; };
 const fdb = e => env.authenticatedContext(e, { email: e, email_verified: true, firebase: { sign_in_provider: 'google.com' } }).firestore();
 const iso = n => new Date(Date.now() - n * 6e4).toISOString(), ANT = v => ({ anticipo: v, anticipos: [{ id: 'a1', fecha: AN + '-01-01', valor: v, destino: 'empleado', nota: '' }] });
@@ -70,7 +70,7 @@ console.log('Reglas');
 const adm = await abrir(ADM, 'Andres Prueba');
 await adm.evaluate(() => { GW.valido = () => true; window._sub = []; window._mail = []; window._xl = []; GW.subir = async (b, n) => { _sub.push(n); return {}; }; GW.api = async () => ({}); GW.mail = async (p, a, h) => { _mail.push([p.join(), a, h]); }; window.guardarCentral = async () => {}; window.editarExcelDrive = async (id, f) => { _xl.push([id, f.name]); }; cursoIniciar(); });
 const uno = (tipo, id) => adm.evaluate(([t, id]) => { const it = histItem(t, id); return histPreparar([it], /^(leg|sol|viaje)$/.test(it.tipo), t + ':' + id); }, [tipo, id]);
-const elim = async () => { await adm.evaluate(() => { HIST.txt = 'ELIMINAR'; return histEjecutar(); }); return adm.evaluate(() => HIST.estado + ' ' + HIST.msg + ' ' + HIST.hecho); };
+const elim = async () => { await adm.evaluate(() => { HIST.txt = 'ELIMINAR'; HIST.mot = 'Prueba de eliminar'; return histEjecutar(); }); return adm.evaluate(() => HIST.estado + ' ' + HIST.msg + ' ' + HIST.hecho); };
 t('carga los viajes de todos', await espera(adm, e => CURSO.recs[e] && CURSO.recs[e]['v:v1'] && CURSO.recs[e]['g:g1'] && ADM.fichas.length === 2 && Object.keys(PAGOS).length === 4, JU));
 const abrirVista = f => adm.evaluate(f);
 
@@ -80,7 +80,7 @@ await adm.click('[data-act="hist-uno"][data-id="p2"]'); await adm.waitForSelecto
 
 console.log('Nota contable');
 await abrirVista(() => { cfgAbierta = true; ponerModoAdmin(true); tab = 'inicio'; ADM.vista = 'leg'; ADM.abierta = ADM.fichas.find(f => f.nc).id; render(); }); t('el detalle tiene el botón', await adm.locator('[data-act="hist-uno"][data-t="nota"]').count() === 1);
-await ponerReglas(REGLAS.replace(/      \/\/ v2\.02: el administrador principal quita la nota[\s\S]*?'nc'\]\)\)\);\n/, '')); await adm.waitForTimeout(400);
+await ponerReglas(REGLAS.replace(/      \/\/ v2\.02: el administrador principal quita la nota[\s\S]*?anotado\('legalizaciones', id\)\)\);\n/, '')); await adm.waitForTimeout(400);
 await adm.click('[data-act="hist-uno"][data-t="nota"]'); await adm.waitForSelector('#hist-ok-btn'); await foto(adm, '3-nota', '#hist-conf'); r = await elim(); t('sin las reglas nuevas avisa y no borra nada', /v202/.test(r) && !!(await lee('legalizaciones', l1)).nc, r);
 await ponerReglas(REGLAS); await adm.waitForTimeout(400); await uno('nota', await adm.evaluate(() => ADM.fichas.find(f => f.nc).id)); r = await elim();
 { const x = await lee('legalizaciones', l1); t('la nota se va y la legalización queda revisada con su número', !x.nc && x.estado === 'aprobado' && x.cons === 'LG-0001', r); } t('también la quita del Excel', await adm.evaluate(() => _xl.filter(x => x[0] === 'Xv1' && x[1] === 'notaQuitarExcel').length === 1), await adm.evaluate(() => JSON.stringify(_xl)));
@@ -107,6 +107,10 @@ t('se van el viaje, sus gastos y el cruce', !(await recs())['v:v2'] && !(await r
 t('desaparece para los dos', await espera(ju, () => !S.viajes.some(v => v.id === 'v2')) && await espera(lu, k => !CO.lista[k], kc)); await ju.waitForTimeout(6000); t('no se vuelve a publicar', !(await lee('colab', kc)));
 await abrirVista(() => { cfgAbierta = true; ponerModoAdmin(true); tab = 'inicio'; ADM.vista = 'curso'; CURSO.fE = 'todas'; HIST.estado = ''; HIST.origen = ''; ADM.abierta = ''; }); await adm.evaluate(e => { CURSO.abierto = e + '|v3'; render(); }, JU); t('Proyectos en curso tiene los botones', await adm.locator('[data-act="hist-uno"][data-t="viaje"]').count() === 1 && await adm.locator('[data-act="hist-uno"][data-t="gasto"]').count() === 1); await foto(adm, '5-viaje', '.hist-zona');
 await adm.click('[data-act="hist-uno"][data-t="viaje"]'); await adm.waitForSelector('#hist-ok-btn'); r = await elim(); t('la visita revisada se va con su legalización y su pago', !(await recs())['v:v3'] && !(await lee('legalizaciones', l3)) && !(await lee('pagosSaldo', 'p3')), r); t('cierra el detalle', await adm.evaluate(() => !CURSO.abierto));
+{ let l = []; await libre(async d => { l = (await getDocs(collection(d, 'historial'))).docs.map(x => x.data()); }); const h = (acc, col, id, f = () => true) => l.filter(x => x.acc === acc && x.col === col && x.id === id && x.por === ADM && x.mot === 'Prueba de eliminar' && f(x)).length, tx = JSON.stringify(l.map(x => [x.acc, x.col, x.id, x.txt, x.valor]));
+  console.log('2.04: queda en el historial'); t('el pago eliminado', h('eliminar', 'pagosSaldo', 'p2', x => x.valor === 5000 && x.email === JU) === 1, tx); t('la nota contable', h('sinnc', 'legalizaciones', l1, x => /NC-9/.test(x.txt)) === 1, tx);
+  t('el gasto suelto y la legalización que se devolvió', h('eliminar', 'datos', JU + '|v1', x => /1 gasto: Taxi/.test(x.txt) && x.valor === 80000) === 1 && h('devuelto', 'legalizaciones', l1, x => /Taxi/.test(x.txt)) === 1, tx);
+  t('el viaje con colaboradores, una sola línea, y su cruce', h('eliminar', 'datos', JU + '|v2', x => /^El viaje y 2 gastos/.test(x.txt)) === 1 && h('eliminar', 'pagosSaldo', 'p4') === 1, tx); t('la visita, su legalización y su pago', h('eliminar', 'datos', JU + '|v3') === 1 && h('eliminar', 'legalizaciones', l3) === 1 && h('eliminar', 'pagosSaldo', 'p3') === 1, tx); }
 t('siempre guarda copia antes', await adm.evaluate(() => _sub.filter(n => /antes-de-eliminar\.zip/.test(n)).length) >= 6);
 
 console.log('Lo que un colaborador legaliza aparte');

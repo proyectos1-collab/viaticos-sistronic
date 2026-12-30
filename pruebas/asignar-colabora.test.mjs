@@ -1,4 +1,4 @@
-// 2.08: al asignar un tiquete o una cuenta de cobro salen también los viajes donde se colabora, y el gasto le llega al responsable. Correr con npm run todo.
+// 2.05: al asignar un tiquete o una cuenta de cobro salen también los viajes donde se colabora, y el gasto le llega al responsable. Correr con npm run todo.
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import { doc, setDoc, getDoc, deleteDoc } from 'firebase/firestore';
 import { chromium } from 'playwright';
