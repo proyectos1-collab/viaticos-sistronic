@@ -2920,7 +2920,7 @@ function abrirGasto(id) {
      { id: uid(), fecha: hoyEnRango(v), concepto: ult?.concepto || 'Transporte', sub: '', proveedor: '', desc: '', valor: '', pagadoPor: 'Empleado', factura: '', soporte: 'Sí', obs: '', foto: false, _nuevo: true };
   fotoTmp = undefined;
   pintarGasto(true);
-  if (g?.foto) DB.get('foto:' + g.id).then(src => { if (src && editando?.id === g.id) { const im = $('#g-foto-prev'); if (im) { im.src = src; im.hidden = false; } } });
+  if (g?.foto) DB.get('foto:' + g.id).then(src => { if (src && editando?.id === g.id) { const im = $('#g-foto-prev'); if (im) { im.src = src; im.hidden = false; } } else if (!src && editando?.id === g.id && !fotoTmp && !CO.activo) { const n = $('#g-foto-falta'); if (n) n.hidden = false; } });
 }
 function hoyEnRango(v) { const t = todayISO(); if (v.inicio && t < v.inicio) return v.inicio; if (v.fin && t > v.fin && !viajeAbierto(v)) return v.fin; return t; }
 function vCampoOS(g, v) {
@@ -2957,6 +2957,7 @@ function pintarGasto(anim) {
         ${g._ia && g._ia.length && !iaLeyendo ? `<div class="note ok">✨ Llenado con IA: ${esc(g._ia.join(', '))}. Revise antes de guardar.</div>` : ''}
         ${!iaLista() || !IA.propia ? `<button type="button" class="ia-activar" data-act="ia-guia">✨ ${iaLista() ? 'Usar mi propia clave de IA (gratis)' : 'Activar lectura automática con IA (gratis)'}</button>` : ''}
         <img id="g-foto-prev" class="photo-prev" alt="Foto de la factura" hidden>
+        <div class="note" id="g-foto-falta" hidden>La foto de esta factura no está en este equipo. Si no aparece en un momento, adjúntela otra vez.</div>
         ${dsGastoBtn(g)}
       </div>
       ${km || F ? '' : vCampoMoneda(g)}
@@ -6248,7 +6249,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '2.14 (30/12/2026)';
+const APP_VERSION = '2.15 (30/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -6422,7 +6423,7 @@ async function limpBorrar() {
    Se hace sola una vez por semana cuando el administrador abre la app (y cuando él quiera con el botón). Cada copia es un ZIP con
    todos los datos (para recuperar) y un Excel para mirarlos. Desde una copia se pueden recuperar los viajes y gastos de una persona. */
 const COPIA_CARPETA = 'Copias de seguridad - Viáticos Sistronic', COPIA_DIAS = 7;
-const COPIA = { estado: '', msg: '', lista: null, sel: '', datos: null, per: '', comp: null, marcar: {} };
+const COPIA = { estado: '', msg: '', lista: null, sel: '', datos: null, per: '', comp: null, marcar: {}, mg: {} };
 const copiaUltLS = v => { try { if (v === undefined) return Number(localStorage.getItem('copia:ult') || 0); localStorage.setItem('copia:ult', String(v)); } catch { return 0; } };
 // Fechas del servidor (Timestamp) a texto, para que la copia sea JSON simple
 const copiaLimpia = x => x && typeof x === 'object' ? (typeof x.toDate === 'function' ? x.toDate().toISOString() : Array.isArray(x) ? x.map(copiaLimpia) : Object.fromEntries(Object.entries(x).map(([k, v]) => [k, copiaLimpia(v)]))) : x;
@@ -6495,32 +6496,46 @@ async function copiaAbrir(id) {
   } catch (e) { COPIA.estado = 'error'; COPIA.msg = 'No se pudo abrir la copia: ' + (e.message || e); }
   render();
 }
+/* 2.15 (caso Jaime): un gasto eliminado vuelve solo, sin tocar el viaje, sus cortes ni los demás gastos. Aquí, por qué no se puede devolver
+   uno ('' si se puede): v es el viaje como está hoy y vivos, los gastos que la persona tiene hoy en todos sus viajes */
+function copiaNoSuelto(d, v, vivos) {
+  const c = d.corte && (v.cortes || []).find(x => x.id === d.corte), k = facLlave(d), n = normFact(d.factura).toUpperCase();
+  if (d.por) return `lo registró ${d.porNombre || d.por} como colaborador: debe registrarlo otra vez`;
+  if ((c && (!c.revision || c.revision.estado !== 'devuelto')) || viajeBloqueado(v)) return 'su legalización ya se envió';
+  if (vivos.some(g => (k && facLlave(g) === k) || (n && normFact(g.factura).toUpperCase() === n && Number(g.valor) === Number(d.valor)))) return 'esa factura ya está registrada otra vez';
+  return '';
+}
 // Compara los viajes de una persona en la copia con los que hay hoy en la base central
 async function copiaComparar(e) {
-  COPIA.per = e; COPIA.comp = null; COPIA.marcar = {}; if (!e) { render(); return; }
+  COPIA.per = e; COPIA.comp = null; COPIA.marcar = {}; COPIA.mg = {}; if (!e) { render(); return; }
   COPIA.estado = 'comparando'; render();
   try {
     const hoy = {}; (await FBX.M.getDocsFromServer(FBX.M.collection(FBX.db, 'datos', e, 'recs'))).forEach(d => { hoy[d.id] = d.data(); });
     const R = COPIA.datos.datos[e] || {}, rec = j => { try { return JSON.parse(j); } catch { return null; } }, vs = [];
+    const vivos = Object.values(hoy).filter(y => y.t === 'g').map(y => rec(y.j)).filter(g => g && !g.x && g.d).map(g => g.d);
     for (const [id, x] of Object.entries(R)) {
       if (x.t !== 'v') continue; const r = rec(x.j); if (!r || r.x || !r.d) continue;
       const vid = x.viaje || String(x.k || '').slice(2), gs = Object.entries(R).filter(([, y]) => y.t === 'g' && y.viaje === vid).map(([gid, y]) => [gid, y, rec(y.j)]).filter(([, , g]) => g && !g.x && g.d);
       const h = hoy[id], hr = h && rec(h.j), borrado = !h || !hr || !!hr.x;
-      const faltan = gs.filter(([gid]) => { const a = hoy[gid], ar = a && rec(a.j); return !a || !ar || ar.x; }).length;
+      const lf = gs.filter(([gid]) => { const a = hoy[gid], ar = a && rec(a.j); return !a || !ar || ar.x; }), faltan = lf.length;
+      const falta = borrado ? [] : lf.map(([gid, , g]) => ({ id: gid, d: g.d, no: copiaNoSuelto(g.d, hr.d, vivos) })).sort((a, b) => String(a.d.fecha || '').localeCompare(String(b.d.fecha || '')));
       const cambia = gs.filter(([gid, , g]) => { const a = hoy[gid], ar = a && rec(a.j); return ar && !ar.x && canon(ar.d) !== canon(g.d); }).length;
-      vs.push({ id, vid, titulo: nomViaje({ ...r.d, gastos: [] }), n: gs.length, total: sum(gs, ([, , g]) => Number(g.d.valor) || 0), borrado, faltan, cambia });
+      vs.push({ id, vid, titulo: nomViaje({ ...r.d, gastos: [] }), n: gs.length, total: sum(gs, ([, , g]) => Number(g.d.valor) || 0), borrado, faltan, falta, cambia });
     }
     COPIA.comp = vs.sort((a, b) => (b.borrado - a.borrado) || (b.faltan - a.faltan) || a.titulo.localeCompare(b.titulo));
-    for (const v of COPIA.comp) if (v.borrado || v.faltan) COPIA.marcar[v.id] = true;
+    for (const v of COPIA.comp) if (v.borrado) COPIA.marcar[v.id] = true; // 2.15: si el viaje existe, se escogen los gastos uno por uno
     COPIA.estado = '';
   } catch (er) { COPIA.estado = 'error'; COPIA.msg = 'No se pudo comparar: ' + (er.message || er); }
   render();
 }
 // Recupera los viajes marcados: el viaje y sus gastos vuelven como estaban en la copia (con fecha de hoy, para que ganen en los celulares)
 async function copiaRecuperar() {
-  const e = COPIA.per, ids = Object.keys(COPIA.marcar).filter(k => COPIA.marcar[k]); if (!e || !ids.length) return;
+  const e = COPIA.per, ids = Object.keys(COPIA.marcar).filter(k => COPIA.marcar[k]);
+  // Los de un viaje que vuelve completo ya van con él
+  const sueltos = (COPIA.comp || []).filter(v => !COPIA.marcar[v.id]).flatMap(v => v.falta.filter(g => COPIA.mg[g.id] && !g.no).map(g => ({ ...g, v })));
+  if (!e || !(ids.length + sueltos.length)) return;
   COPIA.estado = 'recuperando'; render();
-  const M = FBX.M, R = COPIA.datos.datos[e] || {}, ahora = Date.now(), yo = correoActual(); let n = 0, mal = 0;
+  const M = FBX.M, R = COPIA.datos.datos[e] || {}, ahora = Date.now(), yo = correoActual(); let n = 0, mal = 0, ns = 0, otra = 0;
   for (const id of ids) {
     const x = R[id]; if (!x) continue; const vid = x.viaje || String(x.k || '').slice(2);
     for (const [did, y] of Object.entries(R).filter(([k, y]) => k === id || (y.t === 'g' && y.viaje === vid))) {
@@ -6530,10 +6545,46 @@ async function copiaRecuperar() {
       catch (er) { mal++; console.warn('recuperar', did, er); }
     }
   }
-  await copiaComparar(e);
-  COPIA.estado = mal ? 'error' : 'ok';
+  for (const { id, v } of sueltos) {
+    try { const q = await copiaSuelto(e, id, R[id], v); if (q === 'otra') otra++; else ns++; }
+    catch (er) { mal++; console.warn('recuperar gasto', id, er); }
+  }
+  await copiaComparar(e); n += ns;
+  COPIA.estado = mal || otra ? 'error' : 'ok';
   COPIA.msg = mal ? `Se recuperaron ${n} registros, pero ${mal} no se pudieron (los de una legalización enviada o aprobada no se tocan; si es otra cosa, revise que estén pegadas las reglas v105).` : `Listo: se recuperaron ${n} registros (viajes y gastos). La persona los verá en su app la próxima vez que la abra. Las fotos de las facturas no van en la copia: si se borraron, están en la papelera de Drive.`;
-  toast(mal ? 'Recuperación con errores' : 'Viajes recuperados'); render();
+  if (!mal && !ids.length) COPIA.msg = `${ns ? `Listo: ${ns === 1 ? 'volvió 1 gasto' : `volvieron ${ns} gastos`} a su viaje. La persona ${ns === 1 ? 'lo' : 'los'} verá la próxima vez que abra la app y debe adjuntar otra vez la foto de la factura.` : 'No se devolvió ningún gasto.'}${otra ? ` ${otra === 1 ? '1 no volvió porque su factura ya está' : otra + ' no volvieron porque su factura ya está'} registrada en otro gasto.` : ''}`;
+  toast(mal || otra ? 'Revise el resultado' : ids.length ? 'Viajes recuperados' : ns === 1 ? 'Gasto recuperado' : 'Gastos recuperados'); render();
+}
+/* 2.15: devuelve un solo gasto. Vuelve con fecha posterior a su eliminación para que gane en los celulares, y su factura o tiquete
+   queda otra vez a nombre de la persona. Si mientras tanto alguien registró esa factura, no se devuelve ('otra') */
+async function copiaSuelto(e, id, y, v) {
+  const M = FBX.M, db = FBX.db, leer = async (...p) => { const s = await M.getDocFromServer(M.doc(db, ...p)); return s.exists() ? s.data() : null; };
+  const [a, va] = await Promise.all([leer('datos', e, 'recs', id), leer('datos', e, 'recs', v.id)]), ar = a ? JSON.parse(a.j) : null, vr = va ? JSON.parse(va.j) : null;
+  if (ar && !ar.x) return 'otra'; // ya volvió por otro lado
+  if (!vr || vr.x || !vr.d) throw new Error('El viaje ya no existe');
+  const d = { ...JSON.parse(y.j).d }; delete d.antDe; delete d.antMonto; // el anticipo de otro viaje ya no paga gastos solo (1.66)
+  if (d.corte && !(vr.d.cortes || []).some(c => c.id === d.corte)) delete d.corte;
+  const kf = facLlave(d), nf = normFact(d.factura).toUpperCase(), regs = [];
+  for (const [col, k, est] of [['facturas', kf, 'asignada'], ['tiquetes', d.cck, 'asignado'], ['tiquetes', nf.length >= 4 ? 'F_' + nf : '', 'asignado']]) {
+    const r = k ? await leer(col, k) : null; if (!r) continue;
+    if (r.estado === est) { if (r.email !== e || (r.gid && r.gid !== d.id)) return 'otra'; }
+    else if (/^liberad[ao]$/.test(r.estado) && r.email === e) regs.push([col, k, { ...r, estado: est, fecha: new Date().toISOString() }]);
+  }
+  const mod = Math.max(Date.now(), (Number((ar || a || {}).mod) || 0) + 1);
+  await M.setDoc(M.doc(db, 'datos', e, 'recs', id), { k: y.k, t: 'g', mod, viaje: y.viaje || '', corte: d.corte || '', j: JSON.stringify({ mod, d, f: Object.fromEntries(Object.keys(d).map(c => [c, mod])) }), rest: correoActual() });
+  for (const [col, k, r] of regs) await M.setDoc(M.doc(db, col, k), r).catch(er => console.warn('registro de la factura', k, er));
+}
+function vCopiaComp(ocup) {
+  const C = COPIA, pl = (n, a, b) => `${n} ${n === 1 ? a : b}`, nv = C.comp.filter(v => C.marcar[v.id]).length, ng = C.comp.filter(v => !C.marcar[v.id]).reduce((n, v) => n + v.falta.filter(g => C.mg[g.id] && !g.no).length, 0);
+  if (!C.comp.length) return '<p class="hint">Esta persona no tenía viajes en esa copia.</p>';
+  const fila = (attr, on, off, html) => `<label class="copia-fila"><input type="checkbox" ${attr} ${on ? 'checked' : ''} ${off ? 'disabled' : ''}><span>${html}</span></label>`;
+  return `<p class="hint" style="margin:0">Marque lo que quiere devolver. Lo que no marque no se toca.</p>${C.comp.map(v => {
+    const cab = `<b>${esc(v.titulo)}</b><br><small class="hint">${pl(v.n, 'gasto', 'gastos')} en la copia · ${fmtCOP(v.total)} · ${v.borrado ? '<b>El viaje ya no existe hoy</b>' : v.faltan ? `<b>${v.faltan === 1 ? 'Hoy falta 1 gasto' : `Hoy faltan ${v.faltan} gastos`}</b>` : v.cambia ? pl(v.cambia, 'gasto cambió', 'gastos cambiaron') + ' desde la copia' : 'Igual que hoy'}</small>`;
+    if (v.borrado) return `<div class="copia-viaje">${fila(`data-copia="${esc(v.id)}"`, C.marcar[v.id], false, cab)}</div>`;
+    return `<div class="copia-viaje"><div>${cab}</div>${v.falta.map(g => fila(`data-copiag="${esc(g.id)}"`, !g.no && (C.mg[g.id] || C.marcar[v.id]), g.no || C.marcar[v.id],
+      `${esc(g.d.proveedor || g.d.sub || g.d.concepto || 'Gasto')} · <b>${fmtCOP(g.d.valor)}</b><br><small class="hint">${esc(fmtFecha(g.d.fecha))}${g.d.factura ? ' · Factura ' + esc(g.d.factura) : ''}${g.no ? ` · No se puede devolver: ${esc(g.no)}` : ''}</small>`)).join('')}
+      ${v.faltan || v.cambia ? `<details ${C.marcar[v.id] ? 'open' : ''}><summary>Devolver el viaje completo</summary>${fila(`data-copia="${esc(v.id)}"`, C.marcar[v.id], false, 'Dejar el viaje y sus gastos como estaban en la copia. <b>Se pierde lo que haya cambiado después</b>, también en sus cortes.')}</details>` : ''}</div>`;
+  }).join('')}<div class="row"><button class="btn primary" data-act="copia-recuperar" ${ocup || !(nv + ng) ? 'disabled' : ''}>${nv + ng ? 'Recuperar ' + [nv ? pl(nv, 'viaje', 'viajes') : '', ng ? pl(ng, 'gasto', 'gastos') : ''].filter(Boolean).join(' y ') : 'Recuperar lo marcado'}</button></div>`;
 }
 function vCopiaCfg() {
   const C = COPIA, ult = copiaUltLS();
@@ -6546,7 +6597,7 @@ function vCopiaCfg() {
   if (C.datos) {
     const per = Object.keys(C.datos.datos).map(e => [e, ((C.datos.colecciones.usuarios[e] || {}).nombre) || e]).sort((a, b) => a[1].localeCompare(b[1]));
     h += `<label class="field"><span>Persona</span><select id="copia-per"><option value="">Escoja la persona…</option>${per.map(([e, n]) => `<option value="${esc(e)}" ${C.per === e ? 'selected' : ''}>${esc(n)} (${esc(e)})</option>`).join('')}</select></label>`;
-    if (C.comp) h += C.comp.length ? `<p class="hint" style="margin:0">Marque los viajes que quiere devolver como estaban en la copia. Los que no marque no se tocan.</p>${C.comp.map(v => `<label class="row" style="flex-wrap:nowrap;align-items:flex-start;gap:8px;margin:6px 0"><input type="checkbox" data-copia="${esc(v.id)}" ${C.marcar[v.id] ? 'checked' : ''} style="margin-top:3px"><span><b>${esc(v.titulo)}</b><br><small class="hint">${v.n} gasto${v.n === 1 ? '' : 's'} · ${fmtCOP(v.total)} · ${v.borrado ? '<b>El viaje ya no existe hoy</b>' : v.faltan ? `<b>Hoy faltan ${v.faltan} gasto${v.faltan === 1 ? '' : 's'}</b>` : v.cambia ? `${v.cambia} gasto${v.cambia === 1 ? '' : 's'} cambiaron desde la copia` : 'Igual que hoy'}</small></span></label>`).join('')}<div class="row"><button class="btn primary" data-act="copia-recuperar" ${ocup || !Object.values(C.marcar).some(Boolean) ? 'disabled' : ''}>Recuperar los viajes marcados</button></div>` : '<p class="hint">Esta persona no tenía viajes en esa copia.</p>';
+    if (C.comp) h += vCopiaComp(ocup);
   }
   return h;
 }
@@ -11866,6 +11917,7 @@ document.addEventListener('change', async e => {
   if (el.id === 'hist-hasta') { HIST.hasta = el.value; HIST.sel = {}; render(); return; }
   if (el.id === 'hist-conviaje') { HIST.conViaje = el.checked; return; }
   if (el.dataset.copia) { COPIA.marcar[el.dataset.copia] = el.checked; render(); return; }
+  if (el.dataset.copiag) { COPIA.mg[el.dataset.copiag] = el.checked; render(); return; }
   if (el.id === 'copia-sel') { if (el.value) copiaAbrir(el.value); else { COPIA.sel = ''; COPIA.datos = null; COPIA.comp = null; render(); } return; }
   if (el.id === 'copia-per') { copiaComparar(el.value); return; }
   if (el.dataset.perfil) { guardarPerfil(el.dataset.perfil, el.value); return; }
