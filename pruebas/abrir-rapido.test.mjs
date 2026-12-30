@@ -1,4 +1,4 @@
-// 2.05: la app abre primero la copia guardada (sin esperar a internet ni quedarse en blanco sin señal), el logo no tiene tiempo fijo, index.html sale compacto y lo publicado corresponde a fuente/src. Sin emulador.
+// 2.07: la app abre primero la copia guardada (sin esperar a internet ni quedarse en blanco sin señal), el logo no tiene tiempo fijo, index.html sale compacto y lo publicado corresponde a fuente/src. Sin emulador.
 import { chromium } from 'playwright';
 import fs from 'fs'; import os from 'os'; import https from 'https'; import path from 'path'; import { execFileSync } from 'child_process'; import { fileURLToPath } from 'url';
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');

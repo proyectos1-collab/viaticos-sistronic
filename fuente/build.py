@@ -1,6 +1,6 @@
 """Arma index.html a partir de fuente/src y pone en sw.js la huella de los archivos de la app.
 Uso: python3 fuente/build.py   (necesita Node; la primera vez descarga esbuild)
-Desde la 2.05 el código sale compacto: sin comentarios ni espacios, con los mismos nombres globales. Se edita solo fuente/src, nunca index.html."""
+Desde la 2.07 el código sale compacto: sin comentarios ni espacios, con los mismos nombres globales. Se edita solo fuente/src, nunca index.html."""
 import base64, hashlib, os, re, subprocess
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 def leer(p): return open(os.path.join(R, p), encoding='utf-8').read()

@@ -2,6 +2,7 @@
 
 Revisan, antes de publicar, lo que no puede fallar:
 
+- `estilo.test.mjs`: 2.03, un solo estilo: en el celular todo lo que se toca mide 44 px o más, los textos se leen en claro y oscuro, nada se sale de la pantalla y cada estado tiene siempre el mismo color.
 - `reglas.test.mjs`: las reglas de Firebase (`../firebase/reglas-firestore.txt`): quién puede ver, cambiar, aprobar y devolver cada cosa.
 - `colaboradores.test.mjs`: v114, otra persona registra gastos en el viaje de un responsable; el bloqueo al enviar y que quien colaboró no apruebe.
 - `app.test.mjs`: la app en un navegador contra una base de prueba: estado de cada gasto, saldos, el Excel FO-AD-03, Reportes, la copia de seguridad y la recuperación.
@@ -39,7 +40,9 @@ Revisan, antes de publicar, lo que no puede fallar:
 - `soporte-varios.test.mjs`: 1.99, un documento soporte para varios gastos (elegirlos, cambiarlos, anular, DSN, PDF de facturas, colaboradores) y la firma guardada cuando es a nombre propio.
 - `costo-soporte.test.mjs`: 2.00, al proyecto se le carga el subtotal del documento soporte y a la persona lo que pagó (Gastos, Inicio, Excel, Gastos por OS, Reportes).
 - `eliminar-soporte.test.mjs`: 2.01, el administrador principal elimina documentos soporte (desde el documento, desde Limpiar historial y junto con el viaje): el número DSN queda libre y los gastos siguen, sin soporte.
+- `eliminar-todo.test.mjs`: 2.02, el administrador principal elimina un gasto suelto (la legalización enviada se devuelve con su número LG), una nota contable, un pago o cruce y un viaje en cualquier estado, sin que vuelva a llegar desde la app de nadie, tampoco de los colaboradores.
 - `sin-anticipo.test.mjs`: 1.95, en un viaje sin anticipo cada persona que registró gastos hace su propia legalización y el costo total queda en la de quien creó el viaje. Cubre el Excel, los nombres de archivo, el panel, el anticipo que llega después, los viajes en curso y las reglas de `partes`. Desde la 1.97, también que quien creó el viaje vea el costo total en Inicio, Gastos y Resumen.
+- `historial.test.mjs`: 2.04, cada aprobación, devolución, nota contable, pago, anulación, eliminación y cambio de perfil deja su línea en el historial; la pantalla (filtros y Excel) solo la ve el administrador principal, y con las reglas de antes la app sigue trabajando. Que nadie pueda cambiar ni borrar una línea, ni hacer la acción sin ella, se prueba en `reglas.test.mjs`. Las demás pruebas de reglas usan `anotar.mjs`, que agrega la línea.
 - `visita.test.mjs`: 1.84, viaje tipo Visita comercial: pide empresa, motivo, contacto, ciudad y fecha (sin COT ni OS), llena el mismo FO-AD-03 y tiene su carpeta en Drive. Con varias empresas (también si se agregan con el viaje iniciado) cada gasto dice de cuál es. Que la solicitud aprobada del Comercial cree la visita con esos datos se prueba en `comercial.test.mjs`.
 - `gastos-os.test.mjs`: 1.73, Gastos por OS junta lo de todas las personas en cada orden de servicio (proyectos y servicios diarios), con búsqueda, filtros, detalle y Excel.
 - `foto-perfil.test.mjs`: 1.72, la foto y el nombre de Google se vuelven a leer al abrir la app y al renovar el permiso, sin cambiar de cuenta (antes un equipo podía quedarse con la foto vieja).
@@ -52,4 +55,4 @@ Si se cambian las reglas, se cambia solo `firebase/reglas-firestore.txt`. Al pub
 - `actualizar.test.mjs`: 1.89, una versión nueva entra solo cuando la app no está a la vista y no hay nada a medias, sin logo y volviendo a la misma pantalla; al llegar datos o subir a Drive cambia solo lo distinto, sin borrar lo que se está escribiendo.
 - En `comercial.test.mjs`, desde la 1.88: Gerencia y Líder comercial también usan la solicitud corta.
 - `colaboro-propio.test.mjs`: 1.96, el viaje donde se colabora sale en la lista de viajes con la marca COLABORA y se abre con las mismas pestañas que uno propio; registrar, corregir, recargar, el bloqueo al enviar y volver al viaje propio sin mezclar gastos.
-- `abrir-rapido.test.mjs`: 2.05, la app abre primero la copia guardada (con señal muy débil y sin conexión), la versión nueva se instala por detrás, y `index.html` corresponde a `fuente/src` (si falla, falta correr `python3 fuente/build.py`).
+- `abrir-rapido.test.mjs`: 2.07, la app abre primero la copia guardada (con señal muy débil y sin conexión), la versión nueva se instala por detrás, y `index.html` corresponde a `fuente/src` (si falla, falta correr `python3 fuente/build.py`).
