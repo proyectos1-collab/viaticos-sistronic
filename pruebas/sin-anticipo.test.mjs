@@ -62,7 +62,12 @@ const verTab = (p, x) => p.evaluate(x => { tab = x; render(); return $('#main').
 let vt = await verTab(pa, 'inicio'); t('Ana lo ve en Inicio', /Costo total del proyecto/i.test(vt) && /578\.000/.test(vt) && /Luis Pérez \$ ?38\.000/.test(vt), vt.slice(0, 400)); await shot(pa, '7-ana-inicio');
 vt = await verTab(pa, 'gastos'); t('…en Gastos, con la factura de Luis', /De los colaboradores/i.test(vt) && /Restaurante El Paso/.test(vt) && /FE-991/.test(vt) && /578\.000/.test(vt), vt.slice(0, 500)); await shot(pa, '8-ana-gastos');
 vt = await verTab(pa, 'resumen'); t('…y en Resumen', /578\.000/.test(vt)); await shot(pa, '9-ana-resumen');
-vt = await verTab(pl, 'inicio'); t('a Luis no le sale costo total en lo suyo', !/Costo total/i.test(vt));
+// 2.13: a Sebastián, colaborador, no le salía el total por persona
+await espera(pl, k => { const c = costoVer(propioDe(k)); return c && c.total === 578000; }, K1);
+vt = await verTab(pl, 'inicio'); t('Luis también lo ve en Inicio, por persona, y su saldo no cambia', /Costo total del proyecto/i.test(vt) && /578\.000/.test(vt) && /Usted \$ ?38\.000/.test(vt) && /Ana Prueba \$ ?540\.000/.test(vt) && /-\$ ?38\.000/.test(vt), vt.slice(0, 400)); await shot(pl, '10-luis-inicio-total');
+vt = await verTab(pl, 'gastos'); t('…en Gastos, con lo de Ana', /De los demás/i.test(vt) && /Hotel Cali/.test(vt) && /578\.000/.test(vt), vt.slice(0, 500)); await shot(pl, '11-luis-gastos');
+vt = await verTab(pl, 'resumen'); t('…y en Resumen', /578\.000/.test(vt) && /Ana Prueba/.test(vt), vt.slice(-300)); await shot(pl, '12-luis-resumen');
+t('en lo que envía Luis no va el total de los demás', await pl.evaluate(k => costoDe(propioDe(k)) === null, K1));
 const va = await pa.evaluate(id => { const v = S.viajes.find(x => x.id === id); return { n: v.gastos.length, saldo: indicadores(v).saldo, arch: nombreArchivoViaje(v), carp: carpetaProyecto(v) }; }, V1);
 t('el gasto de Luis no entra en la cuenta de Ana ni en su saldo', va.n === 1 && va.saldo === -540000, JSON.stringify(va));
 t('misma carpeta de Drive; el archivo de Luis lleva su nombre y el de Ana queda igual', va.carp === vl.carp && vl.arch === va.arch + ' - Luis Pérez' && !/Ana/.test(va.arch), va.arch + ' | ' + vl.arch);

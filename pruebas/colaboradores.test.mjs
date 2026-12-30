@@ -73,6 +73,11 @@ await pl.waitForTimeout(500); await shot(pl, '5-luis-despues');
 await pa.waitForFunction(id => { const v = viaje(); return v && v.gastos.some(g => g.id === id && g.foto); }, gid, { timeout: 20000 }).catch(() => {});
 const ga = await pa.evaluate(id => { const g = viaje().gastos.find(x => x.id === id); return g && { por: g.por, valor: g.valor, foto: g.foto }; }, gid);
 t('el gasto llegó al viaje de Ana, marcado "registró Luis", con foto', ga && ga.por === LUIS && ga.valor === 38000 && ga.foto, JSON.stringify(ga));
+// 2.13: con anticipo todo va en la legalización de Ana, pero los dos ven cuánto registró cada persona (también quien va en $0)
+const ini = async p => { await p.evaluate(() => { tab = 'inicio'; render(); }); return (await p.evaluate(() => $('#main').innerText)).replace(/\s+/g, ' '); };
+let ct = await ini(pa); t('Ana ve el total por persona', /Costo total del proyecto/i.test(ct) && /Usted \$ ?540\.000 · luis[^$]*\$ ?38\.000/i.test(ct) && /578\.000/.test(ct), ct.slice(0, 500)); await shot(pa, '3b-ana-total');
+await pl.waitForTimeout(1500); await pl.evaluate(k => colabVer(k), K); ct = await ini(pl); t('Luis ve el mismo total por persona', /Costo total del proyecto/i.test(ct) && /Usted \$ ?38\.000 · Ana Prueba \$ ?540\.000/.test(ct) && /578\.000/.test(ct), ct.slice(0, 500)); await shot(pl, '3c-luis-total');
+t('el Excel y la ficha de Ana no cambian', await pa.evaluate(() => costoDe(viaje()) === null));
 t('la foto quedó en el equipo de Ana', await pa.evaluate(async id => !!(await DB.get('foto:' + id)), gid));
 await pa.evaluate(() => { tab = 'gastos'; render(); }); await shot(pa, '6-ana-gastos');
 t('la lista de Ana dice quién lo registró', await pa.evaluate(() => /👥 luis/i.test(document.body.innerText)));
