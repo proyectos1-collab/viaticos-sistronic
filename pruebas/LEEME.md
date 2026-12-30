@@ -55,3 +55,4 @@ Si se cambian las reglas, se cambia solo `firebase/reglas-firestore.txt`. Al pub
 - `actualizar.test.mjs`: 1.89, una versión nueva entra solo cuando la app no está a la vista y no hay nada a medias, sin logo y volviendo a la misma pantalla; al llegar datos o subir a Drive cambia solo lo distinto, sin borrar lo que se está escribiendo.
 - En `comercial.test.mjs`, desde la 1.88: Gerencia y Líder comercial también usan la solicitud corta.
 - `colaboro-propio.test.mjs`: 1.96, el viaje donde se colabora sale en la lista de viajes con la marca COLABORA y se abre con las mismas pestañas que uno propio; registrar, corregir, recargar, el bloqueo al enviar y volver al viaje propio sin mezclar gastos.
+- `asignar-colabora.test.mjs`: 2.08, al asignar un tiquete o una cuenta de cobro salen también los viajes donde la persona colabora; el gasto le llega al responsable, no se puede asignar dos veces y, si el viaje ya se envió, no se deja.

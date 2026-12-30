@@ -6229,7 +6229,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '2.06 (30/12/2026)';
+const APP_VERSION = '2.08 (30/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -6772,8 +6772,8 @@ async function histEjecutar() {
         const kf = facLlave(g);
         if (kf) { const s = await M.getDocFromServer(M.doc(db, 'facturas', kf)); const r = s.exists() ? s.data() : null; if (r && r.estado === 'asignada' && (r.gid ? r.gid === g.id : r.email === e)) await M.setDoc(M.doc(db, 'facturas', kf), { ...r, estado: 'liberada', fecha: new Date().toISOString() }); }
         const nf = normFact(g.factura).toUpperCase();
-        if (g.cck) { const s = await M.getDocFromServer(M.doc(db, 'tiquetes', g.cck)); const r = s.exists() ? s.data() : null; if (r && r.email === e && r.estado === 'asignado') await M.setDoc(M.doc(db, 'tiquetes', g.cck), { ...r, estado: 'liberado', fecha: new Date().toISOString() }); }
-        if (nf.length >= 4) { const s = await M.getDocFromServer(M.doc(db, 'tiquetes', 'F_' + nf)); const r = s.exists() ? s.data() : null; if (r && r.email === e && r.estado === 'asignado') await M.setDoc(M.doc(db, 'tiquetes', 'F_' + nf), { ...r, estado: 'liberado', fecha: new Date().toISOString() }); }
+        if (g.cck) { const s = await M.getDocFromServer(M.doc(db, 'tiquetes', g.cck)); const r = s.exists() ? s.data() : null; if (r && (r.email === e || (g.por && r.email === g.por)) && r.estado === 'asignado') await M.setDoc(M.doc(db, 'tiquetes', g.cck), { ...r, estado: 'liberado', fecha: new Date().toISOString() }); }
+        if (nf.length >= 4) { const s = await M.getDocFromServer(M.doc(db, 'tiquetes', 'F_' + nf)); const r = s.exists() ? s.data() : null; if (r && (r.email === e || (g.por && r.email === g.por)) && r.estado === 'asignado') await M.setDoc(M.doc(db, 'tiquetes', 'F_' + nf), { ...r, estado: 'liberado', fecha: new Date().toISOString() }); }
       } catch (er) { mal++; console.warn('liberar factura', er); }
     }
     // 2.02: resúmenes que escribe la app de cada persona (Anticipos por persona y Gastos por OS): se ajustan aquí para no esperar a que la abra
@@ -7932,6 +7932,20 @@ async function colabGuardar(g, otro) {
   toast((g._nuevo ? 'Gasto registrado' : 'Gasto actualizado') + ' en el viaje de ' + nombreDe(d));
   if (otro) { const base = { fecha: g.fecha, concepto: g.concepto, pagadoPor: g.pagadoPor }; abrirGasto(); Object.assign(editando, base); pintarGasto(); }
   else cerrarSheet();
+}
+/* 2.08: deja un gasto ya armado (tiquete o cuenta de cobro del correo) en el viaje donde se colabora, igual que si lo registrara a mano.
+   Si algo falla lanza un error con el motivo y el gasto queda sin asignar. */
+async function colabPoner(k, g, src) {
+  if (!CO.lista[k]) throw new Error('ya no es colaborador de ese viaje');
+  if (!fbListo()) throw new Error('sin conexión con la base central. Intente de nuevo en un momento');
+  const M = FBX.M, yo = correoActual(), f = src ? await colabAjustarFoto(src) : '', ahora = Date.now(), limpio = gastoLimpio(g);
+  const a = { por: yo, nombre: (perfil() || {}).nombre || '', mod: ahora, j: JSON.stringify(limpio), foto: !!f, fv: f ? ahora : 0, x: false };
+  try {
+    if (f) await conTopeE(M.setDoc(M.doc(FBX.db, 'colab', k, 'fotos', g.id), { por: yo, src: f }), 20000);
+    await conTopeE(M.setDoc(M.doc(FBX.db, 'colab', k, 'gastos', g.id), a), 12000);
+  } catch (e) { throw e && e.code === 'permission-denied' ? new Error('el responsable ya envió la legalización o lo quitó como colaborador') : e; }
+  if (f) await DB.set('foto:' + g.id, f);
+  CO.mias[k] = { ...(CO.mias[k] || {}), [g.id]: a }; propiosRevisar();
 }
 async function colabBorrar(g) {
   const k = CO.k, M = FBX.M, yo = correoActual();
@@ -11760,12 +11774,12 @@ function tqYaExiste(d, msgId) {
   if (d.factura) { // con factura: solo es repetido si es la misma factura (una aerolínea y una agencia pueden facturar el mismo tiquete por separado)
     const f = normFact(d.factura);
     for (const x of tqTodos()) if (x.msg === msgId || normFact(x.g.factura) === f) return true;
-    for (const v of S.viajes) for (const g of v.gastos) if (normFact(g.factura) === f && (!d.nit || !g.nit || soloDig(g.nit) === d.nit)) return true;
+    for (const v of tqViajes()) for (const g of v.gastos) if (normFact(g.factura) === f && (!d.nit || !g.nit || soloDig(g.nit) === d.nit)) return true;
     return false;
   }
   const nums = [...d.numero.split(','), d.reserva].map(normFact).filter(x => x.length >= 5);
   for (const x of tqTodos()) { if (x.msg === msgId) return true; if (nums.some(k => k === normFact(x.reserva) || String(x.numero || '').split(',').map(normFact).includes(k))) return true; }
-  for (const v of S.viajes) for (const g of v.gastos) {
+  for (const v of tqViajes()) for (const g of v.gastos) {
     if (g.tq && (S.tiquetes || {})[g.tq] && S.tiquetes[g.tq].msg === msgId) return true;
     const gf = normFact(g.factura), go = normFact(g.obs);
     if (nums.some(k => k === gf || (go && go.includes(k)))) return true;
@@ -11839,16 +11853,37 @@ async function tqBuscar(manual) {
     if (e.status === 403 && /scope|insufficient|permission/i.test(e.message || '')) { GW.ls('scope', (GW.ls('scope') || '').replace(GMAIL_RO, '')); TQ.error = 'Falta el permiso para leer el correo. Toque "Permitir" otra vez.'; }
     else TQ.error = e.message || 'No se pudo revisar el correo';
   } finally { TQ.corriendo = false; TQ.msg = ''; }
-  try { if (await tqRevisarOtros(tqTodos().filter(x => x.estado === 'pendiente' || x.estado === 'otraCuenta'))) revisados++; } catch (e) { console.warn(e); }
+  try { if (await tqLiberados(tqTodos())) revisados++; if (await tqRevisarOtros(tqTodos().filter(x => x.estado === 'pendiente' || x.estado === 'otraCuenta'))) revisados++; } catch (e) { console.warn(e); }
   if (revisados) await guardar();
   if (TQ.revividos && !nuevos) toast(`${TQ.revividos === 1 ? '1 tiquete volvió' : TQ.revividos + ' tiquetes volvieron'} a Por asignar (su gasto se había borrado del viaje)`, 5000);
   if (nuevos) toast(`✈️ ${nuevos === 1 ? 'Llegó 1 tiquete aéreo' : `Llegaron ${nuevos} tiquetes aéreos`}: solo falta asignarlo${nuevos === 1 ? '' : 's'} al viaje`, 5000);
   else if (manual && !TQ.error && !TQ.revividos) toast(TQ.faltan ? `Faltan ${TQ.faltan} correos por leer: toque Buscar tiquetes otra vez` : (TQ.enCorreo && TQ.enCorreo.length ? `No hay tiquetes nuevos; ${TQ.enCorreo.length === 1 ? '1 ya estaba asignado' : TQ.enCorreo.length + ' ya estaban asignados'} (vea abajo)` : 'No hay tiquetes nuevos en su correo'), 5000);
   if (!hojaAbierta() && !escribiendo()) render(); else { pintarTQ(); pintarAvisosBtn(); }
 }
+/* 2.08 (pedido de Andres): los viajes donde la persona colabora también salen al asignar tiquetes y cuentas de cobro.
+   El viaje ajeno (colabViaje, con _colab) no está en S.viajes: el gasto se guarda en colab/{k}/gastos y la app del responsable lo pasa a su
+   viaje. Si ahí cada uno legaliza lo suyo, pasa al viaje propio de la persona, como cualquier gasto registrado a mano. */
+const tqViajes = () => [...S.viajes, ...colabDeOtros().map(d => colabViaje(d._id))];
+const tqViajeVal = v => v._colab ? 'co:' + v._colab : v.id;
+const tqViajeDe = x => /^co:/.test(x || '') ? (CO.lista[x.slice(3)] ? colabViaje(x.slice(3)) : null) : S.viajes.find(v => v.id === x);
+const tqNomViaje = v => nomViaje(v) + (v._colab ? ', de ' + nombreDe(CO.lista[v._colab]) : '');
+function tqMarcar(tq, v) {
+  tq.estado = 'asignado'; tq.viaje = v.id; tq.asignado = tq.asignado || new Date().toISOString();
+  const k = v._colab || v.deColab; if (k) { tq.colab = k; tq.colabNom = nomViaje(v); } else { delete tq.colab; delete tq.colabNom; }
+}
+function tqSoltar(tq) { tq.estado = 'pendiente'; for (const c of ['viaje', 'asignado', 'colab', 'colabNom']) delete tq[c]; }
+// Asignado en un viaje ajeno que todavía no ha cargado, o del que la persona ya salió: el gasto sigue allá, no se vuelve a ofrecer
+const tqEnAjeno = tq => tq.estado === 'asignado' && tq.colab && !propioDe(tq.colab) && !(CO.lista[tq.colab] && CO.miasOk[tq.colab]) ? { id: tq.viaje, cliente: tq.colabNom || '', gastos: [] } : null;
+// Si el administrador eliminó ese viaje, el registro quedó libre: vuelve a Por asignar
+async function tqLiberados(lista) {
+  let n = 0;
+  for (const tq of lista) { if (!tqEnAjeno(tq) || CO.lista[tq.colab]) continue; const r = await tqRegLeer(tq); if (r && (r.estado === 'liberado' || r.email !== correoActual())) { tqSoltar(tq); n++; } }
+  return n;
+}
+const tqFilaViaje = (v, act, id, sug) => `<button class="item" data-act="${act}" ${id ? `data-id="${esc(id)}" ` : ''}data-v="${esc(tqViajeVal(v))}"><span class="t">${esc(tituloViaje(v))}</span><span class="a">${sug ? '<span class="chip st-LEGALIZADO">Sugerido</span>' : ''}</span><span class="s"${v._colab ? ' style="grid-column:1/-1"' : ''}>${esc(subViaje(v))}${sug ? ' · ' + sug : ''}</span>${v._colab ? `<span class="s" style="grid-column:1/-1;margin-top:3px"><span class="chip st-SIS">👥 Colabora</span> <span style="margin-left:4px">Responsable: ${esc(nombreDe(CO.lista[v._colab]))}</span></span>` : ''}</button>`;
 function tqSugeridos(tq) {
   const f = parseISO(tq.ida || tq.g.fecha), dia = 864e5;
-  return S.viajes.filter(v => !viajeBloqueado(v)).map(v => {
+  return tqViajes().filter(v => !viajeBloqueado(v)).map(v => {
     const a = parseISO(v.inicio), b = parseISO(v.fin || v.inicio); let dist = 999;
     if (f && a && b) dist = f < a ? (a - f) / dia : f > b ? (f - b) / dia : 0;
     return { v, dist };
@@ -11857,11 +11892,11 @@ function tqSugeridos(tq) {
 // ¿Este tiquete ya está como gasto en algún viaje? (el mismo gasto, o la misma factura del mismo emisor)
 function tqDondeEsta(tq) {
   const f = normFact(tq.g.factura), nit = soloDig(tq.g.nit);
-  for (const v of S.viajes) for (const g of v.gastos) {
+  for (const v of tqViajes()) for (const g of v.gastos) {
     if (g.id === tq.g.id || (g.tq && g.tq === tq.id)) return v;
     if (f && f.length >= 4 && normFact(g.factura) === f && (!nit || !soloDig(g.nit) || soloDig(g.nit) === nit)) return v;
   }
-  return null;
+  return tqEnAjeno(tq);
 }
 // Al buscar otra vez: los tiquetes asignados cuyo gasto se borró del viaje vuelven a "Por asignar" (solo facturas electrónicas)
 /* v100: registro de tiquetes en Firebase (colección "tiquetes", llave NIT_factura), para que un tiquete asignado en una cuenta
@@ -11905,14 +11940,14 @@ async function tqRevisarOtros(lista) {
 }
 function tqRevivir() {
   let n = 0;
-  for (const tq of tqTodos()) if (tq.estado === 'asignado' && !tqDondeEsta(tq) && tqProbable(tq.asunto, tq.de)) { tq.estado = 'pendiente'; delete tq.viaje; delete tq.asignado; tqRegEscribir(tq, 'liberado'); n++; }
+  for (const tq of tqTodos()) if (tq.estado === 'asignado' && !tqDondeEsta(tq) && tqProbable(tq.asunto, tq.de)) { tqSoltar(tq); tqRegEscribir(tq, 'liberado'); n++; }
   return n;
 }
 function tqYaAsignado(tq) {
   if (tq.estado === 'otraCuenta') { cerrarSheet(); render(); toast(`Este tiquete ya lo asignó ${quienTq(tq.otro)} en su cuenta${tq.otro && tq.otro.viaje ? ' (' + tq.otro.viaje + ')' : ''}. No se puede asignar otra vez.`, 6000); return true; }
   const v = tqDondeEsta(tq); if (!v) return false;
-  if (tq.estado !== 'asignado') { tq.estado = 'asignado'; tq.viaje = v.id; tq.asignado = tq.asignado || new Date().toISOString(); guardar(); }
-  cerrarSheet(); render(); toast(`Este tiquete ya fue asignado a ${nomViaje(v)}. No se puede asignar otra vez.`, 5000);
+  if (tq.estado !== 'asignado') { tqMarcar(tq, v); guardar(); }
+  cerrarSheet(); render(); toast(`Este tiquete ya fue asignado a ${tqNomViaje(v)}. No se puede asignar otra vez.`, 5000);
   return true;
 }
 function tqElegirViaje(id) {
@@ -11921,14 +11956,16 @@ function tqElegirViaje(id) {
   const l = tqSugeridos(tq);
   $('#sheet').innerHTML = `<div class="sheet-back" data-close="1"><div class="sheet anim"><div class="sheet-head"><h3>¿A qué viaje va este tiquete?</h3><button class="x" data-close="1" aria-label="Cerrar">×</button></div>
     <p class="hint">✈️ ${esc(tq.g.proveedor)} · ${esc(tq.ruta || tq.g.desc)}${tq.ida ? ' · ida ' + fmtFecha(tq.ida) : ''} · <b class="num">${fmtCOP(tq.g.valor)}</b></p>
-    ${l.length ? `<div class="list">${l.map(({ v, dist }, i) => `<button class="item" data-act="tq-a-viaje" data-id="${esc(id)}" data-v="${esc(v.id)}"><span class="t">${esc(tituloViaje(v))}</span><span class="a">${i === 0 && dist <= 3 ? '<span class="chip st-LEGALIZADO">Sugerido</span>' : ''}</span><span class="s">${esc(subViaje(v))}${i === 0 && dist <= 3 ? ' · coincide con la fecha del vuelo' : ''}</span></button>`).join('')}</div>` : '<div class="empty">No tiene viajes abiertos. Cree uno nuevo y vuelva a asignar el tiquete.</div>'}
+    ${l.length ? `<div class="list">${l.map(({ v, dist }, i) => `${tqFilaViaje(v, 'tq-a-viaje', id, i === 0 && dist <= 3 ? 'coincide con la fecha del vuelo' : '')}`).join('')}</div>` : '<div class="empty">No tiene viajes abiertos. Cree uno nuevo y vuelva a asignar el tiquete.</div>'}
     <div class="row" style="margin-top:12px"><button class="btn" data-act="new-trip">➕ Crear un viaje nuevo</button></div>
     <p class="hint">Los viajes ya enviados a revisión o aprobados no aparecen.</p>
   </div></div>`;
 }
-async function tqAsignar(id, vid) {
-  const tq = (S.tiquetes || {})[id], v = S.viajes.find(x => x.id === vid);
-  if (!tq || !v) return;
+let tqAsignando = false;
+async function tqAsignar(id, vid) { if (tqAsignando) return; tqAsignando = true; try { await tqAsignar0(id, vid); } finally { tqAsignando = false; } }
+async function tqAsignar0(id, vid) {
+  const tq = (S.tiquetes || {})[id], v = tqViajeDe(vid);
+  if (!tq) return; if (!v) { toast('Ese viaje ya no está disponible: escoja otro'); return; }
   if (viajeBloqueado(v)) { toast('Ese viaje ya se envió a revisión: escoja otro'); return; }
   if (tqYaAsignado(tq)) return;
   { const r = await tqRegLeer(tq); if (r && r.estado === 'asignado' && r.email && r.email !== correoActual()) { tq.estado = 'otraCuenta'; tq.otro = { email: r.email, nombre: r.nombre || '', viaje: r.viaje || '' }; await guardar(); tqYaAsignado(tq); return; } }
@@ -11937,13 +11974,14 @@ async function tqAsignar(id, vid) {
   if (!src && tq.pdf && GW.valido() && tqPermiso()) { // registrado en otro celular: se vuelve a traer el PDF del correo
     try { toast('Trayendo el PDF del tiquete…'); const c = await tqCorreo(tq.msg); if (c.pdfB64) src = (await pdfAImagen(new Blob([b64Bytes(c.pdfB64)], { type: 'application/pdf' }))).src; } catch (e) { console.warn(e); }
   }
-  if (src) { await DB.set('foto:' + g.id, src); g.foto = true; g.fotoV = Date.now(); (await metaSync()).fv[g.id] = g.fotoV; g.soporte = 'Sí'; }
+  if (src) { await DB.set('foto:' + g.id, src); g.foto = true; g.fotoV = Date.now(); if (!v._colab) (await metaSync()).fv[g.id] = g.fotoV; g.soporte = 'Sí'; }
   if (esServ(v) && !g.os && v.os) g.os = v.os;
-  v.gastos.push(g);
+  if (v._colab) { try { await colabPoner(v._colab, g, src); } catch (e) { toast('No se pudo asignar: ' + ((e && e.message) || e), 5000); return; } }
+  else v.gastos.push(g);
   try { registrarProveedor(g, g.nit ? { nit: g.nit, razon: g.razon || g.proveedor, tipoId: '31', tipo: 'Empresa' } : null); } catch (e) { console.error(e); }
-  tq.estado = 'asignado'; tq.viaje = v.id; tq.asignado = new Date().toISOString(); tqRegEscribir(tq, 'asignado', v);
+  tqMarcar(tq, v); tqRegEscribir(tq, 'asignado', v);
   await guardar(); cerrarSheet(); render();
-  toast(`✔ Tiquete agregado a ${nomViaje(v)} como pagado por Sistronic`, 4000);
+  toast(`✔ Tiquete agregado a ${tqNomViaje(v)} como pagado por Sistronic`, 4000);
 }
 async function tqEstado(id, est) {
   const tq = (S.tiquetes || {})[id]; if (!tq) return;
@@ -11967,7 +12005,7 @@ function vTqItem(x) {
     <div class="tq-m"><span class="chip st-SIS">Pagado por Sistronic</span>${x.numero ? `<span class="hint" style="margin:0">Tiquete ${esc(x.numero)}</span>` : ''}${x.pdf ? '<span class="hint" style="margin:0">📎 PDF</span>' : ''}</div>
     ${x.estado === 'pendiente' ? `<div class="row"><button class="btn primary" data-act="tq-asignar" data-id="${esc(x.id)}">Asignar a viaje</button><button class="btn" data-act="tq-correo" data-id="${esc(x.id)}">Ver correo</button><button class="btn" data-act="tq-descartar" data-id="${esc(x.id)}">No es de trabajo</button></div>`
       : x.estado === 'otraCuenta' ? `<p class="hint" style="margin:6px 0 0">🔒 <b>Ya asignado en otra cuenta</b> por ${esc(quienTq(x.otro))}${x.otro && x.otro.viaje ? ' · ' + esc(x.otro.viaje) : ''}</p><div class="row"><button class="btn" data-act="tq-asignar" data-id="${esc(x.id)}">Asignar a viaje</button><button class="btn" data-act="tq-correo" data-id="${esc(x.id)}">Ver correo</button></div>`
-      : x.estado === 'asignado' ? (() => { const vv = tqDondeEsta(x) || v; return `<p class="hint" style="margin:6px 0 0">🔒 <b>Ya asignado</b> a ${esc(vv ? nomViaje(vv) : 'un viaje')}${x.asignado ? ' · ' + fechaCorta(x.asignado) : ''}</p>${x.conflicto && vv ? `<div class="note" style="margin-top:8px">⚠ <b>Este tiquete también lo asignó ${esc(quienTq(x.conflicto))}</b>${x.conflicto.viaje ? ' en ' + esc(x.conflicto.viaje) : ''}, y lo hizo primero. Borre este gasto de ${esc(nomViaje(vv))} para no legalizarlo dos veces.</div>` : ''}<div class="row"><button class="btn" data-act="tq-asignar" data-id="${esc(x.id)}">Asignar a viaje</button><button class="btn" data-act="tq-correo" data-id="${esc(x.id)}">Ver correo</button></div>`; })()
+      : x.estado === 'asignado' ? (() => { const vv = tqDondeEsta(x) || v; return `<p class="hint" style="margin:6px 0 0">🔒 <b>Ya asignado</b> a ${esc(vv ? tqNomViaje(vv) : 'un viaje')}${x.asignado ? ' · ' + fechaCorta(x.asignado) : ''}</p>${x.conflicto && vv ? `<div class="note" style="margin-top:8px">⚠ <b>Este tiquete también lo asignó ${esc(quienTq(x.conflicto))}</b>${x.conflicto.viaje ? ' en ' + esc(x.conflicto.viaje) : ''}, y lo hizo primero. Borre este gasto de ${esc(nomViaje(vv))} para no legalizarlo dos veces.</div>` : ''}<div class="row"><button class="btn" data-act="tq-asignar" data-id="${esc(x.id)}">Asignar a viaje</button><button class="btn" data-act="tq-correo" data-id="${esc(x.id)}">Ver correo</button></div>`; })()
       : `<div class="row"><span class="hint" style="margin:0;flex:1">Descartado</span><button class="btn" data-act="tq-recuperar" data-id="${esc(x.id)}">Recuperar</button></div>`}
   </div>`;
 }
@@ -12030,11 +12068,11 @@ const ccPendientes = () => S ? ccUnicas(ccTodos()).filter(x => x.estado === 'pen
 const ccUlt = () => { try { return Number(localStorage.getItem('cc:ult:' + correoActual()) || 0); } catch { return 0; } };
 // ¿Ya está como gasto en algún viaje? (el mismo gasto, o la misma persona, fecha y valor aunque se haya registrado a mano)
 function ccDondeEsta(x) {
-  for (const v of S.viajes) for (const g of v.gastos) {
+  for (const v of tqViajes()) for (const g of v.gastos) {
     if (g.id === x.g.id || (g.cc && g.cc === x.id)) return v;
     if (x.llave && (g.cck === x.llave || ccLlave(g) === x.llave)) return v;
   }
-  return null;
+  return tqEnAjeno(x);
 }
 const ccTipoAdj = (nombre, mime) => {
   const n = String(nombre || '').toLowerCase(), m = String(mime || '').toLowerCase();
@@ -12136,7 +12174,7 @@ async function ccProcesar(id, diag) {
     const llave = ccLlave(g); g.cck = llave;
     if (ccTodos().some(x => x.llave === llave)) { rep++; continue; }
     const x = { id: xid, tipo: 'cc', msg: id, hilo: c.hilo, asunto: c.asunto.slice(0, 200), de: c.de.slice(0, 120), recibido: c.fecha, creado: new Date().toISOString(), estado: 'pendiente', llave, tipoId: d.tipoId, adj: d.a ? d.a.nombre : '', adjTipo: d.a ? d.a.tipo : '', g };
-    const v = ccDondeEsta(x); if (v) { x.estado = 'asignado'; x.viaje = v.id; rep++; } // ya la había registrado a mano
+    const v = ccDondeEsta(x); if (v) { tqMarcar(x, v); rep++; } // ya la había registrado a mano
     else { const src = await ccImagen(d.a); if (src) await DB.set('foto:' + gid, src); n++; }
     (S.tiquetes = S.tiquetes || {})[xid] = x;
   }
@@ -12146,7 +12184,7 @@ async function ccProcesar(id, diag) {
 // Las asignadas cuyo gasto se borró del viaje vuelven a "Por asignar" y quedan libres para otras cuentas
 function ccRevivir() {
   let n = 0;
-  for (const x of ccTodos()) if (x.estado === 'asignado' && !ccDondeEsta(x)) { x.estado = 'pendiente'; delete x.viaje; delete x.asignado; tqRegEscribir(x, 'liberado'); n++; }
+  for (const x of ccTodos()) if (x.estado === 'asignado' && !ccDondeEsta(x)) { tqSoltar(x); tqRegEscribir(x, 'liberado'); n++; }
   return n;
 }
 function pintarCC() { const el = $('#cc-estado'); if (el) el.innerHTML = vCcEstado(); }
@@ -12182,7 +12220,7 @@ async function ccBuscar() {
     if (e.status === 403 && /scope|insufficient|permission/i.test(e.message || '')) { GW.ls('scope', (GW.ls('scope') || '').replace(GMAIL_RO, '')); CC.error = 'Falta el permiso para leer el correo. Toque "Permitir" otra vez.'; }
     else CC.error = e.message || 'No se pudo revisar el correo';
   } finally { CC.corriendo = false; CC.msg = ''; }
-  try { cambio += await tqRevisarOtros(ccTodos().filter(x => x.estado === 'pendiente' || x.estado === 'otraCuenta')); } catch (e) { console.warn(e); }
+  try { cambio += await tqLiberados(ccTodos()); cambio += await tqRevisarOtros(ccTodos().filter(x => x.estado === 'pendiente' || x.estado === 'otraCuenta')); } catch (e) { console.warn(e); }
   if (cambio) await guardar();
   if (nuevas) toast(`🧾 ${nuevas === 1 ? 'Se encontró 1 cuenta de cobro' : `Se encontraron ${nuevas} cuentas de cobro`}: falta asignarla${nuevas === 1 ? '' : 's'} al viaje`, 5000);
   else if (!CC.error) toast(CC.faltan ? `Faltan ${CC.faltan} correos por leer: toque Buscar otra vez` : 'No hay cuentas de cobro nuevas en su correo', 5000);
@@ -12191,8 +12229,8 @@ async function ccBuscar() {
 function ccYaAsignada(x) {
   if (x.estado === 'otraCuenta') { cerrarSheet(); render(); toast(`Esta cuenta de cobro ya la asignó ${quienTq(x.otro)}${x.otro && x.otro.viaje ? ' (' + x.otro.viaje + ')' : ''}. No se puede asignar otra vez.`, 6000); return true; }
   const v = ccDondeEsta(x); if (!v) return false;
-  if (x.estado !== 'asignado') { x.estado = 'asignado'; x.viaje = v.id; x.asignado = x.asignado || new Date().toISOString(); guardar(); }
-  cerrarSheet(); render(); toast(`Esta cuenta de cobro ya está en ${nomViaje(v)}. No se puede asignar otra vez.`, 5000);
+  if (x.estado !== 'asignado') { tqMarcar(x, v); guardar(); }
+  cerrarSheet(); render(); toast(`Esta cuenta de cobro ya está en ${tqNomViaje(v)}. No se puede asignar otra vez.`, 5000);
   return true;
 }
 function ccElegir(id) {
@@ -12205,17 +12243,17 @@ function ccPintarHoja(anim) {
   $('#sheet').innerHTML = `<div class="sheet-back" data-close="1"><div class="sheet ${anim ? 'anim' : ''}"><div class="sheet-head"><h3>Asignar cuenta de cobro</h3><button class="x" data-close="1" aria-label="Cerrar">×</button></div>
     <p class="hint">🧾 ${esc(x.g.proveedor)} · ${esc(x.g.desc)} · ${fmtFecha(x.g.fecha)} · <b class="num">${fmtCOP(x.g.valor)}</b></p>
     <div class="field"><span>¿Quién la pagó?</span><div class="seg" role="group">${[['Empleado', 'Yo (Empleado)'], ['Sistronic', 'Sistronic']].map(([k, t]) => `<button type="button" data-act="cc-pago" data-v="${k}" aria-pressed="${p === k}">${t}</button>`).join('')}</div></div>
-    <p class="hint">${p === 'Empleado' ? 'Se descuenta de su anticipo, como cualquier gasto suyo.' : p === 'Sistronic' ? 'Queda registrada en el viaje, sin descontarse de su anticipo.' : 'Si la pagó usted, se descuenta de su anticipo. Si la pagó Sistronic, solo queda registrada en el viaje.'}</p>
+    <p class="hint">${p === 'Empleado' ? 'Se descuenta de su anticipo, como cualquier gasto suyo.' + (l.some(x => x.v._colab) ? ' En un viaje donde colabora se legaliza igual que lo demás que usted registre allí.' : '') : p === 'Sistronic' ? 'Queda registrada en el viaje, sin descontarse de su anticipo.' : 'Si la pagó usted, se descuenta de su anticipo. Si la pagó Sistronic, solo queda registrada en el viaje.'}</p>
     <div class="field"><span>¿A qué viaje va?</span></div>
-    ${l.length ? `<div class="list">${l.map(({ v }, i) => `<button class="item" data-act="cc-a-viaje" data-v="${esc(v.id)}"><span class="t">${esc(tituloViaje(v))}</span><span class="a">${sug(i) ? '<span class="chip st-LEGALIZADO">Sugerido</span>' : ''}</span><span class="s">${esc(subViaje(v))}${sug(i) ? ' · coincide con la fecha' : ''}</span></button>`).join('')}</div>` : '<div class="empty">No tiene viajes abiertos. Cree uno nuevo y vuelva a asignar la cuenta de cobro.</div>'}
+    ${l.length ? `<div class="list">${l.map(({ v }, i) => `${tqFilaViaje(v, 'cc-a-viaje', '', sug(i) ? 'coincide con la fecha' : '')}`).join('')}</div>` : '<div class="empty">No tiene viajes abiertos. Cree uno nuevo y vuelva a asignar la cuenta de cobro.</div>'}
     <div class="row" style="margin-top:12px"><button class="btn" data-act="new-trip">➕ Crear un viaje nuevo</button></div>
     <p class="hint">Los viajes ya enviados a revisión o aprobados no aparecen.</p>
   </div></div>`;
 }
 let ccAsignando = false;
 async function ccAsignar(vid) {
-  const x = (S.tiquetes || {})[CCA && CCA.id], v = S.viajes.find(y => y.id === vid);
-  if (!x || !v || ccAsignando) return;
+  const x = (S.tiquetes || {})[CCA && CCA.id], v = tqViajeDe(vid);
+  if (!x || ccAsignando) return; if (!v) { toast('Ese viaje ya no está disponible: escoja otro'); return; }
   if (!CCA.pago) { toast('Primero escoja quién la pagó: usted o Sistronic'); return; }
   if (viajeBloqueado(v)) { toast('Ese viaje ya se envió a revisión: escoja otro'); return; }
   if (ccYaAsignada(x)) return;
@@ -12227,13 +12265,14 @@ async function ccAsignar(vid) {
     if (!src && x.adj && x.adjTipo !== 'word' && GW.valido() && tqPermiso()) { // se buscó en otro equipo: se vuelve a traer del correo
       try { toast('Trayendo el soporte del correo…'); const c = await ccCorreo(x.msg); src = await ccImagen(c.adj.find(a => a.nombre === x.adj)); } catch (e) { console.warn(e); }
     }
-    if (src) { await DB.set('foto:' + g.id, src); g.foto = true; g.fotoV = Date.now(); (await metaSync()).fv[g.id] = g.fotoV; g.soporte = 'Sí'; }
+    if (src) { await DB.set('foto:' + g.id, src); g.foto = true; g.fotoV = Date.now(); if (!v._colab) (await metaSync()).fv[g.id] = g.fotoV; g.soporte = 'Sí'; }
     if (esServ(v)) { if (!g.os && v.os) g.os = v.os; } else delete g.os;
-    v.gastos.push(g);
+    if (v._colab) { try { await colabPoner(v._colab, g, src); } catch (e) { toast('No se pudo asignar: ' + ((e && e.message) || e), 5000); return; } }
+    else v.gastos.push(g);
     try { registrarProveedor(g, g.nit ? terceroDeIA({ tipo_documento: x.tipoId || 'CC', numero_documento: g.nit, razon_social: g.razon, persona: x.tipoId === 'NIT' ? '' : 'natural' }, '', g.proveedor) : null); } catch (e) { console.error(e); }
-    x.estado = 'asignado'; x.viaje = v.id; x.asignado = new Date().toISOString(); x.pago = pago; tqRegEscribir(x, 'asignado', v);
+    tqMarcar(x, v); x.pago = pago; tqRegEscribir(x, 'asignado', v);
     recalcAnticipos(); await guardar(); CCA = null; cerrarSheet(); render();
-    toast(`✔ Cuenta de cobro agregada a ${nomViaje(v)} como pagada por ${pago === 'Sistronic' ? 'Sistronic' : 'usted'}${src ? '' : '. Falta la foto del soporte: ábrala en Gastos y agréguela'}`, src ? 4000 : 7000);
+    toast(`✔ Cuenta de cobro agregada a ${tqNomViaje(v)} como pagada por ${pago === 'Sistronic' ? 'Sistronic' : 'usted'}${src ? '' : '. Falta la foto del soporte: ábrala en Gastos y agréguela'}`, src ? 4000 : 7000);
   } finally { ccAsignando = false; }
 }
 function vCcEstado() {
@@ -12251,7 +12290,7 @@ function vCcItem(x) {
     <div class="tq-m"><span class="hint" style="margin:0">Cuenta de cobro ${x.g.factura ? 'N° ' + esc(x.g.factura) : 'sin número'}</span>${x.adjTipo ? `<span class="hint" style="margin:0">📎 ${{ pdf: 'PDF', img: 'Foto', word: 'Word (hay que agregar la foto)' }[x.adjTipo] || ''}</span>` : ''}</div>
     ${x.estado === 'pendiente' ? `<div class="row"><button class="btn primary" data-act="cc-asignar" data-id="${id}">Asignar a viaje</button>${correo}<button class="btn" data-act="tq-descartar" data-id="${id}">No es de trabajo</button></div>`
       : x.estado === 'otraCuenta' ? `<p class="hint" style="margin:6px 0 0">🔒 <b>Ya asignada en otra cuenta</b> por ${esc(quienTq(x.otro))}${x.otro && x.otro.viaje ? ' · ' + esc(x.otro.viaje) : ''}</p><div class="row">${correo}</div>`
-      : x.estado === 'asignado' ? `<p class="hint" style="margin:6px 0 0">🔒 <b>Ya asignada</b> a ${esc(vv ? nomViaje(vv) : 'un viaje')}${x.pago ? ` · pagada por ${x.pago === 'Sistronic' ? 'Sistronic' : 'usted'}` : ''}</p><div class="row">${correo}</div>`
+      : x.estado === 'asignado' ? `<p class="hint" style="margin:6px 0 0">🔒 <b>Ya asignada</b> a ${esc(vv ? tqNomViaje(vv) : 'un viaje')}${x.pago ? ` · pagada por ${x.pago === 'Sistronic' ? 'Sistronic' : 'usted'}` : ''}</p><div class="row">${correo}</div>`
       : `<div class="row"><span class="hint" style="margin:0;flex:1">Descartada</span><button class="btn" data-act="tq-recuperar" data-id="${id}">Recuperar</button></div>`}
   </div>`;
 }
