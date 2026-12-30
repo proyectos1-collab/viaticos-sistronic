@@ -1040,3 +1040,13 @@ button.rs-row { cursor: pointer; }
 details.ds-num { margin-top: 12px; }
 @media (prefers-color-scheme: dark) { .ds-x { color: #ffb4b4; } }
 .hist-g{border:0;background:none;color:var(--red);font-size:16px;min-width:36px;min-height:36px;margin:-10px -12px;cursor:pointer}
+
+/* 2.04: historial de movimientos */
+.hm-f { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.hm-d { font-weight: 700; color: var(--muted); font-size: 13px; margin: 14px 0 4px; }
+.hm-i { display: flex; gap: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; margin-bottom: 6px; overflow-wrap: anywhere; }
+.hm-i > div { flex: 1; min-width: 0; }
+.hm-i .e { flex: 0 0 24px; font-size: 18px; }
+.hm-i small, .hm-m { color: var(--muted); }
+.hm-t, .hm-m { font-size: 14px; }
+.hm-i .num { white-space: nowrap; }
