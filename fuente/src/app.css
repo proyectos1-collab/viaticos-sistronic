@@ -1151,3 +1151,8 @@ table { font-size: 14px; } th { font-size: 12.5px; text-transform: none; letter-
   .seg button, .filtros-g button, .cu-seg button, .ant-seg button, .rs-seg button { min-height: 38px; }
 }
 @media print { h2 { color: #000; } }
+/* 2.12: ajustes de anticipos */
+.aj-btn { margin-top: 8px; }
+.aj-linea { margin: 6px 0 0; overflow-wrap: anywhere; }
+.aj-nota, .aj-reg, .aj-sol { display: block; overflow-wrap: anywhere; }
+.ant-vj .aj-form b { display: inline; }

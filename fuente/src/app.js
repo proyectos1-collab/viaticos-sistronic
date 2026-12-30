@@ -224,7 +224,7 @@ let antQuitando = '';
 function vAnticipos(v) {
   const l = anticiposDe(v);
   return `<div class="field ant-box"><span>Anticipos recibidos</span>
-    ${l.length ? l.map((a, i) => `<div class="ant-item" data-id="${a.id}">
+    ${l.length ? l.map((a, i) => a.aj ? `<div class="ant-item ant-tras"><b>✏️ Ajuste de Administración</b><div>${esc(String(a.nota || '').replace(/^Ajuste de Administración: /, ''))}</div><div class="hint" style="margin:2px 0 0"><b class="num">${fmtCOP(a.valor)}</b> · lo puso Administración, no se cambia aquí</div></div>` : `<div class="ant-item" data-id="${a.id}">
       <div class="ant-top"><b>Anticipo ${i + 1}</b><button type="button" class="btn ${antQuitando === a.id ? 'danger' : ''} ant-del" data-act="ant-quitar" data-id="${a.id}">${antQuitando === a.id ? '¿Quitar? Toque otra vez' : 'Quitar'}</button></div>
       <div class="grid2"><label class="field"><span>Fecha</span><input type="date" data-ant="fecha" data-id="${a.id}" value="${esc(a.fecha || '')}"></label>
       <label class="field"><span>Valor</span><input inputmode="numeric" data-money data-ant="valor" data-id="${a.id}" value="${Number(a.valor || 0).toLocaleString('es-CO')}"></label></div>
@@ -261,7 +261,7 @@ async function guardarYa() {
   clearTimeout(saveTimer); const rs = saveRes; saveRes = [];
   try { if (S) S.viajes.forEach(finEnCurso); } catch (e) { console.error(e); }
   try { if (S) S.viajes.forEach(rodAlDia); } catch (e) { console.error(e); } // 1.82
-  try { recalcAnticipos(); } catch (e) { console.error(e); }
+  try { ajAplicar(); recalcAnticipos(); ajProgramar(); } catch (e) { console.error(e); } // 2.12
   await DB.set('state', S);
   fbProgramar();
   try { await sellar(); if (sellar.cambio) programarSync(); } catch (e) { console.error(e); }
@@ -705,8 +705,8 @@ function vInicio(v) {
   const qa = (act, ic, l, cls = '') => `<button class="qa-b ${cls}" data-act="${act}"><i>${ic}</i><span>${l}</span></button>`;
   const qaTab = (tb, ic, l) => `<button class="qa-b" data-tab="${tb}"><i>${ic}</i><span>${l}</span></button>`;
   return `${vMigCard()}<div class="hola">${p ? `Hola, ${esc(p.corto)} 👋` : 'Hola 👋'}<span id="sync-dot">${puede('sync') ? syncDotHTML() : ''}</span></div>
-  ${bloq ? vAvisoBloqueo(v) : ''}${vPropioNota(v)}${vFueraTodos()}${vEncuestaCard()}${vTqBanner()}${vCcBanner()}
-  <div class="ini-cols"><div class="ini-a">${vSaldos(v, I, ant, con, cruAb)}
+  ${bloq ? vAvisoBloqueo(v) : ''}${vPropioNota(v)}${vAjBanner()}${vFueraTodos()}${vEncuestaCard()}${vTqBanner()}${vCcBanner()}
+  <div class="ini-cols"><div class="ini-a">${vAjNota(v)}${vSaldos(v, I, ant, con, cruAb)}
   <div class="qa ${esServ(v) || v.deColab ? '' : 'qa5'}">${bloq ? qa('new-trip', ICON.plus, 'Nuevo viaje', 'rojo') : qa('nuevo-gasto', ICON.plus, 'Registrar gasto', 'rojo') + qa('escanear', ICON.cam, 'Escanear factura')}${qaTab('resumen', ICON.resumen, 'Resumen')}${bloq ? qaTab('legal', ICON.legal, 'Ver legalización') : qa('ir-enviar', ICON.send, 'Enviar a revisión')}${esServ(v) || v.deColab ? '' : `<button class="qa-b" data-act="co-gestion"><i>${ICO_COLAB}${(v.colab || []).length ? `<b class="qa-n">${v.colab.length}</b>` : ''}</i><span>Colaboradores</span></button>`}</div></div>
   <div class="ini-b"><div class="sec-h"><h2>Últimos gastos</h2>${v.gastos.length ? `<button class="link" data-tab="gastos">Ver todos (${v.gastos.length}) →</button>` : ''}</div>
   ${ult.length ? `<div class="list">${ult.map(g => { const e = estado(g); return `<button class="item" data-edit="${g.id}"><span class="t">${esc(g.sub || g.concepto)}${g.proveedor ? ' · ' + esc(g.proveedor) : ''}</span><span class="a num">${fmtCOP(g.valor)}</span><span class="s">${fmtDia(g.fecha)}${g.factura ? ' · Fact. ' + esc(g.factura) : ' · sin factura'}${g.foto ? ' · 📷' : ''}${g.por ? ' · 👥 ' + esc(porNombre(g)) : ''}</span><span class="chip ${chipClass(e)}">${chipEst(e)}</span></button>`; }).join('')}</div>` : `<div class="empty">Todavía no hay gastos en este viaje.<br>Toque <b>Registrar</b> para agregar el primero.</div>`}</div></div>`;
@@ -801,6 +801,7 @@ function notiNavegar(ir) {
   if (ir.encuesta) { encAbrir(); render(); return; }
   if (ir.vence) { if (modoAdmin) ponerModoAdmin(false); const x = facturasPorVencer()[0]; if (x) { colabVer(''); S.activo = x.v.id; } tab = 'legal'; render(); window.scrollTo(0, 0); return; }
   if (ir.ds) { dsIr(ir.ds, ir.adm); return; }
+  if (ir.aj) { const x = ajDoc(ir.aj); if (modoAdmin) ponerModoAdmin(false); if (x && x.email === correoActual() && S.viajes.some(v => v.id === x.viaje)) { colabVer(''); S.activo = x.viaje; } tab = 'inicio'; render(); window.scrollTo(0, 0); return; }
   if (ir.colab) { if (modoAdmin) ponerModoAdmin(false); render(); abrirColab(ir.colab); return; }
   if (ir.panel) {
     ponerModoAdmin(true); tab = 'inicio'; ADM.vista = 'leg'; ADM.tipo = ir.panel;
@@ -1036,6 +1037,7 @@ function listaAvisos() {
   const enc = vEncuestaCard(); if (enc && !NOTI.lista.some(x => !x.leido && x.ir && x.ir.encuesta)) out.push({ h: enc });
   try { const fs = vFotosSinCopia(); if (fs) out.push({ h: fs }); } catch (e) { console.error(e); }
   try { out.push(...dsAviso()); } catch (e) { console.error(e); }
+  try { const b = vAjBanner(); if (b) out.push({ h: b }); } catch (e) { console.error(e); } // 2.12
   if (!v || modoAdmin) return out;
   const nDup = gruposDuplicados().filter(gr => gr.some(x => x.v.id === v.id)).length;
   if (nDup) out.push({ c: 'red', h: `<div class="note dup">⛔ <b>${nDup === 1 ? 'Hay una factura registrada más de una vez' : `Hay ${nDup} facturas registradas más de una vez`}</b> en este viaje.<div class="row" style="margin-top:8px"><button class="btn dup-btn" data-act="dup-abrir">Revisar y eliminar repetidas</button></div></div>` });
@@ -1387,11 +1389,13 @@ const empleadoTotal = gs => sum(gs.filter(g => g.valor !== '' && g.valor != null
    1.67 (pedido de Andres, caso Fanalca LG-0012): si el corte quedó con saldo a favor del trabajador, esa deuda no pasa al siguiente;
    se paga (o se cruza) con su propia legalización. */
 function cadenaCortes(v) {
-  let disp = (Number(v.anticipo) || 0) - recibidoAbierto(v); const out = [];
-  for (const c of cortesDe(v)) {
+  // 2.12: un ajuste hecho con cortes ya cerrados (tras) baja lo que quedó después de ese corte, no los cortes
+  const ks = cortesDe(v), tras = k => -sum((v.anticipos || []).filter(a => a.aj && a.tras && (k ? a.tras === k : ks.some(c => c.id === a.tras))), a => Number(a.valor) || 0);
+  let disp = (Number(v.anticipo) || 0) - recibidoAbierto(v) + tras(''); const out = [];
+  for (const c of ks) {
     const anticipo = disp + (Number(c.adicional) || 0), gastado = empleadoTotal(gastosCorte(v, c));
     out.push({ c, anticipo, gastado, saldo: anticipo - gastado });
-    disp = Math.max(0, anticipo - gastado);
+    disp = Math.max(0, anticipo - gastado) - tras(c.id);
   }
   return { filas: out, saldoFinal: disp };
 }
@@ -1617,7 +1621,7 @@ function vLegal(v0) {
   const v = vistaAbierta(v0), hayCortes = cortesDe(v0).length > 0;
   const { L, html } = foHTML(v);
   const dif = L.diferencia;
-  return `${vPropioNota(v0)}${vSolComparar(v0)}${vCortes(v0)}<h2 class="no-print">${hayCortes ? 'Legalización final (gastos sin cortar)' : 'Formato FO-AD-03'}</h2>
+  return `${vPropioNota(v0)}<div class="no-print">${vAjNota(v0)}</div>${vSolComparar(v0)}${vCortes(v0)}<h2 class="no-print">${hayCortes ? 'Legalización final (gastos sin cortar)' : 'Formato FO-AD-03'}</h2>
   ${hayCortes ? `<div class="no-print note" style="margin-bottom:8px">Incluye ${v.gastos.length} gastos desde el ${fmtFecha(v.inicio)} · Anticipo disponible (saldo de los cortes): <b>${fmtCOP(v.anticipo)}</b></div>` : ''}
   <div class="no-print form card" style="margin-bottom:12px">
     <div class="grid2">
@@ -2976,7 +2980,7 @@ function pintarGasto(anim) {
       <div id="g-nitchk">${nitAviso(g)}</div>
       ${vDatosFactura(g)}
       <div class="form-oc"${oc}><label class="field"><span>Descripción</span><input id="g-desc" value="${esc(g.desc)}"></label>
-      <div class="field"><span>Pagado por</span>${seg('pagadoPor', PAGADORES, g.pagadoPor)}</div>
+      <div class="field"><span>Pagado por</span>${ajFijo(g) ? '<div class="note info" style="margin:0">🏢 <b>Sistronic.</b> Se pagó con el anticipo de otro viaje: no se descuenta de su anticipo ni se le debe.</div>' : seg('pagadoPor', PAGADORES, g.pagadoPor)}</div>
       <div class="field"><span>¿Tiene soporte?</span>${seg('soporte', SOPORTES, g.soporte)}</div>
       <div class="hint">Estado de legalización: <span class="chip ${chipClass(e)}" id="g-estado">${chipEst(e)}</span></div><div id="g-sinnum">${vSinNum(g)}</div></div>
       <label class="field"><span>Observaciones</span><textarea id="g-obs" rows="2">${esc(g.obs)}</textarea></label>
@@ -3188,7 +3192,7 @@ function avisoDupVivo() {
 let dupOtro = false;
 async function guardarGasto(otro, forzar) {
   if (!editando._ds) leerFormGasto(); // 1.98: el del documento soporte ya viene lleno
-  const g = editando;
+  const g = editando; if (ajFijo(g)) g.pagadoPor = 'Sistronic'; // 2.12
   if (CO.activo && viajeBloqueado(CO.v)) { toast('El responsable ya envió la legalización de este viaje: ya no se pueden registrar ni cambiar gastos', 4000); return; }
   if (bloqueado(g)) { toast(msgBloqueo(g)); return; }
   if (!g.corte) { const k = cortesDe(vEd()).find(c => g.fecha && g.fecha >= c.desde && g.fecha <= c.hasta && (!c.revision || c.revision.estado !== 'devuelto')); if (k && g._nuevo) toast(`Ojo: la fecha cae en el ${nombreCorte(k)}, ya enviado. Este gasto irá al siguiente corte.`); }
@@ -3244,7 +3248,7 @@ async function guardarGasto(otro, forzar) {
   recalcAnticipos(); await guardar();
   facRegistrar(limpio, v);
   toast((g._nuevo ? 'Gasto registrado' : 'Gasto actualizado') + (trasVale(limpio, v) ? '. ' + textoAntDe(limpio).replace('💳 ', '') : ''), trasVale(limpio, v) ? 4000 : 0);
-  if (otro) { const base = { fecha: g.fecha, concepto: g.concepto, pagadoPor: g.pagadoPor }; abrirGasto(); Object.assign(editando, base); pintarGasto(); }
+  if (otro) { const base = { fecha: g.fecha, concepto: g.concepto, pagadoPor: g.aj ? 'Empleado' : g.pagadoPor }; abrirGasto(); Object.assign(editando, base); pintarGasto(); }
   else cerrarSheet();
   render();
 }
@@ -5430,7 +5434,7 @@ const PERMS = [
   ['Mis viáticos', [['via', '🧳', 'Viajes, gastos y legalización propia'], ['tpy', '📁', 'Registrar proyectos'], ['tsv', '🧰', 'Registrar servicios diarios'], ['tvc', '🤝', 'Registrar visitas comerciales'], ['sol', '📝', 'Pedir solicitudes de viáticos'], ['tq', '✈️', 'Tiquetes aéreos y cuentas de cobro desde el correo'], ['pdf', '🖨️', 'Imprimir y guardar la legalización en PDF'], ['xls', '📤', 'Exportar la legalización a Excel'], ['fac', '🧾', 'Facturas y proveedores'], ['rod', '🚗', 'Rodamiento: kilómetros desde el mapa y factura de gasolina']]],
   ['Aprobar', [['apS', '✅', 'Aprobar solicitudes de otros'], ['apL', '✅', 'Aprobar legalizaciones de otros']]],
   ['Consultar', [['curso', '🟢', 'Gastos de proyectos en tiempo real'], ['verS', '👁️', 'Ver solicitudes de todos'], ['verL', '👁️', 'Ver legalizaciones de todos'], ['rep', '📈', 'Reportes, gastos por OS y Excel de todos'], ['verA', '💰', 'Ver anticipos de todos (cuánto tiene cada persona)']]],
-  ['Pagos', [['pag', '💸', 'Registrar pagos de saldos a favor (reintegros)'], ['verP', '👁️', 'Ver saldos a favor por pagar (solo consulta)']]],
+  ['Pagos', [['pag', '💸', 'Registrar pagos de saldos a favor (reintegros)'], ['verP', '👁️', 'Ver saldos a favor por pagar (solo consulta)'], ['aja', '✏️', 'Ajustar anticipos sin legalizar (con motivo)']]],
   ['Contabilidad', [['nc', '🧾', 'Registrar la nota contable'], ['ds', '📄', 'Documentos soporte: revisar, poner el DSN y cargar la tabla de retenciones']]],
   ['Administrar', [['usr', '👥', 'Usuarios y perfiles'], ['emp', '🏢', 'Empresa, conceptos y proyectos'], ['ant', '💰', 'Anticipos y recordatorios']]],
   ['Ajustes', [['sync', '☁️', 'Ver la sincronización']]]];
@@ -5457,6 +5461,8 @@ function defsPerfiles() {
   for (const [id, x] of Object.entries(o)) if (!(x.pr >= 2) && x.p && x.p.via) x.p = { ...x.p, ...pset(tiposDeFabrica(id, x.nombre)) };
   // 1.98: documentos soporte. El perfil Administración que no se haya vuelto a guardar (pr menor que 3) lo tiene de fábrica
   if (!(o.adm.pr >= 3)) o.adm.p = { ...o.adm.p, ds: true };
+  // 2.12: ajustar anticipos. El perfil "Líder administrativa" que no se haya vuelto a guardar (pr menor que 4) lo tiene de fábrica
+  for (const [id, x] of Object.entries(o)) if (id !== 'admin' && !(x.pr >= 4) && /l[ií]der administrativ/i.test(x.nombre || '')) x.p = { ...x.p, aja: true };
   return o;
 }
 const nombrePerfil = id => (defsPerfiles()[id] || {}).nombre || 'Ingeniería';
@@ -5490,9 +5496,9 @@ const administra = () => puede('usr') || puede('emp') || puede('ant');
 const correosCon = f => { const m = perfilesMapa(); return Object.keys(m).filter(e => e !== ADMIN_CORREO && f(permisosDe(e))); };
 const aprobadoresDePerfiles = () => [...new Set([...correosCon(p => p.apS || p.apL), ...listaAprob().filter(e => !(e in perfilesMapa()))])];
 const contadoresLista = () => correosCon(p => p.nc);
-const lectoresLista = () => correosCon(p => p.curso || p.verS || p.verL || p.rep || p.usr || p.verA || p.pag || p.verP || p.ds);
+const lectoresLista = () => correosCon(p => p.curso || p.verS || p.verL || p.rep || p.usr || p.verA || p.pag || p.verP || p.ds || p.aja);
 // v1.30: ver los anticipos de todos (permiso propio, o quien maneja los recordatorios)
-const veAnticipos = () => puede('verA') || puede('ant');
+const veAnticipos = () => puede('verA') || puede('ant') || puede('aja');
 const adminsLista = () => correosCon(p => p.usr || p.emp || p.ant);
 function ponerListaAprob(l) { APROB = limpiarAprob(l); try { localStorage.setItem('aprob:lista', JSON.stringify(APROB)); } catch {} }
 const Q_APROB = "appProperties has { key='viaticosAprobadores' and value='1' } and trashed = false";
@@ -7304,6 +7310,7 @@ function fbEscuchar() {
   fbEscucharDatos(); fbEscucharMisLegs(); fbEscucharMisSols(); colabEscuchar(); cliEscuchar();
   if (!tienePanel() && (vePagos() || veAnticipos())) fbEscucharLegs(); // 1.45: anticipos por persona también mira las legalizaciones revisadas
   dsEscuchar(); // 1.98
+  fbEscucharAjustes(); // 2.12
   fbEscucharPagos(); // 1.40: sin permiso, solo los pagos de sus propias legalizaciones
   if (tienePanel()) { fbEscucharLegs(); fbEscucharSols(); CURSO.on = false; CURSO.subs = {}; CURSO.recs = {}; CURSO.cache = null; if (modoAdmin && ADM.vista && ADM.vista !== 'leg') cursoIniciar(); }
 }
@@ -7332,7 +7339,7 @@ async function fbSubirAcceso1() {
   const pr = esAdminPrincipal(); if (!(pr || puede('usr')) || !fbListo() || FBX.remotoAct === undefined) return; // 2.04: nunca antes de leer la configuración (en un equipo nuevo quitaba y volvía a poner los permisos)
   const bl = central().bloqueados || [], mapa = bloqMapa();
   for (const u of USR.lista || []) if (u.sha && bl.includes(u.sha)) mapa[u.sha] = u.email;
-  const datos = { aprobadores: pr ? listaAprob() : aprobadoresDePerfiles(), contadores: contadoresLista(), lectores: lectoresLista(), pagadores: pagadoresLista(), soportes: soportistasLista(), admins: adminsLista(), bloqueados: [...new Set(bl.map(x => mapa[x]).filter(Boolean))] };
+  const datos = { aprobadores: pr ? listaAprob() : aprobadoresDePerfiles(), contadores: contadoresLista(), lectores: lectoresLista(), pagadores: pagadoresLista(), ajustadores: ajustadoresLista(), soportes: soportistasLista(), admins: adminsLista(), bloqueados: [...new Set(bl.map(x => mapa[x]).filter(Boolean))] };
   if (pr) datos.externos = listaExt();
   const h = JSON.stringify(datos);
   if (h === FBX.accesoH) return;
@@ -7640,7 +7647,7 @@ function cfgCambios(a, b) {
   for (const id of (b.histOculto || []).filter(x => !(a.histOculto || []).includes(x))) { const f = ADM.fichas.find(x => x.id === id); out.push('Quitó de las listas la ficha de Drive ' + (f ? `${tituloFicha(f.d)} de ${f.d.trabajador || duenoFicha(f)}, ${fmtCOP(f.d.total)}` : id)); }
   return out.join('\n') || 'Se pusieron al día las listas de quién aprueba y quién revisa';
 }
-const ACC_TXT = { aprobadores: 'aprobar', contadores: 'poner la nota contable', lectores: 'consultar lo de todos', pagadores: 'registrar pagos', soportes: 'revisar documentos soporte', admins: 'administrar', bloqueados: 'BLOQUEADO', externos: 'entrar con correo externo' };
+const ACC_TXT = { aprobadores: 'aprobar', contadores: 'poner la nota contable', lectores: 'consultar lo de todos', pagadores: 'registrar pagos', ajustadores: 'ajustar anticipos', soportes: 'revisar documentos soporte', admins: 'administrar', bloqueados: 'BLOQUEADO', externos: 'entrar con correo externo' };
 function accesoCambios(a, b) {
   const per = {};
   for (const [k, t] of Object.entries(ACC_TXT)) { if (!(k in b)) continue; const x = (a || {})[k] || [], y = b[k] || [];
@@ -7658,13 +7665,13 @@ async function cfgEscribir(datos) {
   FBX.remotoCfg = datos;
 }
 /* Pantalla */
-const HM_TIPOS = [['', 'Todo'], ['sol', 'Solicitudes'], ['leg', 'Legalizaciones'], ['pag', 'Pagos y cruces'], ['ds', 'Documentos soporte'], ['usr', 'Usuarios y permisos'], ['eli', 'Eliminados']];
-const HM_COL = { solicitudes: ['sol', 'solicitud'], legalizaciones: ['leg', 'legalización'], pagosSaldo: ['pag', 'pago'], docsoporte: ['ds', 'documento soporte'], datos: ['via', 'viaje'], config: ['usr', ''] };
+const HM_TIPOS = [['', 'Todo'], ['sol', 'Solicitudes'], ['leg', 'Legalizaciones'], ['pag', 'Pagos, cruces y ajustes'], ['ds', 'Documentos soporte'], ['usr', 'Usuarios y permisos'], ['eli', 'Eliminados']];
+const HM_COL = { solicitudes: ['sol', 'solicitud'], legalizaciones: ['leg', 'legalización'], pagosSaldo: ['pag', 'pago'], ajustes: ['pag', 'ajuste de anticipo'], docsoporte: ['ds', 'documento soporte'], datos: ['via', 'viaje'], config: ['usr', ''] };
 const hmTipo = x => x.acc === 'eliminar' || x.acc === 'sinnc' ? 'eli' : (HM_COL[x.col] || [''])[0];
 function hmQue(x) {
   const n = (HM_COL[x.col] || ['', 'registro'])[1], una = /^(solicitud|legalización)$/.test(n) ? 'una ' : 'un ';
   return { aprobado1: ['✅', 'Aprobó ' + una + n + ' (paso 1)'], aprobado: ['✅', (x.col === 'docsoporte' ? 'Aprobó ' : 'Revisó ') + una + n], devuelto: ['↩️', 'Devolvió ' + una + n], nc: ['🧾', 'Puso la nota contable'], sinnc: ['🗑️', 'Eliminó una nota contable'], firmar: ['✏️', 'Corrigió el valor de un documento soporte'],
-    contabilizado: ['🧾', 'Puso el número a un documento soporte'], pago: ['💸', 'Registró un pago'], cruce: ['🔁', 'Cruzó un saldo a favor'], anulado: ['✖️', 'Anuló un pago o cruce'], eliminar: ['🗑️', x.col === 'datos' && !/^El viaje/.test(x.txt) ? 'Eliminó gastos de un viaje' : 'Eliminó ' + una + n],
+    contabilizado: ['🧾', 'Puso el número a un documento soporte'], pago: ['💸', 'Registró un pago'], cruce: ['🔁', 'Cruzó un saldo a favor'], ajuste: ['✏️', 'Ajustó un anticipo'], anulado: ['✖️', x.col === 'ajustes' ? 'Anuló un ajuste de anticipo' : 'Anuló un pago o cruce'], eliminar: ['🗑️', x.col === 'datos' && !/^El viaje/.test(x.txt) ? 'Eliminó gastos de un viaje' : 'Eliminó ' + una + n],
     cambio: ['👤', x.id === 'acceso' ? 'Cambiaron los permisos en la base central' : 'Cambió perfiles o aprobadores'] }[x.acc] || ['•', x.acc];
 }
 const hmHora = x => x.t && x.t.toDate ? x.t.toDate() : null;
@@ -7943,7 +7950,7 @@ async function colabGuardar(g, otro) {
   } catch (e) { toast(e && e.code === 'permission-denied' ? 'No se pudo guardar: el responsable ya envió la legalización o lo quitó como colaborador' : 'No se pudo guardar: ' + ((e && e.message) || e), 4500); return; }
   CO.mias[k] = { ...(CO.mias[k] || {}), [g.id]: a }; CO.v = colabViaje(k); propiosRevisar();
   toast((g._nuevo ? 'Gasto registrado' : 'Gasto actualizado') + ' en el viaje de ' + nombreDe(d));
-  if (otro) { const base = { fecha: g.fecha, concepto: g.concepto, pagadoPor: g.pagadoPor }; abrirGasto(); Object.assign(editando, base); pintarGasto(); }
+  if (otro) { const base = { fecha: g.fecha, concepto: g.concepto, pagadoPor: g.aj ? 'Empleado' : g.pagadoPor }; abrirGasto(); Object.assign(editando, base); pintarGasto(); }
   else cerrarSheet();
 }
 /* 2.08: deja un gasto ya armado (tiquete o cuenta de cobro del correo) en el viaje donde se colabora, igual que si lo registrara a mano.
@@ -9292,7 +9299,7 @@ function datosResumen() {
     const ea = estadoAnticipos(v);
     if (!v.gastos.length && !ea.total) continue;
     viajes.push({ id: v.id, titulo: tituloViaje(v).replace('🧰 ', ''), cliente: v.cliente || '', cot: v.cot || '', os: v.os || '', inicio: v.inicio || '', fin: v.fin || '', centro: v.centroCosto || '',
-      anticipos: anticiposDe(v).map(a => ({ fecha: a.fecha || '', valor: Number(a.valor) || 0, destino: a.destino === 'tarjeta' ? 'tarjeta' : 'empleado' })),
+      anticipos: anticiposDe(v).map(a => ({ fecha: a.fecha || '', valor: Number(a.valor) || 0, destino: a.destino === 'tarjeta' ? 'tarjeta' : 'empleado', ...(a.aj ? { aj: a.aj } : {}) })),
       empleado: ea.empleado, tarjeta: ea.tarjeta, total: ea.total, gastado: empleadoTotal(v.gastos), libre: Math.max(0, libreAnt(v)), legalizado: ea.legalizado, pendiente: ea.pendiente, desde: ea.desde, dias: ea.dias, enRevision: ea.enRevision, estado: ea.estado });
   }
   return { app: 'viaticos-sistronic', tipo: 'resumen', nombre: (S.perfil && S.perfil.trabajador) || ((S.viajes.find(v => v.trabajador && !viajeDeRelleno(v)) || {}).trabajador) || p.name || '', version: APP_VERSION, leg, viajes };
@@ -9597,7 +9604,7 @@ async function guardarDefPerfil() {
   if (Object.entries(D).some(([id, x]) => id !== e.id && x.nombre.trim().toLowerCase() === nombre.toLowerCase())) { perfMsg = { estado: 'error', msg: 'Ya hay un perfil con ese nombre' }; render(); return; }
   const id = e.id || 'p_' + Math.random().toString(36).slice(2, 9), p = {};
   for (const k of PERM_KEYS) if (e.p[k] && (!PERM_VIA.includes(k) || e.p.via)) p[k] = true;
-  const defs = { ...(central().perfilesDef || {}), [id]: { nombre, desc: String(e.desc || '').trim().slice(0, 120), p, pr: 3 } };
+  const defs = { ...(central().perfilesDef || {}), [id]: { nombre, desc: String(e.desc || '').trim().slice(0, 120), p, pr: 4 } };
   perfMsg = { estado: 'guardando' }; render();
   try {
     await guardarCentral({ perfilesDef: defs });
@@ -9713,7 +9720,7 @@ function antCruzar(email, vs) {
 function antPersonas() {
   const X = diasRecordatorio();
   return antUsuarios().map(u => {
-    const vs = antCruzar(u.email, (u.viajes || []).filter(v => v.total > 0).map(v => antViaje(u.email, v))).map(v => ({ ...v, ...antReal(u.email, v) })), t = { legReal: 0, aFavor: 0, sobro: 0, empleado: 0, tarjeta: 0, total: 0, legalizado: 0, pendiente: 0, pEmp: 0, pTar: 0, revision: 0, dias: 0, desde: '', cruzado: 0, cruzadoDyn: 0, cruces: [] };
+    const vs = antCruzar(u.email, antDe(u.email, u.viajes).map(v => antViaje(u.email, v))).map(v => ({ ...v, ...antReal(u.email, v) })), t = { legReal: 0, aFavor: 0, sobro: 0, empleado: 0, tarjeta: 0, total: 0, legalizado: 0, pendiente: 0, pEmp: 0, pTar: 0, revision: 0, dias: 0, desde: '', cruzado: 0, cruzadoDyn: 0, cruces: [] };
     for (const v of vs) {
       if (v.cruzado) { t.cruzado += v.cruzado; t.cruzadoDyn += v.cruzadoDyn || 0; t.cruces.push({ titulo: v.titulo, valor: v.cruzado }); }
       const pp = antPend(v); t.empleado += v.empleado; t.tarjeta += v.tarjeta; t.total += v.total; t.legalizado += v.legalizado; t.legReal += v.legReal; t.aFavor += v.aFavor; t.sobro += v.sobro; t.pendiente += v.pendiente; t.pEmp += pp.empleado; t.pTar += pp.tarjeta;
@@ -9752,6 +9759,230 @@ function vCuentasPersona(email, nombre, saldos) {
     <details><summary>Ver de dónde sale</summary><div class="cta-det">${lista('favor', `A favor de ${n1}`)}${lista('sobro', 'Le sobró, es de la empresa')}</div></details>` : ''}
     ${C.enCurso ? `<div class="hint">Además tiene ${fmtCOP(C.enCurso)} de anticipos en viajes que no ha enviado.</div>` : ''}</div>`;
 }
+/* ----- 2.12 (pedido de Andres, caso Sebastián y Edison): ajustar un anticipo sin legalizar -----
+   Con el anticipo de un viaje se pagó algo de otro (un favor). La líder administrativa (permiso "aja") le quita ese valor al anticipo y escribe por qué.
+   ajustes/{id}: { email, nombre, viaje, viaje_txt, antes, valor, destino, motivo, demail, dnombre, dviaje, dviaje_txt, reg, por, porNombre, creado, anulado }.
+   - No se edita ni se borra: se anula con motivo mientras la legalización no se haya enviado y el costo no esté registrado en el otro viaje.
+   - La app de la persona lo pone en su viaje como un anticipo negativo ({ aj: id }), y así baja en Inicio, la legalización, el Excel y el resumen.
+     Si todavía no ha abierto la app, Anticipos por persona lo descuenta por su cuenta (antAjustar).
+   - demail es quien registra el costo en su viaje, siempre como pagado por Sistronic: no gasta su anticipo ni se le debe. El gasto lleva g.aj = id, y
+     su app deja en reg { gasto, valor, viaje_txt, en } si ya está. Sin demail, la plata no pasó a otro viaje. */
+let AJ = { a: {}, b: {}, todos: null }, AJF = null, ajAnulando = '', ajOcupado = false, ajTimer = null;
+const ajLista = () => Object.values({ ...AJ.a, ...AJ.b, ...(AJ.todos || {}) }).sort((x, y) => ((y.creado && y.creado.seconds) || 1e12) - ((x.creado && x.creado.seconds) || 1e12));
+const ajVivos = () => ajLista().filter(x => !x.anulado);
+const ajDoc = id => id ? ajLista().find(x => x._id === id) : null;
+const ajFijo = g => { if (!g || !g.aj) return false; const x = ajDoc(g.aj); return !x || !x.anulado; }; // gasto de un ajuste: siempre pagado por Sistronic
+const ajCuando = x => x.creado && x.creado.toDate ? x.creado.toDate().toISOString() : new Date().toISOString();
+const ajPorMi = () => puede('aja');
+const ajustadoresLista = () => correosCon(p => p.aja);
+const ajVeTodos = () => ajPorMi() || tienePanel() || veAnticipos() || vePagos();
+const ajDeViaje = (email, vid) => ajVivos().filter(x => x.email === email && x.viaje === vid);
+function fbEscucharAjustes() {
+  const M = FBX.M, col = M.collection(FBX.db, 'ajustes'); AJ = { a: {}, b: {}, todos: null };
+  const oye = (q, k, falla) => FBX.subs.push(M.onSnapshot(q, sn => { const o = {}; sn.forEach(d => { o[d.id] = { ...d.data(), _id: d.id }; }); AJ[k] = o; ajLlego(); }, e => { console.warn('ajustes de anticipos', e && e.code); if (falla) falla(e); }));
+  oye(M.query(col, M.where('email', '==', FBX.email)), 'a'); oye(M.query(col, M.where('demail', '==', FBX.email)), 'b');
+  if (ajVeTodos()) oye(col, 'todos', panelReintentar);
+}
+function ajLlego() {
+  const yo = correoActual();
+  ajAlDia().catch(e => console.warn('ajustes de anticipos', e));
+  try {
+    notiRevisar('ajustes', ajLista().filter(x => x.email === yo && x.por !== yo).map(x => ({ id: 'AJ' + x._id, key: x.anulado ? 'x' : 'a', t: x.anulado ? x.anulado.en : ajCuando(x), titulo: x.anulado ? '✏️ Administración anuló el ajuste de su anticipo' : `✏️ Administración ajustó su anticipo: ${fmtCOP(-x.valor)}`, cuerpo: `${x.viaje_txt}. Motivo: ${x.anulado ? x.anulado.motivo : x.motivo}`, ir: { aj: x._id } })));
+    notiRevisar('ajustesReg', ajVivos().filter(x => x.demail === yo && !(x.reg && x.reg.gasto)).map(x => ({ id: 'AR' + x._id, key: 'r', t: ajCuando(x), titulo: `🧾 Falta registrar un gasto de ${fmtCOP(x.valor)} en su viaje`, cuerpo: `${ajQuien(x)} lo pagó con el anticipo de ${x.viaje_txt}`, ir: { aj: x._id } })));
+  } catch (e) { console.error(e); }
+  if (tab === 'admin' && admVista === 'anticipos') render(); else { try { pintarMenu(); pintarAvisosBtn(); } catch {} iniRepintar(); }
+}
+const ajQuien = x => x.email === correoActual() ? 'Usted' : x.nombre || nombreCorto(x.email);
+/* Los ajustes de sus viajes: entran (o salen, si se anularon) mientras la legalización no se haya enviado. Con cortes ya hechos se descuentan de lo que
+   quedó disponible después del último (tras), para no cambiar los cortes. Devuelve si cambió algo. */
+function ajAplicar() {
+  const yo = correoActual(); if (!S || !yo || FBX.email !== yo) return false; let cambio = false;
+  for (const x of ajLista()) {
+    const v = x.email === yo && S.viajes.find(y => y.id === x.viaje); if (!v || viajeBloqueado(v) || cortesDe(v).some(c => c.final && !(c.revision && c.revision.estado === 'devuelto'))) continue;
+    const l = anticiposDe(v), i = l.findIndex(a => a.aj === x._id);
+    if (x.anulado) { if (i >= 0) { l.splice(i, 1); cambio = true; } continue; }
+    if (i >= 0) { const a = l[i]; if (Number(a.valor) !== -x.valor || a.nota !== ajNota(x)) { a.valor = -x.valor; a.nota = ajNota(x); cambio = true; } continue; }
+    const ks = cortesDe(v);
+    l.push({ id: 'aj' + x._id, aj: x._id, fecha: isoDe(new Date(ajCuando(x))), valor: -x.valor, destino: x.destino === 'tarjeta' ? 'tarjeta' : 'empleado', nota: ajNota(x), ...(ks.length ? { tras: ks[ks.length - 1].id } : {}) }); cambio = true;
+  }
+  if (cambio) S.viajes.forEach(sincAnticipo);
+  return cambio;
+}
+const ajNota = x => 'Ajuste de Administración: ' + x.motivo;
+async function ajAlDia() {
+  if (!S) return;
+  if (ajAplicar()) { await guardar(); if (tab !== 'admin' && !modoAdmin && !hojaAbierta() && !escribiendo()) render(); }
+  await ajRegAlDia();
+  solArchAlDia();
+}
+/* Quien registra el costo: su app dice en la base central si el gasto ya está en el viaje. Si lo quita, vuelve a quedar pendiente */
+const ajProgramar = () => { clearTimeout(ajTimer); ajTimer = setTimeout(() => ajAlDia().catch(e => console.warn('ajustes', e)), 1500); };
+async function ajRegAlDia() {
+  const yo = correoActual(); if (!S || !fsDatosListos()) return;
+  for (const x of ajVivos().filter(y => y.demail === yo)) {
+    let r = { gasto: '', valor: 0, viaje_txt: '' };
+    for (const v of S.viajes) { const g = v.gastos.find(y => y.aj === x._id); if (g) { r = { gasto: g.id, valor: Math.round(Number(g.valor) || 0), viaje_txt: tituloViaje(v).replace('🧰 ', '').slice(0, 150) }; break; } }
+    const a = x.reg || {}; if ((a.gasto || '') === r.gasto && (Number(a.valor) || 0) === r.valor && (a.viaje_txt || '') === r.viaje_txt) continue;
+    await FBX.M.setDoc(FBX.M.doc(FBX.db, 'ajustes', x._id), { reg: { ...r, en: new Date().toISOString() } }, { merge: true });
+  }
+}
+/* Resumen de una persona que todavía no ha abierto la app: se descuenta (o se devuelve, si se anuló) lo que su resumen no trae */
+function antAjustar(email, v) {
+  if (/^(enviada|aprobada|revisada)$/.test(v.estado || '')) return v;
+  const ya = new Set((v.anticipos || []).map(a => a.aj).filter(Boolean)), d = { empleado: 0, tarjeta: 0 };
+  for (const x of ajLista()) { if (x.email !== email || x.viaje !== v.id) continue; const k = x.destino === 'tarjeta' ? 'tarjeta' : 'empleado'; if (!x.anulado && !ya.has(x._id)) d[k] -= x.valor; else if (x.anulado && ya.has(x._id)) d[k] += x.valor; }
+  const t = d.empleado + d.tarjeta; if (!d.empleado && !d.tarjeta) return v;
+  const total = v.total + t, legalizado = Math.min(v.legalizado || 0, Math.max(0, total)), pendiente = Math.max(0, total - legalizado);
+  return { ...v, total, empleado: v.empleado + d.empleado, tarjeta: v.tarjeta + d.tarjeta, legalizado, pendiente, ...(v.libre != null ? { libre: Math.max(0, v.libre + t) } : {}), dias: pendiente ? v.dias : 0 };
+}
+const antDe = (email, l) => (l || []).filter(v => v.total > 0).map(v => antAjustar(email, v)).filter(v => v.total > 0 || ajDeViaje(email, v.id).length);
+// La legalización de ese viaje no se ha enviado (o la devolvieron)
+const ajLibre = (email, vid) => !Object.values(ADM.fsLegs || {}).some(L => L.email === email && L.viajeId === vid && (!L.corteId || L.clase === 'final') && L.estado !== 'devuelto');
+const ajPuedeEn = (email, v) => ajPorMi() && email !== correoActual() && v.pendiente > 0 && !v.enRevision && !/^(enviada|aprobada|revisada)$/.test(v.estado || '') && ajLibre(email, v.id);
+const ajTope = v => Math.max(0, v.estado === 'con cortes' && v.libre != null ? Math.min(v.pendiente, v.libre) : v.pendiente);
+/* Personas y viajes en curso a donde puede ir el costo */
+function ajDestinos(email, vid) {
+  const yo = [], out = [];
+  for (const u of USR.lista || []) {
+    if (!u.email || (typeof usrBloqueado === 'function' && usrBloqueado(u))) continue;
+    const vs = (u.viajes || []).filter(v => !(u.email === email && v.id === vid) && !v.enRevision && !/^(enviada|aprobada|revisada)$/.test(v.estado || '') && ajLibre(u.email, v.id));
+    if (!permisosDe(u.email).via) continue;
+    (u.email === email ? yo : out).push({ e: u.email, n: u.nombre || nombreCorto(u.email), vs });
+  }
+  return [...out.sort((a, b) => String(a.n).localeCompare(String(b.n), 'es')), ...yo];
+}
+function vAjForm(u, v) {
+  const f = AJF, dos = v.empleado > 0 && v.tarjeta > 0, val = Number(f.valor) || 0, tope = ajTope(v), D = ajDestinos(u.email, v.id);
+  const op = (k, t) => `<option value="${esc(k)}" ${f.dest === k ? 'selected' : ''}>${esc(t)}</option>`;
+  return `<div class="form pag-form aj-form" style="margin-top:10px"><b>✏️ Ajustar este anticipo</b>
+    <label class="field"><span>Valor que se descuenta</span><input id="aj-valor" data-money inputmode="numeric" value="${val ? val.toLocaleString('es-CO') : ''}" placeholder="Máximo ${tope.toLocaleString('es-CO')}"></label>
+    ${dos ? `<label class="field"><span>¿De dónde salió esa plata?</span><select id="aj-destino">${Object.entries(DEST_ANT).map(([k, [ic, tx]]) => `<option value="${k}" ${f.destino === k ? 'selected' : ''}>${ic} ${tx} (${fmtCOP(v[k])})</option>`).join('')}</select></label>` : ''}
+    <label class="field"><span>Por qué (obligatorio)</span><textarea id="aj-motivo" rows="3" maxlength="300" placeholder="Ej. Con esta plata pagó, como favor, una cuenta de cobro del viaje de otra persona">${esc(f.motivo || '')}</textarea></label>
+    <label class="field"><span>¿En qué viaje queda ese costo?</span><select id="aj-dest"><option value="">Escoja…</option>${D.map(p => `<optgroup label="${esc(p.n)}">${p.vs.map(w => op(p.e + '|' + w.id, `${p.n} · ${w.titulo}`)).join('')}${op(p.e + '|', `${p.n} · otro viaje, que lo escoja la persona`)}</optgroup>`).join('')}${op('no', 'En ninguno (por ejemplo, devolvió la plata)')}</select></label>
+    <div class="note info aj-prev" id="aj-prev" style="margin:0"><span>${ajPrevio(u, v)}</span></div>
+    <div class="row"><button class="btn primary" data-act="aj-guardar" ${ajOcupado ? 'disabled' : ''}>${ajOcupado ? '<span class="spin"></span> Guardando…' : 'Guardar el ajuste'}</button><button class="btn" data-act="aj-cancelar">Cancelar</button></div></div>`;
+}
+function ajPrevio(u, v) {
+  const f = AJF, val = Number(f.valor) || 0, n1 = String(u.nombre || u.email).split(' ')[0]; if (!val) return 'Escriba el valor que se le quita a este anticipo.';
+  const tope = ajTope(v); if (val > tope) return `⚠ De este anticipo solo se pueden descontar <b>${fmtCOP(tope)}</b>.`;
+  let t = `El anticipo pasa de <b>${fmtCOP(v.total)}</b> a <b>${fmtCOP(v.total - val)}</b>.`;
+  if (v.libre != null && val > v.libre) t += ` ${esc(n1)} ya registró gastos por casi todo: ese viaje le quedará con <b>${fmtCOP(val - v.libre)}</b> a su favor.`;
+  if (f.dest && f.dest !== 'no') { const [e, w] = f.dest.split('|'), p = (USR.lista || []).find(x => x.email === e) || {}; t += ` A ${esc(p.nombre || e)} le llega el aviso para registrar el costo${w ? '' : ' en el viaje que escoja'} como pagado por Sistronic.`; }
+  else if (f.dest === 'no') t += ' No se le pide a nadie registrar el costo.';
+  return t;
+}
+const ajFila = () => { if (!AJF) return null; const p = antPersonas().find(x => x.u.email === AJF.email), v = p && p.vs.find(x => x.id === AJF.viaje); return v ? { u: p.u, v } : null; };
+function ajEscribir(el) {
+  if (!AJF) return; const k = { 'aj-valor': 'valor', 'aj-motivo': 'motivo', 'aj-dest': 'dest', 'aj-destino': 'destino' }[el.id]; if (!k) return;
+  AJF[k] = k === 'valor' ? (el.value === '' ? 0 : parseValor(el.value)) : el.value;
+  const r = ajFila(), c = $('#aj-prev'); if (r && c) c.innerHTML = `<span>${ajPrevio(r.u, r.v)}</span>`;
+}
+async function ajGuardar() {
+  const r = ajFila(); if (!r || ajOcupado) return; const { u, v } = r, f = AJF, valor = Math.round(Number(f.valor) || 0), motivo = String(f.motivo || '').trim().slice(0, 300), tope = ajTope(v);
+  if (!fbListo()) return toast('Sin conexión con la base central. Intente en un momento.');
+  if (!ajPuedeEn(u.email, v)) return toast('Ese anticipo ya no se puede ajustar: la legalización ya se envió');
+  if (!(valor > 0)) { toast('Escriba el valor que se descuenta'); $('#aj-valor')?.focus(); return; }
+  if (valor > tope) return toast(`De este anticipo solo se pueden descontar ${fmtCOP(tope)}`);
+  const dos = v.empleado > 0 && v.tarjeta > 0, destino = dos ? (f.destino === 'tarjeta' ? 'tarjeta' : 'empleado') : v.tarjeta > 0 ? 'tarjeta' : 'empleado';
+  if (dos && valor > v[destino]) return toast(`De ${DEST_ANT[destino][1].toLowerCase()} solo hay ${fmtCOP(v[destino])}`);
+  if (motivo.length < 5) { toast('Escriba por qué se hace el ajuste'); $('#aj-motivo')?.focus(); return; }
+  if (!f.dest) { toast('Escoja en qué viaje queda ese costo'); $('#aj-dest')?.focus(); return; }
+  const [de, dv] = f.dest === 'no' ? ['', ''] : f.dest.split('|'), du = (USR.lista || []).find(x => x.email === de) || {}, dw = (du.viajes || []).find(x => x.id === dv) || {};
+  const M = FBX.M, ref = M.doc(M.collection(FBX.db, 'ajustes')), p = perfil() || {}, t150 = x => String(x || '').slice(0, 150);
+  ajOcupado = true; render();
+  try {
+    await conTopeE(anotarDoc(ref, { email: u.email, nombre: t150(u.nombre), viaje: v.id, viaje_txt: t150(v.titulo), antes: Math.round(v.total), valor, destino, motivo, demail: de, dnombre: t150(de ? du.nombre || nombreCorto(de) : ''), dviaje: dv || '', dviaje_txt: t150(dw.titulo),
+      reg: { gasto: '', valor: 0, viaje_txt: '', en: '' }, por: correoActual(), porNombre: t150(p.nombre), creado: M.serverTimestamp(), anulado: null },
+    { col: 'ajustes', id: ref.id, acc: 'ajuste', email: u.email, nombre: u.nombre, ref: v.titulo, valor, txt: `El anticipo pasó de ${fmtCOP(v.total)} a ${fmtCOP(v.total - valor)}. ${de ? `Costo para ${du.nombre || de}${dw.titulo ? ' · ' + dw.titulo : ''}` : 'Sin otro viaje'}`, mot: motivo }), 20000);
+    AJF = null; toast(`✔ Anticipo ajustado: ${fmtCOP(-valor)}. Quedó en la pestaña Ajustes.`, 5000);
+  } catch (e) { toast('No se pudo guardar: ' + ajError(e), 6000); }
+  ajOcupado = false; render();
+}
+const ajError = e => e && e.code === 'permission-denied' ? 'la base central no lo aceptó. Puede que la legalización ya se haya enviado, o que falte abrir la app del administrador para activar el permiso.' : (e && e.message) || String(e);
+async function ajAnular(id) {
+  const x = ajDoc(id), motivo = String(($('#aj-anula') || {}).value || '').trim().slice(0, 300); if (!x || ajOcupado) return;
+  if (!motivo) return toast('Escriba por qué se anula');
+  if (!fbListo()) return toast('Sin conexión con la base central. Intente en un momento.');
+  ajOcupado = true; render();
+  try {
+    await conTopeE(anotarDoc(FBX.M.doc(FBX.db, 'ajustes', id), { anulado: { por: correoActual(), en: new Date().toISOString(), motivo } }, { col: 'ajustes', id, acc: 'anulado', email: x.email, nombre: x.nombre, ref: x.viaje_txt, valor: x.valor, txt: `Ajuste del ${fmtFH(ajCuando(x))}, hecho por ${x.porNombre || x.por}`, mot: motivo }, { merge: true }), 20000);
+    ajAnulando = ''; toast('Ajuste anulado. El anticipo vuelve a su valor y el ajuste sigue en la lista.', 5000);
+  } catch (e) { toast('No se pudo anular: ' + ajError(e), 6000); }
+  ajOcupado = false; render();
+}
+const ajDonde = x => !x.demail ? 'En ningún otro viaje' : [x.dnombre || nombreCorto(x.demail), (x.reg && x.reg.viaje_txt) || x.dviaje_txt || 'el viaje que escoja'].join(' · ');
+function ajEstado(x) {
+  if (x.anulado) return ['Anulado', 'st-NO']; if (!x.demail) return ['Sin costo en otro viaje', 'st-NO'];
+  return x.reg && x.reg.gasto ? ['Costo registrado', 'st-LEGALIZADO'] : [`Falta que ${x.dnombre || nombreCorto(x.demail)} lo registre`, 'st-PENDIENTE'];
+}
+function vAjustes(l) {
+  if (!l.length) return '<div class="empty">Todavía no hay ajustes de anticipos.</div>';
+  return `<div class="list">${l.map(x => { const [et, ec] = ajEstado(x), rg = x.reg || {}, yo = correoActual(), puedeA = ajPorMi() && !x.anulado && x.email !== yo, fijo = !ajLibre(x.email, x.viaje), F = 'class="s" style="grid-column:1/-1"'; return `<div class="item pag-h aj-it ${x.anulado ? 'anulado' : ''}">
+    <span class="t">${esc(x.nombre || x.email)}</span><span class="a num">${fmtCOP(-x.valor)}</span>
+    <span ${F}>${esc(x.viaje_txt)} · el anticipo pasó de ${fmtCOP(x.antes)} a <b>${fmtCOP(x.antes - x.valor)}</b></span>
+    <span class="s pag-obs" style="grid-column:1/-1">📝 ${esc(x.motivo)}</span>
+    <span ${F}>Costo en: <b>${esc(ajDonde(x))}</b></span>
+    <span ${F}><span class="chip ${ec}">${esc(et)}</span></span>
+    ${!x.anulado && rg.gasto && Number(rg.valor) !== x.valor ? `<span class="s pag-aviso" style="grid-column:1/-1">⚠ Se registró por ${fmtCOP(rg.valor)}, y el ajuste es de ${fmtCOP(x.valor)}.</span>` : ''}
+    <span ${F}>Ajustado por ${esc(x.porNombre || nombreCorto(x.por))} el ${fmtFH(ajCuando(x))}</span>
+    ${x.anulado ? `<span class="s" style="grid-column:1/-1;color:var(--red)">✖ Anulado por ${esc(nombreCorto(x.anulado.por))} el ${fmtFH(x.anulado.en)}: ${esc(x.anulado.motivo)}</span>` : ''}
+    ${!puedeA ? '' : fijo ? `<span ${F}>🔒 La legalización de ese viaje ya se envió: el ajuste ya no se anula.</span>` : rg.gasto ? `<span ${F}>Para anularlo, primero ${esc(x.dnombre || 'quien lo registró')} debe quitar ese gasto de su viaje.</span>`
+      : ajAnulando === x._id ? `<div class="aj-anula" style="grid-column:1/-1;margin-top:8px"><label class="field"><span>Por qué se anula</span><input id="aj-anula" maxlength="300" placeholder="Ej. Valor errado"></label><div class="row" style="margin-top:8px"><button class="btn danger" data-act="aj-anular-ok" data-id="${esc(x._id)}" ${ajOcupado ? 'disabled' : ''}>Anular el ajuste</button><button class="btn" data-act="aj-anular" data-id="">Cancelar</button></div></div>`
+      : `<div style="grid-column:1/-1;margin-top:8px"><button class="btn" data-act="aj-anular" data-id="${esc(x._id)}">Anular el ajuste</button></div>`}
+  </div>`; }).join('')}</div><div class="row" style="margin-top:10px"><button class="btn primary block" data-act="aj-excel">⬇ Descargar ajustes en Excel</button></div>`;
+}
+const ajFilasXL = l => [['Fecha', 'Persona', 'Correo', 'Viaje del anticipo', 'Anticipo antes', 'Se descontó', 'Anticipo ajustado', 'De dónde salió', 'Motivo', 'Costo en', 'Estado', 'Ajustado por', 'Anulado'],
+  ...l.map(x => [xDate(isoDe(new Date(ajCuando(x)))), x.nombre || '', x.email, x.viaje_txt, x.antes, x.valor, x.antes - x.valor, DEST_ANT[x.destino === 'tarjeta' ? 'tarjeta' : 'empleado'][1], x.motivo, ajDonde(x), ajEstado(x)[0], x.porNombre || x.por, x.anulado ? `Sí: ${x.anulado.motivo} (${nombreCorto(x.anulado.por)})` : ''])];
+function ajHojaXL(XLSX, l) {
+  const a = ajFilasXL(l), ws = XLSX.utils.aoa_to_sheet(a, { cellDates: true }); ws['!cols'] = [11, 24, 28, 30, 14, 14, 14, 20, 50, 34, 26, 22, 30].map(w => ({ wch: w }));
+  for (let r = 1; r < a.length; r++) { for (const c of [4, 5, 6]) { const x = ws[XLSX.utils.encode_cell({ r, c })]; if (x) x.z = '#,##0'; } const x = ws[XLSX.utils.encode_cell({ r, c: 0 })]; if (x) x.z = 'dd/mm/yyyy'; }
+  return ws;
+}
+const ajFiltrados = () => ajLista().filter(x => !ANTV.per || x.email === ANTV.per || x.demail === ANTV.per);
+async function ajExcel() {
+  const XLSX = await cargarXLSX(), wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ajHojaXL(XLSX, ajFiltrados()), 'Ajustes');
+  await entregarArchivo(new Blob([XLSX.write(wb, { type: 'array', bookType: 'xlsx' })], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `Ajustes de anticipos - ${todayISO()}.xlsx`);
+}
+/* Lo que ve cada persona en su viaje */
+function vAjNota(v) {
+  if (!v || !Array.isArray(v.anticipos)) return ''; const l = v.anticipos.filter(a => a.aj).map(a => ajDoc(a.aj)).filter(x => x && !x.anulado); if (!l.length) return '';
+  return l.map(x => `<div class="note info aj-nota">✏️ <b>Administración ajustó este anticipo.</b> Se descontaron ${fmtCOP(x.valor)}: pasó de ${fmtCOP(x.antes)} a ${fmtCOP(x.antes - x.valor)}. No tiene que legalizarlos en este viaje.<br><b>Motivo:</b> ${esc(x.motivo)}</div>`).join('');
+}
+const ajPorRegistrar = () => { const yo = correoActual(); if (!S || !yo) return []; return ajVivos().filter(x => x.demail === yo && !(x.reg && x.reg.gasto) && !S.viajes.some(v => v.gastos.some(g => g.aj === x._id))); };
+function vAjBanner() {
+  return ajPorRegistrar().map(x => `<div class="note aj-reg">🧾 <b>Falta registrar un gasto${x.dviaje_txt ? ' en ' + esc(x.dviaje_txt) : ' en su viaje'}.</b> ${esc(ajQuien(x))} pagó ${fmtCOP(x.valor)} con el anticipo de ${esc(x.viaje_txt)}. Queda como pagado por Sistronic: suma al costo del viaje y no toca su anticipo ni su saldo.<br><b>Motivo:</b> ${esc(x.motivo)}
+    <div class="row" style="margin-top:8px"><button class="btn primary" data-act="aj-registrar" data-id="${esc(x._id)}">Registrar</button><button class="btn" data-act="aj-ya" data-id="${esc(x._id)}">Ya lo registré</button></div></div>`).join('');
+}
+const ajViajes = () => S.viajes.filter(v => !viajeBloqueado(v));
+function ajHoja(tit, cuerpo) { $('#sheet').innerHTML = `<div class="sheet-back" data-close="1"><div class="sheet anim"><div class="sheet-head"><h3>${tit}</h3><button class="x" data-close="1" aria-label="Cerrar">×</button></div>${cuerpo}</div></div>`; }
+async function ajRegistrar(id, vid) {
+  const x = ajPorRegistrar().find(y => y._id === id); if (!x) return;
+  const l = ajViajes().filter(v => !(x.email === correoActual() && v.id === x.viaje)), v = l.find(y => y.id === (vid || x.dviaje));
+  if (!v) return ajHoja('¿A qué viaje va este gasto?', `<p class="hint">${fmtCOP(x.valor)} · ${esc(x.motivo)}</p>${l.length ? `<div class="list">${l.map(y => `<button class="item" data-act="aj-registrar" data-id="${esc(id)}" data-v="${esc(y.id)}"><span class="t">${esc(tituloViaje(y).replace('🧰 ', ''))}</span><span class="s">${fmtFecha(y.inicio)} a ${fmtFecha(y.fin)}</span></button>`).join('')}</div>` : '<div class="empty">No tiene viajes en curso. Si ya envió la legalización, pida que se la devuelvan para agregar este gasto.</div>'}`);
+  if (modoAdmin) ponerModoAdmin(false); cfgAbierta = false; colabVer(''); S.activo = v.id; tab = 'gastos'; await guardar(); cerrarSheet(); render();
+  abrirGasto(); if (!editando) return;
+  Object.assign(editando, { aj: id, valor: x.valor, pagadoPor: 'Sistronic', desc: 'Cuenta de cobro', obs: `Pagado por ${x.nombre || x.email} con el anticipo de ${x.viaje_txt}` }); pintarGasto();
+}
+function ajYaHoja(id) {
+  const x = ajPorRegistrar().find(y => y._id === id); if (!x) return;
+  const l = ajViajes().flatMap(v => v.gastos.filter(g => !g.aj && Number(g.valor) > 0 && !bloqueado(g) && !esRod(g) && !esRodF(g) && !esKm(g)).map(g => ({ v, g }))).sort((a, b) => Math.abs(a.g.valor - x.valor) - Math.abs(b.g.valor - x.valor) || (b.v.id === x.dviaje) - (a.v.id === x.dviaje) || String(b.g.fecha || '').localeCompare(String(a.g.fecha || ''))).slice(0, 30);
+  ajHoja('¿Cuál es el gasto?', `<p class="hint">Escoja el gasto de ${fmtCOP(x.valor)}. Queda como pagado por Sistronic, porque lo pagó ${esc(ajQuien(x).toLowerCase() === 'usted' ? 'usted con otro anticipo' : ajQuien(x))}.</p>${l.length ? `<div class="list">${l.map(({ v, g }) => `<button class="item" data-act="aj-es" data-id="${esc(id)}" data-v="${esc(v.id)}" data-g="${esc(g.id)}"><span class="t">${esc(g.proveedor || g.desc || g.concepto)}</span><span class="a num">${fmtCOP(g.valor)}</span><span class="s" style="grid-column:1/-1">${fmtFecha(g.fecha)} · ${esc(tituloViaje(v).replace('🧰 ', ''))}${Number(g.valor) === x.valor ? ' · <b>mismo valor</b>' : ''}</span></button>`).join('')}</div>` : '<div class="empty">No hay gastos en sus viajes en curso.</div>'}<div class="row" style="margin-top:12px"><button class="btn" data-act="aj-registrar" data-id="${esc(id)}">No está: registrarlo</button></div>`);
+}
+async function ajEsEste(id, vid, gid) {
+  const v = S.viajes.find(y => y.id === vid), g = v && v.gastos.find(y => y.id === gid); if (!g || viajeBloqueado(v) || bloqueado(g) || !ajPorRegistrar().some(x => x._id === id)) return;
+  g.aj = id; g.pagadoPor = 'Sistronic'; quitarTraslado(g, v); await guardar(); cerrarSheet(); render(); toast('✔ Quedó como pagado por Sistronic: no se descuenta de su anticipo.', 4500);
+}
+/* Nota en la solicitud FO-AD-02 del viaje: lo aprobado y las firmas no cambian */
+const ajDeSol = x => x && x.estado === 'aprobado' && x.viajeCreado ? ajDeViaje(x.email, x.viajeCreado).reverse() : [];
+const ajSolTxt = a => [`Se descuentan ${fmtCOP(a.valor).replace(/\s/g, ' ')}: de ${fmtCOP(a.antes).replace(/\s/g, ' ')} quedan ${fmtCOP(a.antes - a.valor).replace(/\s/g, ' ')} por legalizar.`, `Motivo: ${a.motivo}`, `Ajustado por ${a.porNombre || a.por} el ${fmtFecha(isoDe(new Date(ajCuando(a))))}.`];
+const AJ_SOL_TIT = 'NOTA: ANTICIPO AJUSTADO DESPUÉS DE APROBADO';
+const vAjSol = x => { const l = ajDeSol(x); return l.length ? `<div class="note info aj-sol">✏️ <b>Anticipo ajustado después de aprobado</b>${l.map(a => `<div style="margin-top:4px">${ajSolTxt(a).map(esc).join('<br>')}</div>`).join('')}</div>` : ''; };
+const ajSolFirma = x => ajDeSol(x).map(a => a._id).sort().join(',');
+// El PDF que ya está en Drive se vuelve a subir con la nota (o sin ella, si se anuló), cuando la persona tiene permiso de Google vivo
+function solArchAlDia() {
+  if (!GW.valido()) return;
+  for (const x of Object.values(SOL.mias || {})) if (x.estado === 'aprobado' && x.arch && x.viajeCreado && (x.arch.aj || '') !== ajSolFirma(x)) solSubirDrive(x).catch(e => console.warn('nota del FO-AD-02 en Drive', e));
+}
 function vAdmAnticipos() {
   const X = diasRecordatorio(), lista = antPersonas(), rec = puede('ant');
   if (ANTV.per && !lista.some(x => x.u.email === ANTV.per)) ANTV.per = '';
@@ -9763,7 +9994,8 @@ function vAdmAnticipos() {
   const dias = n => `${n} día${n === 1 ? '' : 's'}`;
   let h = `<h2>Anticipos por persona</h2>${barraUsr()}${selPer}
   <div class="adm-kpis adm-kpis-ant"><div class="${G.pendiente ? 'warn' : ''}"><small>${ANTV.per ? 'Sin legalizar (lo que tiene hoy)' : 'Anticipos sin legalizar (lo que tienen hoy)'}</small><b class="num">${fmtCOP(G.pendiente)}</b></div><div><small>💳 En cuenta del empleado</small><b class="num">${fmtCOP(G.pEmp)}</b></div><div><small>🛠️ En tarjeta de ingeniería</small><b class="num">${fmtCOP(G.pTar)}</b></div><div><small>Legalizado</small><b class="num">${fmtCOP(G.legReal)}</b></div><div><small>Total entregado</small><b class="num">${fmtCOP(G.total)}</b></div></div>
-  ${ANTV.per ? '' : `<div class="seg ant-seg" role="group">${[['saldo', 'Con saldo', nSaldo], ['tarde', '⏰ Atrasados', nTarde], ['todos', 'Todos', todos.length]].map(([k, l, n]) => `<button type="button" data-act="ant-filtro" data-f="${k}" aria-pressed="${ANTV.f === k}">${l} (${n})</button>`).join('')}</div>`}`;
+  ${ANTV.per ? '' : `<div class="seg ant-seg" role="group">${[['saldo', 'Con saldo', nSaldo], ['tarde', '⏰ Atrasados', nTarde], ['todos', 'Todos', todos.length], ['aj', 'Ajustes', ajLista().length]].map(([k, l, n]) => `<button type="button" data-act="ant-filtro" data-f="${k}" aria-pressed="${ANTV.f === k}">${l} (${n})</button>`).join('')}</div>`}`;
+  if (!ANTV.per && ANTV.f === 'aj') return h + vAjustes(ajLista()); // 2.12
   if (rec) h += `<details class="card form"><summary>⏰ Recordatorio: avisar a los <b>${X}</b> días</summary><div class="row" style="flex-wrap:nowrap;align-items:center;margin-top:8px"><span style="flex:1">Recordar a los</span><input id="rec-dias" inputmode="numeric" value="${X}" style="width:64px;flex:0 0 64px;text-align:center"><span style="flex:0 0 auto">días</span><button class="btn" data-act="rec-guardar" style="flex:0 0 auto" ${admEstado && admEstado.estado === 'guardando' ? 'disabled' : ''}>Guardar</button></div>
   <p class="hint" style="margin:0">Si alguien lleva más de esos días con un anticipo sin legalizar, la app le muestra un aviso y aquí sale en rojo. Ponga 0 para no avisar.</p>${vAdmEstado()}</details>`;
   if (!todos.length && !USR.cargando) return h + '<div class="empty">No hay anticipos registrados todavía.</div>';
@@ -9775,7 +10007,7 @@ function vAdmAnticipos() {
     <span class="s ant-dias" style="grid-column:1/-1">${t.pendiente ? `⏱ Lleva <b>${dias(t.dias)}</b> con el dinero${t.desde ? ' (desde el ' + fechaCorta(t.desde) + ')' : ''}${t.revision ? ` · ${t.revision === t.pendiente ? 'ya lo envió, falta que lo revisen' : fmtCOP(t.revision) + ' ya enviados, falta que los revisen'}` : ''}` : '✔ Todo legalizado'}</span>
     <span class="s" style="grid-column:1/-1">Entregado ${fmtCOP(t.total)} · Legalizado ${fmtCOP(t.legReal)} ${ab ? '▴' : '▾'}</span></button>
     ${ab ? `<div class="ant-det">${vCuentasPersona(u.email, u.nombre, saldos)}${vs.map(v => { const pp = antPend(v); return `<div class="ant-vj ${X > 0 && v.pendiente > 0 && !v.enRevision && v.dias > X ? 'tarde' : ''}"><b>${esc(v.titulo)}</b><small>${fechaCorta(v.inicio)} a ${fechaCorta(v.fin)} · ${esc(v.estado)}${v.enRevision ? ' (en revisión)' : ''}${v.centro ? ' · CC ' + esc(v.centro) : ''}</small>
-      <div class="ant-vj-n"><span>Entregado ${fmtCOP(v.total)}</span><span>Legalizado ${fmtCOP(v.legReal)}</span>${v.cruzado ? `<span>🔁 ${fmtCOP(v.cruzado)} cruzado con su saldo a favor</span>` : ''}${v.pendiente ? `<span>💳 ${fmtCOP(pp.empleado)}</span><span>🛠️ ${fmtCOP(pp.tarjeta)}</span>` : ''}<span><b>Sin legalizar ${fmtCOP(v.pendiente)}</b>${v.pendiente && v.dias ? ` · ${dias(v.dias)}` : ''}</span>${v.aFavor ? `<span><b>A favor de la persona ${fmtCOP(v.aFavor)}</b></span>` : ''}${v.sobro ? `<span><b>Le sobró ${fmtCOP(v.sobro)}</b></span>` : ''}</div></div>`; }).join('')}
+      <div class="ant-vj-n"><span>Entregado ${fmtCOP(v.total)}</span><span>Legalizado ${fmtCOP(v.legReal)}</span>${v.cruzado ? `<span>🔁 ${fmtCOP(v.cruzado)} cruzado con su saldo a favor</span>` : ''}${v.pendiente ? `<span>💳 ${fmtCOP(pp.empleado)}</span><span>🛠️ ${fmtCOP(pp.tarjeta)}</span>` : ''}<span><b>Sin legalizar ${fmtCOP(v.pendiente)}</b>${v.pendiente && v.dias ? ` · ${dias(v.dias)}` : ''}</span>${v.aFavor ? `<span><b>A favor de la persona ${fmtCOP(v.aFavor)}</b></span>` : ''}${v.sobro ? `<span><b>Le sobró ${fmtCOP(v.sobro)}</b></span>` : ''}</div>${ajDeViaje(u.email, v.id).map(x => `<div class="hint aj-linea">✏️ <b>${fmtCOP(-x.valor)}</b> ajustados por ${esc(x.porNombre || nombreCorto(x.por))}: ${esc(x.motivo)}</div>`).join('')}${AJF && AJF.email === u.email && AJF.viaje === v.id && ajPuedeEn(u.email, v) ? vAjForm(u, v) : ajPuedeEn(u.email, v) ? `<button class="btn aj-btn" data-act="aj-abrir" data-e="${esc(u.email)}" data-v="${esc(v.id)}">✏️ Ajustar anticipo</button>` : ''}</div>`; }).join('')}
       ${rec && t.pendiente > 0 && u.email !== ADMIN_CORREO ? `<div class="row" style="margin:8px 0 0"><button class="btn ${tarde ? 'primary' : ''}" data-act="rec-enviar" data-e="${esc(u.email)}" ${m === 'enviando' ? 'disabled' : ''}>✉ Enviar recordatorio</button></div>` : ''}
       ${m && m !== 'enviando' ? `<div class="hint" style="margin:6px 0 0">${esc(m)}</div>` : m === 'enviando' ? '<div class="hint"><span class="spin"></span> Enviando…</div>' : ''}</div>` : ''}
   </div>`; }).join('')}</div>
@@ -9793,6 +10025,7 @@ async function antExcel() {
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, hoja(res, [26, 30, 14, 14, 14, 12, 10, 11, 14, 14, 16, 14], [2, 3, 4, 5, 8, 9, 10, 11], [7]), 'Por persona');
   XLSX.utils.book_append_sheet(wb, hoja(det, [24, 34, 14, 11, 11, 18, 14, 14, 14, 14, 14, 14, 14, 8, 11, 16, 16, 14], [6, 7, 8, 9, 10, 11, 12, 15, 16, 17], [3, 4, 14]), 'Por viaje');
+  if (ajFiltrados().length) XLSX.utils.book_append_sheet(wb, ajHojaXL(XLSX, ajFiltrados()), 'Ajustes'); // 2.12
   const out = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
   await entregarArchivo(new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `Anticipos por persona - ${todayISO()}.xlsx`);
 }
@@ -10049,7 +10282,7 @@ const miDebe = () => { try { const yo = correoActual(); return sum(pagLista().fi
 const pagPend = () => registraPagos() ? pagLista().filter(x => x.debe > 0 && x.revisada && !x.espera).length : 0;
 async function enviarRecordatorio(email) {
   const u = USR.lista.find(x => x.email === email); if (!u) return;
-  const vs = (u.viajes || []).filter(v => v.pendiente > 0); if (!vs.length) return;
+  const vs = antDe(u.email, u.viajes).filter(v => v.pendiente > 0); if (!vs.length) return;
   admMsg[email] = 'enviando'; render();
   const filas = vs.map(v => `<tr><td style="padding:4px 8px;border-bottom:1px solid #eee">${esc(v.titulo)}</td><td style="padding:4px 8px;border-bottom:1px solid #eee;text-align:right">${fmtCOP(v.total)}</td><td style="padding:4px 8px;border-bottom:1px solid #eee;text-align:right"><b>${fmtCOP(v.pendiente)}</b></td><td style="padding:4px 8px;border-bottom:1px solid #eee">${v.enRevision ? 'en revisión' : v.dias ? v.dias + ' días' : ''}</td></tr>`).join('');
   const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#222"><p>Hola ${esc(String(u.nombre).split(' ')[0])},</p>
@@ -10639,6 +10872,7 @@ function fbEscucharMisSols() {
       if (x.estado === 'aprobado' && !x.viajeCreado) solAplicarAprobada(x).catch(e => console.warn('solicitud aprobada', e));
       else if (x.estado === 'aprobado' && !x.arch && GW.valido()) solSubirDrive(x).catch(e => console.warn('FO-AD-02 a Drive', e));
     }
+    try { solArchAlDia(); } catch (e) { console.warn('nota del FO-AD-02', e); } // 2.12
     try { solQuitarRepetidos(o); } catch (e) { console.warn('repetidos', e); }
     if (tab === 'solicitudes' && !SOL.form && !modoAdmin) render(); else pintarAvisosBtn();
   }, e => { console.warn('mis solicitudes', e); SOL.error = e && e.code === 'permission-denied' ? 'permisos' : 'error'; if (tab === 'solicitudes' && !SOL.form) render(); }));
@@ -10695,9 +10929,9 @@ async function solSubirDrive(x) {
   if (SOL.subiendo[x._id] || !enAndroidGoogle() || !GW.valido()) return; SOL.subiendo[x._id] = 1;
   try {
     const v = S.viajes.find(y => y.id === x.viajeCreado) || S.viajes.find(y => y.solicitud && y.solicitud.id === x._id); if (!v) return;
-    const [carpeta, carpetaId] = await destinoDrive(v), sub = carpetaProyecto(v);
+    const [carpeta, carpetaId] = await destinoDrive(v), sub = carpetaProyecto(v), ajF = ajSolFirma(x); // 2.12: con qué ajustes quedó el PDF
     const pdf = await GW.subir(await solPDF(x), solNombreArch(x, 'pdf'), 'application/pdf', carpeta, carpetaId, sub); // en Drive solo el PDF (pedido de Andres)
-    await FBX.M.setDoc(FBX.M.doc(FBX.db, 'solicitudes', x._id), { arch: { pdf: pdf.link || '', carpeta: pdf.carpetaLink || '' } }, { merge: true });
+    await FBX.M.setDoc(FBX.M.doc(FBX.db, 'solicitudes', x._id), { arch: { pdf: pdf.link || '', carpeta: pdf.carpetaLink || '', aj: ajF } }, { merge: true });
   } finally { delete SOL.subiendo[x._id]; }
 }
 
@@ -10931,7 +11165,7 @@ function vSolDetalle(x, adm) {
   <div class="adm-kpis"><div><small>${x.estado === 'aprobado' ? 'Total aprobado' : x.estado === 'pendiente' && x.aj ? 'Total ajustado' : 'Total solicitado'}</small><b class="num">${fmtCOP(x.estado === 'aprobado' || (x.estado === 'pendiente' && x.aj) ? solTotalAprob(x) : x.total)}</b></div><div><small>Días</small><b class="num">${solDias(d.inicio, d.fin)}</b></div><div><small>Consignar a</small><b>${d.destino === 'tarjeta' ? '🛠️ Tarjeta' : '💳 Empleado'}</b></div></div>
   <table class="adm-datos">${fila('Proyecto', solTitulo(d))}${fila('Actividad', d.servicio)}${fila('Ciudad', d.ciudad)}${fila('OS', d.os)}${fila('Centro de costo', d.centroCosto)}${fila('Fechas', `${fechaCorta(d.inicio)} a ${fechaCorta(d.fin)}`)}${fila('Fecha de la solicitud', fechaCorta(d.fecha))}${fila('Cédula', d.cedula)}</table></div>
   ${adm ? vSolCorreoBanner(x) : ''}${vSolRecorrido(x)}
-  <h2>Formato FO-AD-02</h2>${vSolTabla(x, adm && !!SOL.ajuste)}`;
+  <h2>Formato FO-AD-02</h2>${vSolTabla(x, adm && !!SOL.ajuste)}${vAjSol(x)}`;
   if (x.estado === 'aprobado') h += `<div class="note ok">✔ Aprobada el ${fmtFH(x.decididoEn)}${x.aprob && x.aprob.nombre ? ' por ' + esc(x.aprob.nombre) : x.decididoPor ? ' por ' + esc(x.decididoPor) : ''}.${!adm ? v ? ` El anticipo de <b>${fmtCOP(solTotalAprob(x))}</b> quedó en el viaje <b>${esc(tituloViaje(v))}</b>.` : ' Se está creando el viaje con el anticipo…' : x.viajeCreado ? ' El trabajador ya tiene el anticipo en su viaje.' : ''}</div>`;
   if (x.estado === 'devuelto') h += `<div class="note">↩ Devuelta el ${fmtFH(x.decididoEn)}${x.decididoPor ? ' por ' + esc(x.decididoPor) : ''}${x.nota ? '<br>Motivo: ' + esc(x.nota) : ''}</div>`;
   h += `<div class="row adm-arch"><button class="btn" data-act="sol-pdf" data-id="${esc(x._id)}" data-a="${adm ? 1 : ''}">📄 Ver PDF FO-AD-02</button><button class="btn" data-act="sol-xlsx" data-id="${esc(x._id)}" data-a="${adm ? 1 : ''}">📊 Excel</button>${x.arch && x.arch.carpeta ? `<a class="btn" href="${esc(x.arch.carpeta)}" target="_blank" rel="noopener">📁 Carpeta en Drive</a>` : ''}</div>`;
@@ -11118,6 +11352,11 @@ async function solPDF(x) {
     c += pdfT('F1', 10, x0 + 8, top - fh + 8, lb);
   }
   if (x.estado !== 'aprobado') c += pdfT('F2', 8, L, top - fh - 14, x.estado === 'devuelto' ? 'Solicitud devuelta: sin aprobar.' : solPaso(x) === 2 ? 'Pendiente de revisión de Administración.' : 'Pendiente de aprobación del líder.', true);
+  { // 2.12: nota del ajuste del anticipo; lo aprobado y las firmas quedan igual
+    const aj = ajDeSol(x), li = aj.flatMap(a => { const [q, m, p] = ajSolTxt(a); return [q, ...partirPDF(m, 108, 4), p]; }), h = 20 + 11 * li.length, y0 = top - fh - 14;
+    if (aj.length && y0 - h > 42) { c += pdfRect(L, y0 - h, R - L, h) + pdfT('F1', 8.5, L + 6, y0 - 13, AJ_SOL_TIT); li.forEach((t, i) => { c += pdfT('F2', 8, L + 6, y0 - 25 - 11 * i, t); }); }
+    else if (aj.length) c += pdfT('F1', 8, L, 42, cortoPDF(`Anticipo ajustado después de aprobado: ${fmtCOP(-sum(aj, a => a.valor)).replace(/\s/g, ' ')}. Motivo: ${aj.map(a => a.motivo).join('; ')}`, 118));
+  }
   c += pdfT('F2', 7, L, 30, `Generado por la app Viáticos Sistronic · ${x.email || ''}${x.enviado ? ' · enviada ' + fmtFH(x.enviado) : ''}`, true);
   return pdfUnaPagina(c, imgs);
 }
@@ -11141,6 +11380,9 @@ async function solXLSX(x) {
   const rf = rt + 3, { rev, apr } = solFirmas(x); alto[rf] = 62;
   put('A' + rf, 'ELABORÓ', FIRMA); put('B' + rf, 'REVISÓ', FIRMA); put('C' + rf, 'APROBÓ', FIRMA); put('D' + rf, '', FIRMA); merges.push(`C${rf}:D${rf}`);
   put('A' + (rf + 1), solFirmaTxt(d.responsable, d.fecha), PEQ); if (rev) put('B' + (rf + 1), solFirmaTxt(rev.nombre, rev.fecha), PEQ); if (apr) put('C' + (rf + 1), solFirmaTxt(apr.nombre, apr.fecha), PEQ);
+  let rN = rf + 1; // 2.12: nota del ajuste del anticipo
+  { const aj = ajDeSol(x); if (aj.length) { rN = rf + 3; const linea = (t, st) => { put('A' + rN, t, st); for (const c of 'BCD') put(c + rN, '', st); merges.push(`A${rN}:D${rN}`); const n = lineasTexto(t, 90); if (n > 1) alto[rN] = 15 * n + 3; rN++; };
+    linea(AJ_SOL_TIT, BOLD); for (const a of aj) ajSolTxt(a).forEach(t => linea(t, BOR)); rN--; } }
   alto[1] = alto[2] = alto[3] = 22;
   const col = r => r.match(/^[A-Z]+/)[0], fil = r => Number(r.match(/\d+$/)[0]);
   const porFila = {}; for (const r of Object.keys(celdas)) (porFila[fil(r)] = porFila[fil(r)] || []).push(r);
@@ -11156,7 +11398,7 @@ async function solXLSX(x) {
   const NS = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
   zip.file('[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${media.length ? '<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>' : ''}</Types>`);
   zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
-  zip.file('xl/workbook.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook ${NS}><workbookPr/><bookViews><workbookView/></bookViews><sheets><sheet name="FO-AD-02" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm.Print_Area" localSheetId="0">'FO-AD-02'!$A$1:$D$${rf + 1}</definedName></definedNames></workbook>`);
+  zip.file('xl/workbook.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook ${NS}><workbookPr/><bookViews><workbookView/></bookViews><sheets><sheet name="FO-AD-02" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm.Print_Area" localSheetId="0">'FO-AD-02'!$A$1:$D$${rN}</definedName></definedNames></workbook>`);
   zip.file('xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>');
   const b = '<border><left style="thin"><color auto="1"/></left><right style="thin"><color auto="1"/></right><top style="thin"><color auto="1"/></top><bottom style="thin"><color auto="1"/></bottom><diagonal/></border>';
   const xf = (f, bo, al, nf = 0) => `<xf numFmtId="${nf}" fontId="${f}" fillId="0" borderId="${bo}" applyFont="1" applyBorder="1"${nf ? ' applyNumberFormat="1"' : ''} applyAlignment="1" applyProtection="1">${al}<protection locked="1" hidden="0"/></xf>`;
@@ -11284,8 +11526,8 @@ document.addEventListener('click', async e => {
     case 'nc-guardar': ncGuardar(); break;
     case 'nc-editar': ADM.ncEditando = true; render(); break;
     case 'ant-agregar': { if (viajeBloqueado(viaje())) { toast('La legalización está enviada: no se puede modificar'); break; } const v = viaje(); anticiposDe(v).push({ id: uid(), fecha: todayISO(), valor: 0, destino: 'empleado', nota: '' }); antQuitando = ''; await guardar(); const y = window.scrollY; render(); window.scrollTo(0, y); const ins = document.querySelectorAll('[data-ant="valor"]'); if (ins.length) { ins[ins.length - 1].focus(); ins[ins.length - 1].select(); } break; }
-    case 'ant-quitar': { if (viajeBloqueado(viaje())) { toast('La legalización está enviada: no se puede modificar'); break; } const v = viaje(), id = t.dataset.id, a = anticiposDe(v).find(x => x.id === id); if (!a) break; if (Number(a.valor) > 0 && antQuitando !== id) { antQuitando = id; } else { v.anticipos = v.anticipos.filter(x => x.id !== id); antQuitando = ''; sincAnticipo(v); await guardar(); toast('Anticipo quitado'); } const y = window.scrollY; render(); window.scrollTo(0, y); break; }
-    case 'ant-destino': { if (viajeBloqueado(viaje())) { toast('La legalización está enviada: no se puede modificar'); break; } const v = viaje(), a = anticiposDe(v).find(x => x.id === t.dataset.id); if (!a) break; a.destino = t.dataset.d; antQuitando = ''; await guardar(); const y = window.scrollY; render(); window.scrollTo(0, y); break; }
+    case 'ant-quitar': { if (viajeBloqueado(viaje())) { toast('La legalización está enviada: no se puede modificar'); break; } const v = viaje(), id = t.dataset.id, a = anticiposDe(v).find(x => x.id === id && !x.aj); if (!a) break; if (Number(a.valor) > 0 && antQuitando !== id) { antQuitando = id; } else { v.anticipos = v.anticipos.filter(x => x.id !== id); antQuitando = ''; sincAnticipo(v); await guardar(); toast('Anticipo quitado'); } const y = window.scrollY; render(); window.scrollTo(0, y); break; }
+    case 'ant-destino': { if (viajeBloqueado(viaje())) { toast('La legalización está enviada: no se puede modificar'); break; } const v = viaje(), a = anticiposDe(v).find(x => x.id === t.dataset.id && !x.aj); if (!a) break; a.destino = t.dataset.d; antQuitando = ''; await guardar(); const y = window.scrollY; render(); window.scrollTo(0, y); break; }
     case 'volver-os': cerrarMenu(); volverAOS(); break;
     case 'menu': abrirMenu(); break;
     case 'menu-cerrar': cerrarMenu(); break;
@@ -11503,6 +11745,15 @@ document.addEventListener('click', async e => {
     case 'hm-recargar': hmCargar(true); HM.error = ''; render(); break;
     case 'hm-excel': hmExcel().catch(e => toast('No se pudo hacer el Excel: ' + (e.message || e))); break;
     case 'ant-ir': cerrarMenu(); cfgAbierta = true; if (modoAdmin) ponerModoAdmin(false); abrirAdmin('anticipos'); break;
+    case 'aj-abrir': AJF = { email: t.dataset.e, viaje: t.dataset.v, valor: 0, motivo: '', dest: '', destino: 'empleado' }; render(); $('#aj-valor')?.focus(); break;
+    case 'aj-cancelar': AJF = null; render(); break;
+    case 'aj-guardar': ajGuardar(); break;
+    case 'aj-anular': ajAnulando = t.dataset.id; render(); $('#aj-anula')?.focus(); break;
+    case 'aj-anular-ok': ajAnular(t.dataset.id); break;
+    case 'aj-excel': ajExcel(); break;
+    case 'aj-registrar': ajRegistrar(t.dataset.id, t.dataset.v || ''); break;
+    case 'aj-ya': ajYaHoja(t.dataset.id); break;
+    case 'aj-es': ajEsEste(t.dataset.id, t.dataset.v, t.dataset.g); break;
     case 'ant-filtro': ANTV.f = t.dataset.f; render(); break;
     case 'pag-ir': cerrarMenu(); cfgAbierta = true; if (modoAdmin) ponerModoAdmin(false); PAGV.abierta = ''; abrirAdmin('pagos'); break;
     case 'pag-filtro': PAGV.f = t.dataset.f; PAGV.abierta = ''; render(); break;
@@ -11564,8 +11815,9 @@ document.addEventListener('input', e => {
   if (el.dataset.nv && NV) { NV[el.dataset.nv] = el.dataset.nv === 'antValor' ? parseValor(el.value) : el.value; nvRevisar(); }
   if (el.dataset.emp && EMPED) EMPED[el.dataset.emp] = el.dataset.emp === 'nit' ? soloDig(el.value) : el.value;
   if ((el.dataset.ant || el.dataset.vf) && viajeBloqueado(viaje())) return;
+  if (/^aj-(valor|motivo|dest|destino)$/.test(el.id)) ajEscribir(el); // 2.12
   if (el.dataset.ant) {
-    const v = viaje(), a = anticiposDe(v).find(x => x.id === el.dataset.id);
+    const v = viaje(), a = anticiposDe(v).find(x => x.id === el.dataset.id && !x.aj);
     if (a) { a[el.dataset.ant] = el.dataset.ant === 'valor' ? (el.value === '' ? 0 : parseValor(el.value)) : el.value; sincAnticipo(v); guardar(); const t = $('#ant-tot'); if (t) t.innerHTML = vAntTot(v); }
   }
   if (el.dataset.vf) {
