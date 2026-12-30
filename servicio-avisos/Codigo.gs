@@ -7,11 +7,11 @@
    - De lunes a viernes, sin festivos, a las 8 AM y a las 2 PM les recuerda a los líderes lo que tienen sin aprobar (recordar).
      En los 3 últimos días hábiles del mes, las legalizaciones sin revisar se recuerdan 4 veces: 8 AM, 11 AM, 2 PM y 4 PM.
    - Los días 1, 5, 7 y 8 de cada mes, a las 8 AM, le recuerda a cada persona las facturas del mes anterior que no ha enviado (recordarVencer).
-   - En cada repaso anota en config/cupo cuánto va del cupo gratis de Firebase, medido por Google, y avisa al administrador al 70 % y al 90 % (medir).
+   - En cada repaso anota en config/cupo cuánto va del cupo gratis de Firebase (aproximado) y avisa al administrador al 70 % y al 90 % (medir).
    Este archivo es público (está en GitHub): aquí no va ninguna clave.
    Primer uso: ejecutar "instalar" y luego "comprobar". */
 var PROYECTO = 'viaticos-sistronic-4507d';
-var VERSION = '2026-12-30';
+var VERSION = '2026-12-30b';
 // Clave propia del servicio (propiedad CLAVE_WEB del proyecto, nunca en este archivo): la de la app solo sirve desde la página de la app.
 // Mientras no exista la propiedad se usa la de la app, que es pública.
 var CLAVE_APP = 'AIzaSyDyl56uuwx37S6S40b1Httj5Jk-jHdlaWM';
@@ -40,8 +40,8 @@ function comprobar() {
   var k = UrlFetchApp.fetch(urlSesion(), { method: 'post', contentType: 'application/json', payload: '{"idToken":"x"}', muteHttpExceptions: true }), propia = claveWeb() !== CLAVE_APP;
   if (!/INVALID_ID_TOKEN/.test(k.getContentText())) throw new Error('La clave ' + (propia ? 'de la propiedad CLAVE_WEB' : 'de la app') + ' no sirve para el servicio: ' + k.getContentText().slice(0, 300));
   console.log(propia ? '✔ Usa su propia clave.' : '⚠ Todavía usa la clave de la app: falta la propiedad CLAVE_WEB. No limite la clave de la app hasta agregarla.');
-  try { var c = medir(Date.now()); console.log('✔ Consumo de hoy según Google: ' + c.lect + ' lecturas y ' + c.esc + ' guardados.'); }
-  catch (e) { console.warn('⚠ Los avisos funcionan, pero no se pudo leer el consumo de Firebase: ' + e); }
+  try { var c = medir(Date.now(), true); console.log('✔ Consumo aproximado de hoy: ' + c.lect + ' lecturas y ' + c.esc + ' guardados.'); }
+  catch (e) { console.warn('⚠ Los avisos funcionan, pero no se pudo calcular el consumo de Firebase: ' + e); }
 }
 function urlSesion() { return 'https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + claveWeb(); }
 
@@ -101,33 +101,37 @@ function limpiar() {
 }
 
 /* ---------- Cupo gratis de Firebase ----------
-   Lo que va del día según Google (el mismo dato de la consola, con unos minutos de atraso). El día del cupo empieza a la medianoche de California. */
-var CUPO = { lect: 50000, esc: 20000 }, NIVELES = [90, 70], ZONA_CUPO = 'America/Los_Angeles';
+   Google solo entrega la cifra exacta a proyectos con facturación, así que se suma lo que cuenta cada equipo (uso/{correo}, lo publica la app
+   cada 5 minutos) y lo que gasta este servicio. Es aproximada. El día del cupo empieza a la medianoche de California. */
+var CUPO = { lect: 50000, esc: 20000 }, NIVELES = [90, 70], ZONA_CUPO = 'America/Los_Angeles', CADA_CUPO = 25 * 60000;
 function diaCupo(t) { return Utilities.formatDate(new Date(t), ZONA_CUPO, 'yyyy-MM-dd'); }
 function inicioCupo(t) { return Date.parse(diaCupo(t) + 'T00:00:00' + Utilities.formatDate(new Date(t), ZONA_CUPO, 'Z').replace(/(\d\d)$/, ':$1')); }
-// Suma de una medida entre dos momentos, en tramos de "tramo" segundos que terminan en "fin"
-function consumo(que, ini, fin, tramo) {
-  var q = { filter: 'metric.type="firestore.googleapis.com/document/' + que + '"', 'interval.startTime': new Date(ini).toISOString(), 'interval.endTime': new Date(fin).toISOString(),
-    'aggregation.alignmentPeriod': tramo + 's', 'aggregation.perSeriesAligner': 'ALIGN_SUM', 'aggregation.crossSeriesReducer': 'REDUCE_SUM' };
-  var r = api('get', 'https://monitoring.googleapis.com/v3/projects/' + PROYECTO + '/timeSeries?' + Object.keys(q).map(function (k) { return k + '=' + encodeURIComponent(q[k]); }).join('&'));
-  var s = (JSON.parse(r.texto).timeSeries || [])[0];
-  return ((s && s.points) || []).map(function (p) { return { t: Date.parse(p.interval.endTime), n: Number(p.value.int64Value || p.value.doubleValue) || 0 }; });
+var CONS = { n: 0, w: 0 }; // lo que va gastando esta ejecución
+function contar(metodo, url, texto) {
+  if (url.indexOf(FS + DOCS) !== 0) return;
+  if (/:runQuery$/.test(url)) CONS.n += Math.max(1, (texto.match(/"document": *\{/g) || []).length);
+  else if (metodo === 'get') CONS.n += Math.max(1, (texto.match(/"updateTime"/g) || []).length);
+  else CONS.w++;
 }
-function medir(ahora) {
-  var P = PropertiesService.getScriptProperties(), d = diaCupo(ahora), ini = inicioCupo(ahora), tramo = Math.floor((ahora - ini) / 60000) * 60;
-  if (tramo < 300) return null; // el día del cupo acaba de empezar
-  var hoy = function (que) { return consumo(que, ahora - tramo * 1000, ahora, tramo).reduce(function (s, p) { return s + p.n; }, 0); };
-  var c = { d: d, lect: hoy('read_count'), esc: hoy('write_count'), act: ahora };
-  // El día más alto de los últimos 30: se consulta una vez al día
-  var max = JSON.parse(P.getProperty('CUPO_MAX') || 'null');
-  if (!max || max.d !== d) {
-    max = { d: d, n: 0, f: '' };
-    consumo('read_count', ini - 30 * DIA, ini, 86400).forEach(function (p) { if (p.n > max.n) { max.n = p.n; max.f = diaCupo(p.t - DIA / 2); } });
-    P.setProperty('CUPO_MAX', JSON.stringify(max));
-  }
-  c.max = max.n; c.maxF = max.f;
+function guardarConsumo(ahora) {
+  var P = PropertiesService.getScriptProperties(), d = diaCupo(ahora), c = JSON.parse(P.getProperty('CUPO_SERV') || 'null');
+  if (!c || c.d !== d) c = { d: d, n: 0, w: 0 };
+  c.n += CONS.n; c.w += CONS.w; CONS = { n: 0, w: 0 }; P.setProperty('CUPO_SERV', JSON.stringify(c)); return c;
+}
+function medir(ahora, ya) {
+  var P = PropertiesService.getScriptProperties(), d = diaCupo(ahora), c = { d: d, lect: 0, esc: 0, act: ahora };
+  if (!ya && ahora - (Number(P.getProperty('CUPO_T')) || 0) < CADA_CUPO) { guardarConsumo(ahora); return null; }
+  (JSON.parse(api('get', FS + DOCS + '/uso?pageSize=300').texto).documents || []).forEach(function (x) {
+    var o = campos(x.fields); Object.keys(o).forEach(function (k) { var v = o[k]; if (v && v.d === d) { c.lect += Number(v.n) || 0; c.esc += Number(v.w) || 0; } });
+  });
+  var s = guardarConsumo(ahora); c.lect += s.n; c.esc += s.w;
+  // El día más alto de los últimos 30, sin contar hoy
+  var dias = JSON.parse(P.getProperty('CUPO_DIAS') || '{}'), corte = diaCupo(ahora - 31 * DIA); dias[d] = Math.max(dias[d] || 0, c.lect); c.max = 0; c.maxF = '';
+  Object.keys(dias).forEach(function (k) { if (k < corte) delete dias[k]; else if (k !== d && dias[k] > c.max) { c.max = dias[k]; c.maxF = k; } });
+  P.setProperty('CUPO_DIAS', JSON.stringify(dias));
   var f = {}; Object.keys(c).forEach(function (k) { f[k] = typeof c[k] === 'number' ? { integerValue: String(Math.round(c[k])) } : { stringValue: c[k] }; });
   try { api('patch', FS + DOCS + '/config/cupo', { fields: f }); } catch (e) { console.error('config/cupo: ' + e); } // el aviso sale aunque no se pueda guardar
+  P.setProperty('CUPO_T', String(ahora));
   avisarCupo(c, ahora);
   return c;
 }
@@ -136,7 +140,7 @@ function avisarCupo(c, ahora) {
   var nivel = NIVELES.filter(function (n) { return pct >= n; })[0]; if (!nivel || (ya[0] === c.d && Number(ya[1]) >= nivel)) return 0;
   var hora = new Date(inicioCupo(ahora) - 5 * 36e5).getUTCHours(), esc = pe > pl;
   var n = enviarA(ADMIN, { id: 'Rcupo', titulo: (nivel === 90 ? '⛔' : '⚠') + ' Cupo de Firebase al ' + Math.floor(pct) + ' %',
-    cuerpo: 'Hoy van ' + miles(esc ? c.esc : c.lect) + ' de ' + miles(esc ? CUPO.esc : CUPO.lect) + (esc ? ' guardados' : ' lecturas') + '. Vuelve a cero a las ' + hora + ' AM.' });
+    cuerpo: 'Hoy van cerca de ' + miles(esc ? c.esc : c.lect) + ' de ' + miles(esc ? CUPO.esc : CUPO.lect) + (esc ? ' guardados' : ' lecturas') + '. Vuelve a cero a las ' + hora + ' AM.' });
   if (n) P.setProperty('CUPO_AVISO', c.d + ' ' + nivel); // si no salió, se intenta en el próximo repaso
   return n;
 }
@@ -329,7 +333,7 @@ function api(metodo, url, cuerpo, acepta) {
   var o = { method: metodo, muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + llave() } };
   if (!PropertiesService.getScriptProperties().getProperty('CLAVE_SERVICIO')) o.headers['x-goog-user-project'] = PROYECTO;
   if (cuerpo) { o.contentType = 'application/json'; o.payload = JSON.stringify(cuerpo); }
-  var r = UrlFetchApp.fetch(url, o), c = r.getResponseCode(), t = r.getContentText();
+  var r = UrlFetchApp.fetch(url, o), c = r.getResponseCode(), t = r.getContentText(); contar(metodo, url, t);
   if (c >= 300 && acepta !== 'todos' && (acepta || []).indexOf(c) < 0) throw new Error('Google respondió ' + c + ': ' + t.slice(0, 300));
   return { codigo: c, texto: t };
 }
@@ -339,7 +343,7 @@ function llave() {
   var j = PropertiesService.getScriptProperties().getProperty('CLAVE_SERVICIO'); if (!j) return ScriptApp.getOAuthToken();
   var ca = CacheService.getScriptCache(), t = ca.get('llave'); if (t) return t;
   var s = JSON.parse(j), h = Math.floor(Date.now() / 1000), b = function (x) { return Utilities.base64EncodeWebSafe(x).replace(/=+$/, ''); };
-  var f = b(JSON.stringify({ alg: 'RS256', typ: 'JWT' })) + '.' + b(JSON.stringify({ iss: s.client_email, scope: 'https://www.googleapis.com/auth/datastore https://www.googleapis.com/auth/firebase.messaging https://www.googleapis.com/auth/monitoring.read', aud: 'https://oauth2.googleapis.com/token', iat: h, exp: h + 3600 }));
+  var f = b(JSON.stringify({ alg: 'RS256', typ: 'JWT' })) + '.' + b(JSON.stringify({ iss: s.client_email, scope: 'https://www.googleapis.com/auth/datastore https://www.googleapis.com/auth/firebase.messaging', aud: 'https://oauth2.googleapis.com/token', iat: h, exp: h + 3600 }));
   var r = UrlFetchApp.fetch('https://oauth2.googleapis.com/token', { method: 'post', payload: { grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: f + '.' + b(Utilities.computeRsaSha256Signature(f, s.private_key)) } });
   t = JSON.parse(r.getContentText()).access_token; ca.put('llave', t, 3000); return t;
 }

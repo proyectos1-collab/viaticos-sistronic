@@ -1,4 +1,4 @@
-// 2.11: consumo de Firebase medido por Google, "en línea" solo en Usuarios y los viajes de todos sueltos al dejar el celular. Correr con npm run todo.
+// 2.11: consumo de Firebase, "en línea" solo en Usuarios y los viajes de todos sueltos al dejar el celular. Correr con npm run todo.
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import { doc, setDoc, getDoc } from 'firebase/firestore';
 import { chromium } from 'playwright';
@@ -43,7 +43,7 @@ t('y queda en la campana, una sola vez', await a.evaluate(() => notiNoLeidas().f
 await a.evaluate(() => { notiAbrir('Rcupo'); }); await cupo({ lect: 36500 }); await a.waitForTimeout(800);
 t('leído el del 70 %, no vuelve a salir hasta el 90 %', !(await a.evaluate(() => notiNoLeidas().some(x => x.id === 'Rcupo'))));
 await cupo({ lect: 46000 }); t('al 90 % avisa otra vez', await hasta(() => a.evaluate(() => notiNoLeidas().some(x => x.id === 'Rcupo' && /92 %/.test(x.titulo)))));
-await cupo({ act: Date.now() - 3 * 3600e3 }); t('si Google dejó de reportar, vuelve al cálculo aproximado', await hasta(async () => /aproximada/.test(await uso())), await uso());
+await cupo({ act: Date.now() - 3 * 3600e3 }); t('si el servicio dejó de reportar, vuelve a la suma a mano', await hasta(async () => /aproximada/.test(await uso())), await uso());
 t('la hora en que vuelve a cero', [2, 3].includes(await a.evaluate(() => cupoHora())));
 
 console.log('En línea');
@@ -72,5 +72,19 @@ await gasto('g3', 1000); await a.waitForTimeout(700); t('mientras tanto no lee',
 const vio = await a.evaluate(async () => { const o = new Set(), z = setInterval(() => { const x = cursoTodos().find(y => y.v.id === 'v1'); o.add(x ? x.v.gastos.reduce((s, g) => s + g.valor, 0) : 0); }, 5); ADM.vista = 'curso'; cursoIniciar(); render(); await new Promise(r => setTimeout(r, 4000)); clearInterval(z); return [...o]; });
 t('al volver se pone al día, sin pasar por cero', vio.at(-1) === 16000 && !vio.includes(0), vio.join());
 await gasto('g4', 500); t('y sigue en vivo', await hasta(async () => await ver() === 16500), await ver());
+
+console.log('Cuenta de lecturas');
+const cta = () => a.evaluate(() => ({ n: lectLeer().n, w: LECT.w })), c0 = await cta();
+await a.evaluate(async () => { const m = FBX.M; await m.setDoc(m.doc(FBX.db, 'uso', FBX.email), { on: 'x' }, { merge: true }); const b = m.writeBatch(FBX.db); b.set(m.doc(FBX.db, 'uso', FBX.email), { on: 'y' }, { merge: true }); await b.commit(); }); const c1 = await cta();
+t('cuenta los guardados, también los de un lote', c1.w === c0.w + 2 && c1.n >= c0.n + 2, JSON.stringify([c0, c1]));
+const re = await a.evaluate(() => { // con una base de mentira, para que nada más de la app sume en el medio
+  const ls = lectSumar, hora = localStorage.getItem('fb:lcon:p'), sn = (size, fromCache, c) => ({ size, docs: [], docChanges: () => Array(c), metadata: { fromCache } }), una = min => {
+    let n = 0, f; lectSumar = k => { n += k; }; localStorage.setItem('fb:lcon:p', String(Date.now() - min * 60000)); const off = lectEnvolver({ onSnapshot: (q, cb) => { f = cb; return () => {}; } }).onSnapshot({}, () => {});
+    f(sn(40, true, 40)); f(sn(41, false, 1)); off(); return n; };
+  try { return [una(45), una(10)]; } finally { lectSumar = ls; localStorage.setItem('fb:lcon:p', hora || ''); } });
+t('reconectar tras 30 minutos cuenta la consulta completa; antes, solo lo que cambió', re.join() === '42,2', re.join());
+const pu = await a.evaluate(() => { const s = [...LECT.q].reduce((x, q) => x + q.n + 1, 0), x = lectLeer().n; LECT.tick = Date.now() - 3600e3; lectPulso(); const d = lectLeer().n - x; lectPulso(); return [s, d, lectLeer().n - x]; });
+t('al despertar el celular también, y una sola vez', pu[0] > 5 && pu[1] === pu[0] && pu[2] === pu[0], pu.join());
+await a.evaluate(() => presenciaPublicar()); await a.waitForTimeout(500); { const u = await lee('uso/' + ADM), m = Object.values(u).find(x => x && x.d === dia); t('y lo publica para que el servicio lo sume', m && m.n > 0 && m.w > 0, JSON.stringify(u)); }
 t('sin errores', !errs.length, errs.join(' | '));
 console.log(`\n${ok} bien, ${mal} mal`); await b.close(); srv.close(); await env.cleanup(); process.exit(mal ? 1 : 0);

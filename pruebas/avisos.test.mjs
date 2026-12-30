@@ -10,7 +10,7 @@ let ok = 0, mal = 0; const t = (n, c, d = '') => { if (c) { ok++; console.log(' 
 
 /* ---------- 1. El servicio, con Firebase y FCM simulados ---------- */
 console.log('Servicio de Apps Script');
-const BD = new Map(), envios = [], props = {}, cache = {}; let fcm = () => 200, mon = null; const monQ = [], claves = [];
+const BD = new Map(), envios = [], props = {}, cache = {}; let fcm = () => 200; const claves = [];
 let cupoMal = false; const aV = v => v == null ? { nullValue: null } : typeof v === 'string' ? { stringValue: v } : typeof v === 'boolean' ? { booleanValue: v } : typeof v === 'number' ? { integerValue: String(v) } : Array.isArray(v) ? { arrayValue: { values: v.map(aV) } } : { mapValue: { fields: aF(v) } };
 const aF = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, aV(v)]));
 const resp = (c, o = {}) => ({ getResponseCode: () => c, getContentText: () => JSON.stringify(o) });
@@ -23,13 +23,13 @@ const g = { console, JSON, Date,
   Utilities: { formatDate: (d, z, f) => f === 'Z' ? new Intl.DateTimeFormat('en-US', { timeZone: z, timeZoneName: 'longOffset' }).format(d).split('GMT')[1].replace(':', '') : d.toLocaleDateString('en-CA', { timeZone: z }), sleep() {}, DigestAlgorithm: {}, Charset: {}, computeDigest: (a, s) => [...new Int8Array(crypto.createHash('sha256').update(s).digest())] },
   UrlFetchApp: { fetch(url, o) {
     const b = o.payload ? JSON.parse(o.payload) : null;
-    if (url.includes('monitoring.googleapis.com')) { if (!mon) return resp(403, { error: 'sin permiso' }); const q = new URL(url).searchParams; monQ.push(q); return resp(200, mon(q)); }
     if (url.includes('accounts:lookup')) { claves.push(new URL(url).searchParams.get('key')); if (b.idToken === 'x') return resp(400, { error: { message: claves.at(-1) === 'mala' ? 'API key not valid' : 'INVALID_ID_TOKEN' } }); const m = /^correo:(\S+?)\.*$/.exec(b.idToken); return m ? resp(200, { users: [{ email: m[1], emailVerified: true }] }) : resp(400); }
     if (url.includes('fcm.googleapis.com')) { const c = b.validate_only ? 400 : fcm(b.message.token); if (c === 200) envios.push(b.message); return resp(c); }
     if (url.endsWith(':runQuery')) { const q = b.structuredQuery, f = q.where.fieldFilter, v = 'integerValue' in f.value ? Number(f.value.integerValue) : f.value.stringValue;
       return resp(200, [...BD].filter(([k, x]) => k.startsWith((decodeURIComponent(url.slice(BASE.length, -9)) + '/' + q.from[0].collectionId + '/').slice(1)) && typeof x[f.field.fieldPath] === typeof v && (f.op === 'EQUAL' ? x[f.field.fieldPath] === v : f.op === 'LESS_THAN' ? x[f.field.fieldPath] < v : x[f.field.fieldPath] >= v)).map(([k, x]) => ({ document: { name: 'x/' + k, fields: aF(x) } }))); }
     const u = new URL(url), r = decodeURIComponent(url.slice(BASE.length + 1).split('?')[0]);
     if (r === 'equipos') return resp(200, { documents: [...BD.keys()].filter(k => k.startsWith('equipos/')).map(k => ({ name: 'x/' + k })) });
+    if (r === 'uso') return resp(200, { documents: [...BD].filter(([k]) => k.startsWith('uso/')).map(([k, x]) => ({ name: 'x/' + k, fields: aF(x), updateTime: 'z' })) });
     if (o.method === 'get') return BD.has(r) ? resp(200, { fields: aF(BD.get(r)) }) : resp(404);
     if (o.method === 'delete') { BD.delete(r); return resp(200); }
     if (o.method === 'post') { const k = r + '/' + u.searchParams.get('documentId'); if (BD.has(k)) return resp(409); BD.set(k, { f: Number(b.fields.f.integerValue) }); return resp(200); }
@@ -122,21 +122,21 @@ t('las pruebas seguidas se frenan', llama(LUIS, { c: 'prueba' }).ok === false);
 { const APP = claves[0]; props.CLAVE_WEB = 'propia'; llama(ANA, { c: 'config', id: 'x' }); t('clave: usa la suya si está la propiedad CLAVE_WEB', claves.at(-1) === 'propia' && /^AIza/.test(APP));
   let e = ''; props.CLAVE_WEB = 'mala'; try { g.comprobar(); } catch (x) { e = String(x); } t('clave: "comprobar" dice si no sirve', /CLAVE_WEB no sirve/.test(e), e);
   delete props.CLAVE_WEB; llama(ANA, { c: 'config', id: 'x' }); t('clave: sin la propiedad sigue con la de la app', claves.at(-1) === APP); t('dice qué versión está publicada', llama(ANA, { c: 'config', id: 'x' }).v === g.VERSION);
-  g.comprobar(); t('sin permiso para leer el consumo, los avisos siguen', true);
   BD.clear(); BD.set('config/acceso', {}); BD.set('config/empresa', {}); for (const x of [ADM, ANA]) BD.set('equipos/' + x, { pc: { tok: 'pc-' + x } });
-  const co = s => Date.parse(s + ':00-05:00'); let L = 14000, E = 1200; envios.length = 0; monQ.length = 0;
-  mon = q => { const que = /read/.test(q.get('filter')) ? L : E, mes = q.get('aggregation.alignmentPeriod') === '86400s'; return { timeSeries: [{ points: mes ? [{ interval: { endTime: '2027-01-19T08:00:00Z' }, value: { int64Value: '19500' } }, { interval: { endTime: '2027-01-18T08:00:00Z' }, value: { int64Value: '900' } }] : [{ interval: { endTime: q.get('interval.endTime') }, value: { int64Value: String(que) } }] }] }; };
-  g.medir(co('2027-01-20T10:40')); let c = BD.get('config/cupo');
-  t('cupo: guarda lecturas, guardados y el día más alto', c.d === '2027-01-20' && c.lect === 14000 && c.esc === 1200 && c.max === 19500 && c.maxF === '2027-01-18', JSON.stringify(c));
-  t('cupo: cuenta desde las 3 AM de Colombia', monQ[0].get('interval.startTime') === '2027-01-20T08:00:00.000Z' && monQ[0].get('aggregation.alignmentPeriod') === 27600 + 's', monQ[0].toString());
-  t('cupo: a las 28 % no avisa', !envios.length);
-  L = 36000; g.medir(co('2027-01-20T12:00')); t('cupo: al 70 % le avisa solo al administrador', envios.length === 1 && envios[0].token === 'pc-' + ADM && envios[0].data.titulo === '⚠ Cupo de Firebase al 72 %' && envios[0].data.cuerpo === 'Hoy van 36.000 de 50.000 lecturas. Vuelve a cero a las 3 AM.', JSON.stringify(envios));
-  g.medir(co('2027-01-20T12:10')); t('cupo: no repite', envios.length === 1);
-  cupoMal = true; L = 45200; g.medir(co('2027-01-20T13:00')); cupoMal = false; t('cupo: al 90 % avisa otra vez, aunque ya no deje guardar', envios.length === 2 && /^⛔ .* 90 %/.test(envios[1].data.titulo));
-  L = 47000; g.medir(co('2027-01-20T14:00')); t('cupo: máximo uno de cada uno al día', envios.length === 2);
-  t('cupo: el mes se consulta una vez al día', monQ.filter(q => q.get('aggregation.alignmentPeriod') === '86400s').length === 1);
-  L = 100; E = 15000; g.medir(co('2027-07-20T12:00')); t('cupo: también avisa por guardados, y en verano vuelve a cero a las 2 AM', envios.length === 3 && envios[2].data.cuerpo === 'Hoy van 15.000 de 20.000 guardados. Vuelve a cero a las 2 AM.', JSON.stringify(envios[2]));
-  mon = null; envios.length = 0; }
+  const co = s => Date.parse(s + ':00-05:00'); envios.length = 0; g.guardarConsumo(0); for (const k of Object.keys(props)) if (/^CUPO/.test(k)) delete props[k];
+  const uso = (d, n, w) => { BD.set('uso/' + ANA, { on: 'x', cel: { d, n: n - 1000, w }, viejo: { d: '2027-01-02', n: 99999 } }); BD.set('uso/' + ADM, { pc: { d, n: 1000 } }); };
+  uso('2027-01-19', 19500, 10); g.medir(co('2027-01-19T18:00')); uso('2027-01-20', 14000, 1200); g.medir(co('2027-01-20T10:40')); const c = BD.get('config/cupo');
+  t('cupo: suma los equipos de todos y lo del servicio, y deja el día más alto', c.d === '2027-01-20' && c.lect >= 14000 && c.lect < 14010 && c.esc >= 1200 && c.esc < 1205 && c.max >= 19500 && c.max < 19510 && c.maxF === '2027-01-19', JSON.stringify(c));
+  t('cupo: el día empieza a las 3 AM de Colombia', g.diaCupo(co('2027-01-20T02:59')) === '2027-01-19' && g.diaCupo(co('2027-01-20T03:00')) === '2027-01-20');
+  t('cupo: al 28 % no avisa', !envios.length);
+  uso('2027-01-20', 36000, 1); g.medir(co('2027-01-20T10:50')); t('cupo: se suma cada media hora, no en cada repaso', BD.get('config/cupo').lect < 15000 && !envios.length);
+  g.medir(co('2027-01-20T12:00')); t('cupo: al 70 % le avisa solo al administrador', envios.length === 1 && envios[0].token === 'pc-' + ADM && envios[0].data.titulo === '⚠ Cupo de Firebase al 72 %' && /^Hoy van cerca de 36\.0\d\d de 50\.000 lecturas\. Vuelve a cero a las 3 AM\.$/.test(envios[0].data.cuerpo), JSON.stringify(envios));
+  g.medir(co('2027-01-20T12:30')); t('cupo: no repite', envios.length === 1);
+  cupoMal = true; uso('2027-01-20', 45200, 1); g.medir(co('2027-01-20T13:00')); cupoMal = false; t('cupo: al 90 % avisa otra vez, aunque ya no deje guardar', envios.length === 2 && /^⛔ .* 90 %/.test(envios[1].data.titulo));
+  uso('2027-01-20', 47000, 1); g.medir(co('2027-01-20T14:00')); t('cupo: máximo uno de cada uno al día', envios.length === 2);
+  uso('2027-07-20', 1100, 15000); g.medir(co('2027-07-20T12:00')); t('cupo: también avisa por guardados, y en verano vuelve a cero a las 2 AM', envios.length === 3 && /^Hoy van cerca de 15\.0\d\d de 20\.000 guardados\. Vuelve a cero a las 2 AM\.$/.test(envios[2].data.cuerpo), JSON.stringify(envios[2]));
+  g.guardarConsumo(0); g.contar('post', BASE + ':runQuery', '[{"document": {}},{"document": {}}]'); g.contar('get', BASE + '/config/x', '{"updateTime": 1}'); g.contar('delete', BASE + '/x/y', ''); const s = g.guardarConsumo(co('2027-07-21T12:00')); t('cupo: cuenta lo que gasta el servicio', s.n === 3 && s.w === 1, JSON.stringify(s));
+  envios.length = 0; }
 
 // 1.78: facturas del mes anterior sin enviar
 { BD.clear(); BD.set('config/acceso', { bloqueados: ['malo@sistronic.com.co'] }); for (const e of [ANA, LUIS, APR, 'malo@sistronic.com.co']) BD.set('equipos/' + e, { pc: { tok: 'pc-' + e } });

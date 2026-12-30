@@ -7200,36 +7200,61 @@ function fbFallo(e) {
   pintarFB();
 }
 /* v105 (revisión, punto 1): cuenta aproximada de las lecturas de Firebase que hace este equipo cada día (el cupo gratis es de 50.000 lecturas
-   al día y se reinicia a la medianoche de California, 2 o 3 a. m. en Colombia). Cada equipo deja su cuenta en uso/{correo} cada 30 minutos
-   como máximo; el administrador las suma en Configuración. La cifra exacta está en la consola de Firebase. */
+   al día y se reinicia a la medianoche de California, 2 o 3 a. m. en Colombia). Cada equipo deja su cuenta en uso/{correo} cada 5 minutos
+   y el servicio de avisos las suma. La cifra exacta está en la consola de Firebase. */
 const LECT_CUPO = 50000;
 const diaFirebase = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
-const LECT = { d: '', n: 0, sub: 0, t: 0 };
+const LECT = { d: '', n: 0, w: 0, g: 'p', tick: 0, q: new Set() };
 function lectEquipo() { try { let id = localStorage.getItem('fb:equipo'); if (!id) { id = Math.random().toString(36).slice(2, 10); localStorage.setItem('fb:equipo', id); } return id; } catch { return 'x'; } }
-function lectSumar(n) {
-  if (!(n > 0)) return; const d = diaFirebase();
-  if (LECT.d !== d) { let o = null; try { o = JSON.parse(localStorage.getItem('fb:lect') || 'null'); } catch {} LECT.d = d; LECT.n = o && o.d === d ? Number(o.n) || 0 : 0; LECT.sub = 0; }
-  LECT.n += n; try { localStorage.setItem('fb:lect', JSON.stringify({ d: LECT.d, n: LECT.n })); } catch {}
+// Se lee y se guarda cada vez porque puede haber dos pestañas abiertas
+function lectLeer() {
+  const d = diaFirebase(); let o = null; try { o = JSON.parse(localStorage.getItem('fb:lect') || 'null'); } catch {}
+  if (o && o.d === d) { LECT.n = Number(o.n) || 0; LECT.w = Number(o.w) || 0; } else if (LECT.d !== d || o) { LECT.n = 0; LECT.w = 0; }
+  LECT.d = d; return LECT;
 }
+function lectSumar(n, w = 0) { if (!(n > 0 || w > 0)) return; lectLeer(); LECT.n += n; LECT.w += w; try { localStorage.setItem('fb:lect', JSON.stringify({ d: LECT.d, n: LECT.n, w: LECT.w })); } catch {} }
+/* 2.11: Firebase cobra otra vez toda la consulta cuando se reconecta después de 30 minutos, aunque al equipo solo le llegue lo que cambió. Por eso se
+   recuerda cuándo fue la última vez conectado y cuántos documentos trae cada consulta. Va aparte lo de los viajes de todos (c), que no siempre se escucha.
+   También suma 1 por consulta o guardado, por lo que leen las reglas. */
+const LECT_GAP = 30 * 60000;
+const lectCon = g => { try { return Number(localStorage.getItem('fb:lcon:' + g)) || 0; } catch { return 0; } };
+const lectCurso = () => { LECT.g = 'c'; Promise.resolve().then(() => { LECT.g = 'p'; }); };
+function lectPulso() {
+  if (!fbListo() || !navigator.onLine || !LECT.q.size) return; const ya = Date.now();
+  if (LECT.tick && ya - LECT.tick > LECT_GAP) { let n = 0; for (const q of LECT.q) n += q.n + 1; lectSumar(n); }
+  LECT.tick = ya; try { for (const g of new Set([...LECT.q].map(q => q.g))) localStorage.setItem('fb:lcon:' + g, String(ya)); } catch {}
+}
+setInterval(lectPulso, 60000);
 function lectEnvolver(M) {
-  const on = M.onSnapshot, g1 = M.getDocFromServer, gN = M.getDocsFromServer;
-  M.onSnapshot = (...a) => { const i = a.findIndex(x => typeof x === 'function'); if (i >= 0) { const f = a[i]; a[i] = sn => { try { if (sn && sn.metadata && !sn.metadata.fromCache) lectSumar(typeof sn.docChanges === 'function' ? sn.docChanges().length : 1); } catch {} return f(sn); }; } return on(...a); };
-  M.getDocFromServer = async (...a) => { const r = await g1(...a); lectSumar(1); return r; };
-  M.getDocsFromServer = async (...a) => { const r = await gN(...a); lectSumar(Math.max(1, r.size || 0)); return r; };
+  const on = M.onSnapshot, g1 = M.getDocFromServer, gN = M.getDocsFromServer, sD = M.setDoc, wB = M.writeBatch;
+  M.onSnapshot = (...a) => {
+    const q = { g: LECT.g, n: 1, visto: false, frio: Date.now() - lectCon(LECT.g) > LECT_GAP }, i = a.findIndex(x => typeof x === 'function');
+    if (i >= 0) { const f = a[i]; a[i] = sn => {
+      try {
+        const cambios = typeof sn.docChanges === 'function' ? sn.docChanges().length : 1; q.n = Math.max(1, sn.docs ? sn.size : 1);
+        if (!q.visto) { q.visto = true; lectSumar(1 + (q.frio ? q.n : sn.metadata.fromCache ? 0 : Math.max(1, cambios))); if (!LECT.tick) setTimeout(lectPulso, 5000); } else if (!sn.metadata.fromCache) lectSumar(cambios);
+      } catch {}
+      return f(sn);
+    }; }
+    const off = on(...a); LECT.q.add(q); return () => { LECT.q.delete(q); return off(); };
+  };
+  M.getDocFromServer = async (...a) => { const r = await g1(...a); lectSumar(2); return r; };
+  M.getDocsFromServer = async (...a) => { const r = await gN(...a); lectSumar(1 + Math.max(1, r.size || 0)); return r; };
+  M.setDoc = (...a) => { lectSumar(1, 1); return sD(...a); };
+  if (wB) M.writeBatch = db => { const b = wB(db), c = b.commit.bind(b); let k = 0; for (const m of ['set', 'update', 'delete']) { const f = b[m].bind(b); b[m] = (...x) => { k++; f(...x); return b; }; } b.commit = () => { lectSumar(k, k); return c(); }; return b; };
   return M;
 }
+const usoMio = () => { lectLeer(); return { [lectEquipo()]: { d: LECT.d, n: LECT.n, w: LECT.w } }; };
 async function lectPublicar() {
-  if (!fbListo() || !LECT.d || LECT.n === LECT.sub || Date.now() - LECT.t < 30 * 60000) return;
-  const email = correoActual(); if (!email || email !== FBX.email) return;
-  LECT.t = Date.now();
-  try { await FBX.M.setDoc(FBX.M.doc(FBX.db, 'uso', email), { [lectEquipo()]: { d: LECT.d, n: LECT.n } }, { merge: true }); LECT.sub = LECT.n; } catch (e) { console.warn('uso', e); }
+  if (!fbListo()) return; const email = correoActual(); if (!email || email !== FBX.email) return;
+  try { await FBX.M.setDoc(FBX.M.doc(FBX.db, 'uso', email), usoMio(), { merge: true }); } catch (e) { console.warn('uso', e); }
 }
 /* 2.11: "en línea". Antes cada app abierta volvía a guardar su ficha (usuarios/{correo}) cada 5 minutos y le llegaba a todos los que aprueban
    o ven saldos. Ahora la hora va en uso/{correo} y solo se escucha con la pantalla Usuarios abierta. */
 async function presenciaPublicar() {
   if (!fbListo() || !S || document.visibilityState !== 'visible') return;
   const email = correoActual(); if (!email || email !== FBX.email) return;
-  try { const M = await metaSync(); if (M.cuenta && M.cuenta !== email) return; await FBX.M.setDoc(FBX.M.doc(FBX.db, 'uso', email), { on: new Date().toISOString() }, { merge: true }); } catch (e) { console.warn('en línea', e && e.code); }
+  try { const M = await metaSync(); if (M.cuenta && M.cuenta !== email) return; await FBX.M.setDoc(FBX.M.doc(FBX.db, 'uso', email), { on: new Date().toISOString(), ...usoMio() }, { merge: true }); } catch (e) { console.warn('en línea', e && e.code); }
 }
 const PRES = { off: null, m: {} };
 const enUsuarios = () => tab === 'admin' && admVista === 'usuarios' && puede('usr');
@@ -7243,9 +7268,9 @@ function presenciaRevisar() {
   }, e => console.warn('en línea', e && e.code));
 }
 setInterval(() => { try { presenciaRevisar(); } catch (e) { console.error(e); } }, 2000);
-/* 2.11: consumo de Firebase medido por Google. Lo deja el servicio de avisos en config/cupo cada 10 minutos; lo ve solo el administrador principal. */
+/* 2.11: consumo de Firebase, sumado por el servicio de avisos con lo que cuenta cada equipo. Lo deja en config/cupo cada media hora; lo ve solo el administrador principal. */
 const CUPO = { x: null }, ESC_CUPO = 20000;
-const cupoVale = () => CUPO.x && CUPO.x.d === diaFirebase() && Date.now() - (Number(CUPO.x.act) || 0) < 45 * 60000 ? CUPO.x : null;
+const cupoVale = () => CUPO.x && CUPO.x.d === diaFirebase() && Date.now() - (Number(CUPO.x.act) || 0) < 65 * 60000 ? CUPO.x : null;
 const cupoPct = x => Math.floor(Math.max((x.lect || 0) / LECT_CUPO, (x.esc || 0) / ESC_CUPO) * 100);
 const cupoHora = () => { const d = new Date(), h = z => Date.parse(d.toLocaleString('en-US', { timeZone: z })); return Math.round((h('America/Bogota') - h('America/Los_Angeles')) / 36e5); };
 function cupoEscuchar() {
@@ -7263,8 +7288,6 @@ async function usoCargar() {
     await lectPublicar();
     const sn = await FBX.M.getDocsFromServer(FBX.M.collection(FBX.db, 'uso')), d = diaFirebase(), por = [];
     sn.forEach(x => { let n = 0; for (const v of Object.values(x.data() || {})) if (v && v.d === d) n += Number(v.n) || 0; if (n) por.push({ e: x.id, n }); });
-    // lo de este equipo, al día aunque no se haya publicado
-    const yo = por.find(x => x.e === correoActual()); if (yo && LECT.d === d) yo.n += Math.max(0, LECT.n - LECT.sub);
     USO.por = por.sort((a, b) => b.n - a.n); USO.total = sum(por, x => x.n); USO.fecha = Date.now();
   } catch (e) { USO.error = e && e.code === 'permission-denied' ? 'Falta pegar en Firebase las reglas v105.' : (e.message || 'No se pudo leer'); }
   USO.cargando = false; render();
@@ -7275,15 +7298,15 @@ function vUsoCupo() {
     const p = cupoPct(x), pl = Math.floor((x.lect || 0) * 100 / LECT_CUPO);
     return `<b>📊 Cupo gratis de Firebase</b>
     <div class="bar cupo-bar ${p >= 90 ? 'mal' : p >= 70 ? 'ojo' : ''}" role="img" aria-label="${pl} % del cupo de lecturas"><i style="width:${Math.min(100, pl)}%"></i></div>
-    <div>Hoy van <b>${nf(x.lect)}</b> de ${nf(LECT_CUPO)} lecturas (${pl} %).</div>
+    <div>Hoy van cerca de <b>${nf(x.lect)}</b> de ${nf(LECT_CUPO)} lecturas (${pl} %).</div>
     <div class="rod-li"><span>Guardados de hoy</span><b class="num">${nf(x.esc)} de ${nf(ESC_CUPO)}</b></div>
     ${x.max ? `<div class="rod-li"><span>Día más alto de los últimos 30${x.maxF ? ` (${esc(fmtFecha(x.maxF))})` : ''}</span><b class="num">${nf(x.max)} (${Math.round(x.max * 100 / LECT_CUPO)} %)</b></div>` : ''}
     ${p >= 70 ? `<div class="note" style="margin:0">⚠ Si llega al 100 %, la app deja de guardar en la base central hasta las ${cupoHora()} AM. Lo registrado queda en cada celular y sube después.</div>` : ''}
-    <p class="hint" style="margin:0">Cifra medida por Google, ${esc(fmtFH(new Date(Number(x.act)).toISOString()))}. El cupo vuelve a cero a las ${cupoHora()} AM. <a href="https://console.firebase.google.com/project/viaticos-sistronic-4507d/usage" target="_blank" rel="noopener">Ver en Firebase</a></p>`;
+    <p class="hint" style="margin:0">Cálculo de la app, ${esc(fmtFH(new Date(Number(x.act)).toISOString()))}. El cupo vuelve a cero a las ${cupoHora()} AM. La cifra exacta solo se ve en Firebase. <a href="https://console.firebase.google.com/project/viaticos-sistronic-4507d/usage" target="_blank" rel="noopener">Ver en Firebase</a></p>`;
   }
   const pct = USO.total != null ? Math.min(100, Math.round(USO.total * 100 / LECT_CUPO)) : 0;
   return `<b>📊 Cupo gratis de Firebase</b>
-    <p class="hint" style="margin:6px 0">Firebase gratis permite ${LECT_CUPO.toLocaleString('es-CO')} lecturas al día. Si se pasan, la app deja de sincronizar hasta las 2 o 3 a. m. La cifra de aquí es aproximada y se queda corta (la suman los equipos de cada persona); la de Google está en la <a href="https://console.firebase.google.com/project/viaticos-sistronic-4507d/usage" target="_blank" rel="noopener">consola de Firebase</a>.</p>
+    <p class="hint" style="margin:6px 0">Firebase gratis permite ${LECT_CUPO.toLocaleString('es-CO')} lecturas al día. Si se pasan, la app deja de sincronizar hasta las 2 o 3 a. m. La cifra de aquí es aproximada (la suman los equipos de cada persona); la exacta está en la <a href="https://console.firebase.google.com/project/viaticos-sistronic-4507d/usage" target="_blank" rel="noopener">consola de Firebase</a>.</p>
     ${USO.error ? `<div class="note">${esc(USO.error)}</div>` : USO.total == null ? '' : `<div class="note ${pct < 60 ? 'ok' : ''}">Hoy van unas <b>${USO.total.toLocaleString('es-CO')}</b> lecturas (${pct}% del cupo).${USO.por.length ? '<br>' + USO.por.slice(0, 5).map(x => `${esc(x.e.split('@')[0])}: ${x.n.toLocaleString('es-CO')}`).join(' · ') : ''}</div>`}
     <div class="row"><button class="btn" data-act="uso-ver" ${USO.cargando ? 'disabled' : ''}>${USO.cargando ? '<span class="spin"></span> Consultando…' : USO.total == null ? 'Ver cuánto se ha usado hoy' : 'Actualizar'}</button></div>`;
 }
@@ -8443,7 +8466,7 @@ const CURSO_V = ['curso', 'rep', 'os']; // pantallas que usan los viajes de todo
 const CURSO = { on: false, offs: [], usr: {}, recs: {}, subs: {}, fP: '', fC: '', fE: '', fT: '', abierto: '' };
 function cursoIniciar() {
   if (CURSO.on || !fbListo() || !tienePanel()) return;
-  CURSO.on = true; CURSO.subs = {}; CURSO.gsub = {}; CURSO.offs = []; const M = FBX.M, sub = f => { CURSO.offs.push(f); FBX.subs.push(f); };
+  lectCurso(); CURSO.on = true; CURSO.subs = {}; CURSO.gsub = {}; CURSO.offs = []; const M = FBX.M, sub = f => { CURSO.offs.push(f); FBX.subs.push(f); };
   sub(M.onSnapshot(M.collection(FBX.db, 'usuarios'), sn => {
     sn.forEach(d => { const x = d.data(), e = d.id; CURSO.usr[e] = { nombre: x.nombre || e.split('@')[0], viajes: Array.isArray(x.viajes) ? x.viajes : [], lect: x.lect || null };
       if (!CURSO.subs[e]) { CURSO.recs[e] = CURSO.recs[e] || {}; CURSO.subs[e] = 1; cursoEscucharViajes(e); } });
@@ -8471,7 +8494,7 @@ function cursoViajeActivo(r, d) {
   return !(d.revision && d.revision.estado === 'aprobado') || (Number(r.mod) || 0) >= c.getTime() || String(d.fin || d.inicio || '') >= ymd;
 }
 function cursoEscucharViajes(e) {
-  const M = FBX.M, V = {}; CURSO.gsub[e] = { viajes: V, ch: {}, recs: {}, falta: new Set(), armado: !Object.keys(CURSO.recs[e] || {}).length }; const sub = f => { CURSO.offs.push(f); FBX.subs.push(f); };
+  lectCurso(); const M = FBX.M, V = {}; CURSO.gsub[e] = { viajes: V, ch: {}, recs: {}, falta: new Set(), armado: !Object.keys(CURSO.recs[e] || {}).length }; const sub = f => { CURSO.offs.push(f); FBX.subs.push(f); };
   sub(M.onSnapshot(M.query(M.collection(FBX.db, 'datos', e, 'recs'), M.where('t', '==', 'v')), sn => {
     for (const ch of sn.docChanges()) { const k = decodeURIComponent(ch.doc.id); if (ch.type === 'removed') { delete V[k]; continue; } try { const r = JSON.parse(ch.doc.data().j); if (r.x) delete V[k]; else V[k] = r; } catch {} }
     cursoEscucharGastos(e); cursoArmar(e);
@@ -8480,7 +8503,7 @@ function cursoEscucharViajes(e) {
 }
 // Gastos de los viajes activos: una consulta por viaje (así, al abrirse o cerrarse un viaje no se vuelven a leer los demás)
 function cursoEscucharGastos(e) {
-  const G = CURSO.gsub[e], M = FBX.M; if (!G) return;
+  const G = CURSO.gsub[e], M = FBX.M; if (!G) return; lectCurso();
   const ids = Object.entries(G.viajes).filter(([, r]) => r && r.d && cursoViajeActivo(r, r.d)).map(([k]) => k.slice(2)).sort();
   G.act = new Set(ids);
   const grupos = {}; for (const id of ids) grupos[id] = id;
@@ -12456,7 +12479,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
   setTimeout(() => facRegistrarMios().catch(() => {}), 20000);
   setTimeout(() => osPublicar(), 25000);
   { let n = 0; const go = () => { tqRegistrarMios().then(ok => { if (!ok && ++n < 12) setTimeout(go, 10000); }).catch(() => {}); }; setTimeout(go, 8000); }
-  setTimeout(() => publicarResumen(), 9000); setInterval(() => { if (document.visibilityState === 'visible') { publicarResumen(); fbReintentar(); lectPublicar(); copiaAuto().catch(() => {}); osPublicar(); } }, 120000); setTimeout(fbConectar, 2500);
+  setTimeout(() => publicarResumen(), 9000); setInterval(() => { if (document.visibilityState === 'visible') { publicarResumen(); fbReintentar(); copiaAuto().catch(() => {}); osPublicar(); } }, 120000); setTimeout(fbConectar, 2500);
   setInterval(() => { if (document.visibilityState !== 'visible') return; revisarFichas(); if (modoAdmin && !ADM.cargando && Date.now() - ADM.fecha > 110000) admCargar(); }, 30000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { setTimeout(() => revisarFichas(true), 3000); if (modoAdmin) setTimeout(admCargar, 1000); } });
   const revisarIA = () => { if ((!iaLista() || !IA.propia) && !syncCorriendo) ofrecerClaveIA(); };
