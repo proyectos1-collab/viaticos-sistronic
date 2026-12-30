@@ -21,7 +21,7 @@ await siembra(async d => {
     perfilesDef: { la: { nombre: 'Líder administrativa', desc: '', pr: 3, p: Object.fromEntries('apS apL curso verS verL rep verA pag verP nc ant sync'.split(' ').map(k => [k, true])) } } });
   await setDoc(doc(d, 'config/acceso'), { aprobadores: [LID, LUZ], lectores: [LID, LUZ], pagadores: [LID, LUZ], ajustadores: [LID], contadores: [LID], soportes: [], admins: [], bloqueados: [], externos: [] });
   await setDoc(doc(d, 'usuarios', SEB), { email: SEB, nombre: 'Sebastián Prueba', viajes: [vr('vS', 'Siemens · COT 512-1', 2800000, 900000, 8), vr('vZ', 'Imec · COT 9', 400000, 400000, 30, { estado: 'enviada' })] });
-  await setDoc(doc(d, 'usuarios', EDI), { email: EDI, nombre: 'Edison Prueba', viajes: [vr('vE', 'Bavaria · COT 640-2', 500000, 120000, 5)] });
+  await setDoc(doc(d, 'usuarios', EDI), { email: EDI, nombre: 'Edison Prueba', viajes: [vr('vE', 'Bavaria · COT 640-2', 1500000, 120000, 5)] });
   await setDoc(doc(d, 'legalizaciones', SEB + '__vZ:viaje'), { email: SEB, viajeId: 'vZ', corteId: '', clase: 'unica', estado: 'pendiente', enviadoMs: 1, d: '{}' });
   await setDoc(doc(d, 'solicitudes', SEB + '__s1'), { email: SEB, nombre: 'Sebastián Prueba', estado: 'aprobado', paso: 2, num: 12, consecutivo: 'SV-0012', viajeCreado: 'vS', enviado: iso(9) + 'T14:00:00.000Z', decididoEn: iso(8) + 'T14:00:00.000Z', decididoPor: LID, total: 2800000, totalAprobado: 2800000,
     d: JSON.stringify({ ciudad: 'Yumbo', fecha: iso(9), responsable: 'Sebastián Prueba', cedula: '1', cliente: 'Siemens', cot: '512-1', os: '3201', servicio: 'Montaje', inicio: iso(8), fin: iso(0), lineas: [{ c: 'Alimentación', v: 280000, n: 10 }] }) });
@@ -117,19 +117,19 @@ t('el Excel y la pantalla también', /ANTICIPO AJUSTADO/.test(sol.x) && /como fa
 
 console.log('Quien registra el costo');
 const pe = await abrir(EDI, 'Edison Prueba');
-await pone(pe, V('vE', { cliente: 'Bavaria', cot: '640-2', trabajador: 'Edison Prueba', anticipos: [{ id: 'a', fecha: iso(5), valor: 500000, destino: 'empleado', nota: '' }], anticipo: 500000, gastos: [G('1', 'Transporte', 'Taxi', 120000, 'Taxi Yumbo'), G('7', 'Otros', '', 590000, 'Pedro Pérez', { factura: 'CC-7' })] }), 'Edison Prueba');
+await pone(pe, V('vE', { cliente: 'Bavaria', cot: '640-2', trabajador: 'Edison Prueba', anticipos: [{ id: 'a', fecha: iso(5), valor: 1500000, destino: 'empleado', nota: '' }], anticipo: 1500000, gastos: [G('1', 'Transporte', 'Taxi', 120000, 'Taxi Yumbo'), G('7', 'Otros', '', 590000, 'Pedro Pérez', { factura: 'CC-7' })] }), 'Edison Prueba');
 await espera(pe, () => !!document.querySelector('[data-act="aj-registrar"]')); t('le sale el aviso con el valor y el motivo', /Sebastián Prueba pagó \$ 600\.000/.test(await texto(pe)) && /como favor/.test(await texto(pe)), (await texto(pe)).slice(0, 500)); await foto(pe, '4');
 await pe.click('[data-act="aj-registrar"]'); await pe.waitForSelector('#g-valor');
 t('el gasto viene lleno y como pagado por Sistronic, sin poder cambiarlo', await pe.evaluate(() => editando.valor === 600000 && editando.pagadoPor === 'Sistronic' && !document.querySelector('[data-seg="pagadoPor"]')));
 await pe.evaluate(() => { editando.concepto = 'Otros'; pintarGasto(); }); await pe.fill('#g-prov', 'Carlos Ruiz').catch(async () => { await pe.evaluate(() => { document.querySelector('#g-prov').value = 'Carlos Ruiz'; }); });
 await pe.evaluate(() => { document.querySelector('#g-factura').value = 'CC-15'; return guardarGasto(); });
-t('se guarda y no toca su anticipo ni su saldo', await pe.evaluate(() => { const v = S.viajes[0], g = v.gastos.find(x => x.aj), I = indicadores(v); return g && g.valor === 600000 && g.pagadoPor === 'Sistronic' && I.sistronic === 600000 && I.saldo === 500000 - 120000 - 590000; }));
+t('se guarda y no toca su anticipo ni su saldo', await pe.evaluate(() => { const v = S.viajes[0], g = v.gastos.find(x => x.aj), I = indicadores(v); return g && g.valor === 600000 && g.pagadoPor === 'Sistronic' && I.sistronic === 600000 && I.saldo === 1500000 - 120000 - 590000; }));
 t('el aviso desaparece y la líder ve el costo registrado', await espera(pe, () => !ajPorRegistrar().length) && await espera(pl, () => /Costo registrado/.test(document.querySelector('#main').innerText)));
 t('con el costo registrado no ofrece anular', await pl.locator('[data-act="aj-anular"]').count() === 0 && /primero Edison Prueba debe quitar ese gasto/.test(await texto(pl)));
 await pe.evaluate(async () => { const v = S.viajes[0]; v.gastos = v.gastos.filter(x => !x.aj); await guardar(); render(); });
 t('si lo quita, vuelve a quedar pendiente', await espera(pe, () => ajPorRegistrar().length === 1) && await espera(pl, () => /Falta que Edison Prueba lo registre/.test(document.querySelector('#main').innerText)));
 await pe.evaluate(() => { tab = 'inicio'; render(); }); await pe.click('[data-act="aj-ya"]'); await pe.click('[data-act="aj-es"][data-g="7"]');
-t('"Ya lo registré" pasa ese gasto a pagado por Sistronic', await espera(pe, () => { const g = S.viajes[0].gastos.find(x => x.id === '7'); return g.pagadoPor === 'Sistronic' && g.aj && indicadores(S.viajes[0]).saldo === 380000; }));
+t('"Ya lo registré" pasa ese gasto a pagado por Sistronic', await espera(pe, () => { const g = S.viajes[0].gastos.find(x => x.id === '7'); return g.pagadoPor === 'Sistronic' && g.aj && indicadores(S.viajes[0]).saldo === 1380000; }));
 t('y avisa a la líder si el valor no es igual', await espera(pl, () => /Se registró por \$\s590\.000/.test(document.querySelector('#main').innerText)), (await texto(pl)).slice(0, 700));
 
 console.log('Anular');
