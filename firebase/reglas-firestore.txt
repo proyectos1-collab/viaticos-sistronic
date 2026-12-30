@@ -1,5 +1,5 @@
 rules_version = '2';
-// Reglas v1.98 de la base central de Viáticos Sistronic (fases 1, 2 y 3 + solicitudes de viáticos v78 + perfiles y nota contable v80 + perfiles personalizables v85
+// Reglas v2.02 de la base central de Viáticos Sistronic (fases 1, 2 y 3 + solicitudes de viáticos v78 + perfiles y nota contable v80 + perfiles personalizables v85
 // + v97: un viaje con legalización enviada o aprobada no se puede eliminar
 // + v100: registro de tiquetes aéreos asignados, para que un tiquete no se asigne en dos cuentas
 // + v105: el bloqueo de una legalización enviada usa la hora del servidor; "aprobado por" es siempre quien aprueba;
@@ -30,6 +30,8 @@ rules_version = '2';
 // + v1.98: documento soporte de los gastos sin factura (docsoporte), su consecutivo DSN sin repetir (dsn) y la tabla de retenciones por
 //   año (config/retenciones). Los revisa quien tiene el permiso "Documentos soporte" (config/acceso soportes); nadie revisa el suyo.
 // + v2.01: el administrador principal elimina un documento soporte y libera su número DSN.
+// + v2.02: el administrador principal elimina cualquier registro: quita una nota contable, devuelve la legalización de la que eliminó un gasto
+//   (aunque esté cerrada), quita gastos y viajes de los colaboradores y ajusta los resúmenes por persona y por OS.
 // Se pegan en Firebase › Firestore Database › Reglas y se tocan "Publicar".
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -141,6 +143,11 @@ service cloud.firestore {
           && request.resource.data.nc.por == correo());
       // v109: solo el administrador principal la elimina del historial
       allow delete: if esAdmin();
+      // v2.02: el administrador principal quita la nota contable, o devuelve la legalización porque eliminó uno de sus gastos (conserva su LG)
+      allow update: if esAdmin() && request.resource.data.get('nc', null) == null && (
+        (resource.data.estado == 'aprobado' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nc']))
+        || (resource.data.estado in ['pendiente', 'aprobado'] && request.resource.data.estado == 'devuelto' && request.resource.data.decididoPor == correo()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado', 'nota', 'decididoPor', 'decididoEn', 'firmado', 'aprob', 'nc'])));
     }
     // v1.20: quién revisa cada ruta (lo arma la app del administrador en config/empresa); por defecto la líder administrativa
     function legRevisa(d) {
@@ -251,6 +258,8 @@ service cloud.firestore {
     match /os/{o}/personas/{e} {
       allow read: if permitido();
       allow write: if permitido() && e == correo() && request.resource.data.email == correo();
+      allow update: if esAdmin() && request.resource.data.email == resource.data.email; // v2.02: quita lo eliminado
+      allow delete: if esAdmin();
     }
     // v114: colaboradores. colab/{correo__viaje} lo escribe solo el responsable (dueño del viaje) y lo leen él y sus colaboradores.
     // Cada colaborador escribe sus gastos en colab/{k}/gastos/{id} (y la foto en colab/{k}/fotos/{id}) mientras la legalización
@@ -279,6 +288,7 @@ service cloud.firestore {
         allow read: if lector() || (permitido() && (duenoColab(k) == correo() || e == correo()));
         allow create, update: if permitido() && e == correo() && request.resource.data.t is number
           && request.resource.data.keys().hasOnly(['t', 'nombre']);
+        allow delete: if esAdmin(); // v2.02
       }
       match /gastos/{g} {
         allow read: if lector() || (permitido() && (duenoColab(k) == correo() || esColab(k)));
@@ -286,12 +296,16 @@ service cloud.firestore {
         allow update: if permitido() && request.resource.data.mod is number && request.resource.data.por == resource.data.por
           && ((resource.data.por == correo() && esColab(k) && colabPuede(k)) || corrigeDueno(k)
             || (duenoColab(k) == correo() && request.resource.data.x == true && colabAbierto(k)));
+        // v2.02: el administrador principal lo elimina (o lo marca eliminado, para que no vuelva a llegar a la app de nadie)
+        allow update: if esAdmin() && request.resource.data.x == true && request.resource.data.j == '' && request.resource.data.por == resource.data.por;
+        allow delete: if esAdmin();
       }
       match /fotos/{g} {
         allow read: if lector() || (permitido() && (duenoColab(k) == correo() || esColab(k)));
         allow create: if permitido() && esColab(k) && request.resource.data.por == correo() && colabPuede(k);
         allow update: if permitido() && request.resource.data.por == resource.data.por
           && ((resource.data.por == correo() && esColab(k) && colabPuede(k)) || corrigeDueno(k));
+        allow delete: if esAdmin(); // v2.02
       }
       // v1.95: cómo va la legalización propia de cada colaborador (estado, consecutivo y totales). La escribe solo esa persona,
       // también si ya la quitaron del viaje (la termina de legalizar igual).
@@ -299,6 +313,7 @@ service cloud.firestore {
         allow read: if lector() || (permitido() && (duenoColab(k) == correo() || e == correo()));
         allow create: if permitido() && e == correo() && esColab(k) && parteOk();
         allow update: if permitido() && e == correo() && parteOk();
+        allow delete: if esAdmin(); // v2.02
         function parteOk() { let d = request.resource.data;
           return d.keys().hasOnly(['estado', 'cons', 'nombre', 'n', 'emp', 'sis', 'fijo', 'mod']) && d.estado in ['abierto', 'enviado', 'devuelto', 'aprobado', 'junto']
             && d.n is number && d.emp is number && d.sis is number && d.mod is number && d.nombre is string && d.nombre.size() <= 120 && d.cons is string && d.cons.size() <= 20; }
@@ -381,6 +396,7 @@ service cloud.firestore {
     match /usuarios/{e} {
       allow read: if lector() || (permitido() && e == correo());
       allow create, update: if permitido() && e == correo() && request.resource.data.email == e;
+      allow update: if esAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['viajes']); // v2.02: quita el viaje eliminado
       allow delete: if esAdmin();
     }
   }
