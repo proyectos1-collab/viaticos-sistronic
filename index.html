@@ -1051,7 +1051,7 @@ button.rs-row { cursor: pointer; }
 details.ds-num { margin-top: 12px; }
 @media (prefers-color-scheme: dark) { .ds-x { color: #ffb4b4; } }
 
-/* 2.03: historial de movimientos */
+/* 2.04: historial de movimientos */
 .hm-f { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
 .hm-d { font-weight: 700; color: var(--muted); font-size: 13px; margin: 14px 0 4px; }
 .hm-i { display: flex; gap: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; margin-bottom: 6px; overflow-wrap: anywhere; }
@@ -1059,6 +1059,7 @@ details.ds-num { margin-top: 12px; }
 .hm-i .e { flex: 0 0 24px; font-size: 18px; }
 .hm-i small, .hm-m { color: var(--muted); }
 .hm-t, .hm-m { font-size: 14px; }
+.hm-i .num { white-space: nowrap; }
 
 :root{padding-top:env(safe-area-inset-top,0px)}
 [hidden]{display:none!important}
@@ -7262,7 +7263,7 @@ async function admDecidir(estado, nota) {
     const pf0 = perfil(), yoNombre = (pf0 && pf0.nombre) || nombreCorto(correoActual()) || correoActual();
     // v1.20: primero se toma el consecutivo en la base central (uno distinto aunque otra persona revise al mismo tiempo)
     if (nueva && estado === 'aprobado') { const r = await legTomarConsecutivo(f, { ...props, firmado: '', aprob: { por: correoActual(), nombre: yoNombre, fecha: ahora, firma: S.firma || '' } }); f.num = r.num; f.cons = r.cons; }
-    if (nueva && estado === 'devuelto') await fsDecidirLeg(f, props, null, false, true); // 2.03: primero la base central, con su línea en el historial
+    if (nueva && estado === 'devuelto') await fsDecidirLeg(f, props, null, false, true); // 2.04: primero la base central, con su línea en el historial
     if (estado === 'aprobado') { // firma de quien aprueba (o revisa) en el Excel de la legalización
       const xs = (f.d.archivos || []).filter(a => a.id && !a.pdf && /\.xlsx$/i.test(a.nombre || '') && !/^Resumen de cortes/i.test(a.nombre || ''));
       const texto = `${nueva ? 'Revisó' : 'Aprobó'}: ${yoNombre} · ${fmtFecha(ahora.slice(0, 10))}`;
@@ -7299,7 +7300,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '2.03 (30/12/2026)';
+const APP_VERSION = '2.04 (30/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -7481,7 +7482,7 @@ async function copiaLeerBase(aviso) {
   const M = FBX.M, db = FBX.db, col = async (...p) => { const o = {}; (await M.getDocsFromServer(M.collection(db, ...p))).forEach(d => { o[d.id] = copiaLimpia(d.data()); }); return o; };
   const out = { app: 'viaticos', tipo: 'copia-base', version: 1, fecha: new Date().toISOString(), por: correoActual(), colecciones: {}, datos: {} };
   for (const c of ['usuarios', 'legalizaciones', 'solicitudes', 'tiquetes', 'docsoporte']) { aviso('Leyendo ' + c + '…'); out.colecciones[c] = await col(c); }
-  if (esAdminPrincipal()) try { out.colecciones.historial = await col('historial'); } catch {} // 2.03
+  if (esAdminPrincipal()) try { out.colecciones.historial = await col('historial'); } catch {} // 2.04
   out.colecciones.config = {}; for (const c of ['empresa', 'acceso', 'consecutivos', 'retenciones']) { try { const d = await M.getDocFromServer(M.doc(db, 'config', c)); if (d.exists()) out.colecciones.config[c] = copiaLimpia(d.data()); } catch {} }
   const personas = Object.keys(out.colecciones.usuarios); let i = 0;
   for (const e of personas) { aviso(`Leyendo viajes y gastos (${++i} de ${personas.length})…`); out.datos[e] = await col('datos', e, 'recs'); }
@@ -7732,7 +7733,7 @@ async function histEjecutar() {
     const js = t => { try { return JSON.parse(t) || {}; } catch { return {}; } };
     await histEliminar('legalizaciones', [...P.legs].map(id => { const L = ADM.fsLegs[id] || {}, d = fichaNorm(js(L.d)); return { id, email: L.email || id.split('__')[0], nombre: d.trabajador || L.nombre || histNombre(L.email), ref: [L.cons, tituloFicha(d)].filter(Boolean).join(' · '), valor: d.total, txt: `Estado: ${HIST_EST[L.estado] || L.estado || ''}${L.nc && L.nc.num ? ' · nota contable ' + L.nc.num : ''}` }; }), mot);
     await histEliminar('solicitudes', [...P.sols].map(id => { const x = SOL.todas[id] || {}, it = x._id ? histSolItem(x) : {}; return { id, email: x.email || id.split('__')[0], nombre: x.nombre || histNombre(x.email), ref: [x.consecutivo, x._id ? solTitulo(solDatos(x)) : ''].filter(Boolean).join(' · '), valor: it.valor, txt: 'Estado: ' + (HIST_EST[x.estado] || x.estado || '') }; }), mot);
-    // 4. Viaje y gastos: se marcan como borrados (con fecha de ahora, para que ganen en el celular de la persona). 2.03: una línea por viaje
+    // 4. Viaje y gastos: se marcan como borrados (con fecha de ahora, para que ganen en el celular de la persona). 2.04: una línea por viaje
     paso('Eliminando viajes y gastos…');
     const ahora = Date.now(), porV = new Map();
     for (const r of P.borrar) { const k = r.e + '|' + (r.x.viaje || ''); if (!porV.has(k)) porV.set(k, []); porV.get(k).push(r); }
@@ -8224,7 +8225,7 @@ async function revComAlDia() {
 }
 function fbEscuchar() {
   fbParar(); const M = FBX.M, db = FBX.db;
-  FBX.subs.push(M.onSnapshot(M.doc(db, 'config', 'empresa'), d => { FBX.remotoAct = d.exists() ? String(d.data().actualizado || '') : ''; FBX.remotoCfg = d.exists() ? d.data() : null; if (d.exists()) fbAplicarCentral(d.data()); try { notiEncuesta(); } catch (e) { console.error(e); } if (esAdminPrincipal()) { fbSubirConfig(); revComAlDia(); } }, fbFallo));
+  FBX.subs.push(M.onSnapshot(M.doc(db, 'config', 'empresa'), d => { FBX.remotoAct = d.exists() ? String(d.data().actualizado || '') : ''; FBX.remotoCfg = d.exists() ? d.data() : null; if (d.exists()) fbAplicarCentral(d.data()); try { notiEncuesta(); } catch (e) { console.error(e); } if (esAdminPrincipal()) { fbSubirConfig(); revComAlDia(); } else if (puede('usr')) fbSubirAcceso(); }, fbFallo));
   if (esAdminPrincipal() || puede('usr') || veAnticipos() || vePagos()) FBX.subs.push(M.onSnapshot(M.collection(db, 'usuarios'), sn => fbUsuarios(sn).catch(console.error), fbFallo));
   FBX.subs.push(M.onSnapshot(M.doc(db, 'config', 'avisos'), d => { PUSH.cfg = d.exists() ? d.data() : null; PUSH.leida = true; dirPublicar(); pushConectar(); }, e => console.warn('avisos', e && e.code))); // 1.59
   fbEscucharDatos(); fbEscucharMisLegs(); fbEscucharMisSols(); colabEscuchar(); cliEscuchar();
@@ -8242,7 +8243,7 @@ function fbAplicarCentral(d) {
   ponerCentral(d); rolCambio(); render();
 }
 // Solo el administrador: sube la configuración central si la de Firebase falta o es más vieja
-const fbSubirConfig = () => cfgTurno(fbSubirConfig1).then(() => fbListo() && FBX.remotoAct !== undefined && !FBX.cfgErr ? fbSubirAcceso() : undefined);
+function fbSubirConfig() { return cfgTurno(fbSubirConfig1).then(() => fbListo() && FBX.remotoAct !== undefined && !FBX.cfgErr ? fbSubirAcceso() : undefined); }
 async function fbSubirConfig1() {
   if (!esAdminPrincipal() || !fbListo() || FBX.remotoAct === undefined) return;
   const act = centralAct();
@@ -8253,16 +8254,16 @@ async function fbSubirConfig1() {
 }
 const bloqMapa = () => { try { return JSON.parse(localStorage.getItem('bloq:correos') || '{}') || {}; } catch { return {}; } };
 // Quién entra y quién aprueba, con correos (las reglas del servidor no pueden usar huellas)
-const fbSubirAcceso = () => cfgTurno(fbSubirAcceso1);
+function fbSubirAcceso() { return cfgTurno(fbSubirAcceso1); }
 async function fbSubirAcceso1() {
-  const pr = esAdminPrincipal(); if (!(pr || puede('usr')) || !fbListo()) return;
+  const pr = esAdminPrincipal(); if (!(pr || puede('usr')) || !fbListo() || FBX.remotoAct === undefined) return; // 2.04: nunca antes de leer la configuración (en un equipo nuevo quitaba y volvía a poner los permisos)
   const bl = central().bloqueados || [], mapa = bloqMapa();
   for (const u of USR.lista || []) if (u.sha && bl.includes(u.sha)) mapa[u.sha] = u.email;
   const datos = { aprobadores: pr ? listaAprob() : aprobadoresDePerfiles(), contadores: contadoresLista(), lectores: lectoresLista(), pagadores: pagadoresLista(), soportes: soportistasLista(), admins: adminsLista(), bloqueados: [...new Set(bl.map(x => mapa[x]).filter(Boolean))] };
   if (pr) datos.externos = listaExt();
   const h = JSON.stringify(datos);
   if (h === FBX.accesoH) return;
-  try { // 2.03: solo se escribe si cambió algo, y con su línea en el historial
+  try { // 2.04: solo se escribe si cambió algo, y con su línea en el historial
     const ref = FBX.M.doc(FBX.db, 'config', 'acceso'), sn = await FBX.M.getDocFromServer(ref), txt = accesoCambios(sn.exists() ? sn.data() : null, datos), w = { ...datos, actualizado: new Date().toISOString() };
     if (!sn.exists()) await FBX.M.setDoc(ref, w); else if (txt) await anotarDoc(ref, w, { col: 'config', id: 'acceso', acc: 'cambio', ref: 'Permisos', txt }, { merge: !pr });
     FBX.accesoH = h;
@@ -8501,7 +8502,7 @@ async function legPonerAlDia() {
   return n;
 }
 // Trabajador: la nota contable que puso contabilidad queda en la revisión del viaje (o del corte) y sale en su Excel
-/* ----- 2.03 (pedido de Andres): historial de movimientos que nadie puede cambiar ni borrar -----
+/* ----- 2.04 (pedido de Andres): historial de movimientos que nadie puede cambiar ni borrar -----
    Cada aprobación, devolución, nota contable, pago, cruce, anulación, eliminación y cambio de perfiles o permisos deja una línea en
    historial/{id}. La línea va en la misma escritura que la acción y las reglas de Firebase lo exigen (campo "hist" del documento, o
    config/eliminacion cuando el documento se borra): si la línea no se guarda, la acción tampoco. La hora la pone el servidor.
@@ -8513,7 +8514,7 @@ function histLinea(l) {
     email: l.email || '', nombre: t(l.nombre, 80), ref: t(l.ref, 200), valor: Math.round(Number(l.valor) || 0), txt: t(l.txt, 2800), mot: t(l.mot, 500) };
 }
 // Guarda las líneas y la acción juntas. arma(b, ids) pone la acción en el lote; ids son las líneas (null si la base central todavía tiene las
-// reglas de antes de la 2.03: ahí se guarda sin línea para no frenar el trabajo; con las reglas nuevas eso ya no se acepta).
+// reglas de antes de la 2.04: ahí se guarda sin línea para no frenar el trabajo; con las reglas nuevas eso ya no se acepta).
 async function anotar(lineas, arma) {
   const M = FBX.M, b = M.writeBatch(FBX.db), ids = lineas.map(l => { const r = M.doc(M.collection(FBX.db, 'historial')); b.set(r, histLinea(l)); return r.id; });
   arma(b, ids);
@@ -8522,7 +8523,7 @@ async function anotar(lineas, arma) {
     if (!e || e.code !== 'permission-denied') throw e;
     const s = M.writeBatch(FBX.db); arma(s, null);
     try { await s.commit(); } catch { throw e; }
-    console.warn('sin historial: faltan las reglas 2.03'); return null;
+    console.warn('sin historial: faltan las reglas 2.04'); return null;
   }
 }
 // La acción es un solo documento: se le pone el número de su línea
@@ -8577,6 +8578,8 @@ function accesoCambios(a, b) {
 let cfgCola = Promise.resolve();
 const cfgTurno = f => { const p = cfgCola.then(f, f); cfgCola = p.catch(() => {}); return p; };
 async function cfgEscribir(datos) {
+  // Una lista vacía que en la base central no existe no es un cambio
+  datos = { ...datos }; if (FBX.remotoCfg) for (const k of CFG_ANOTA) if (FBX.remotoCfg[k] == null && datos[k] && typeof datos[k] === 'object' && !Object.keys(datos[k]).length) delete datos[k];
   const ref = FBX.M.doc(FBX.db, 'config', 'empresa'), txt = FBX.remotoCfg ? cfgCambios(FBX.remotoCfg, datos) : '';
   if (!txt) await FBX.M.setDoc(ref, datos); else await anotarDoc(ref, datos, { col: 'config', id: 'empresa', acc: 'cambio', ref: 'Perfiles y aprobadores', txt });
   FBX.remotoCfg = datos;
@@ -8601,7 +8604,7 @@ async function hmCargar(forzar) {
     const M = FBX.M, [a, k] = m.split('-').map(Number), l = [];
     (await conTopeE(M.getDocsFromServer(M.query(M.collection(FBX.db, 'historial'), M.where('t', '>=', new Date(a, k - 1, 1)), M.where('t', '<', new Date(a, k, 1)))), 20000)).forEach(d => l.push({ ...d.data(), _id: d.id }));
     HM.lista = l.sort((x, y) => hmHora(y) - hmHora(x)); HM.de = m;
-  } catch (e) { HM.de = m; HM.error = e && e.code === 'permission-denied' ? 'Todavía faltan en Firebase las reglas nuevas (v203). Mientras tanto no se guarda el historial.' : (e && e.message) || 'No se pudo leer'; }
+  } catch (e) { HM.de = m; HM.error = e && e.code === 'permission-denied' ? 'Todavía faltan en Firebase las reglas nuevas (se ponen solas uno o dos minutos después de publicar). Mientras tanto no se guarda el historial.' : (e && e.message) || 'No se pudo leer'; }
   HM.cargando = false; if (HM.mes !== m) return hmCargar(); if (tab === 'admin' && admVista === 'historial') render();
 }
 const hmFiltrada = () => (HM.lista || []).filter(x => (!HM.per || x.por === HM.per || x.email === HM.per) && (!HM.tipo || hmTipo(x) === HM.tipo));
@@ -8675,7 +8678,7 @@ async function legTomarConsecutivo(f, campos) {
   }
   throw new Error(ult && ult.code === 'permission-denied' ? 'El servidor no dejó tomar el consecutivo (faltan las reglas nuevas o no le toca revisarla). Intente otra vez.' : 'No se pudo tomar el consecutivo. Intente otra vez.');
 }
-// 2.03: "ya" = la decisión quedó anotada al tomar el consecutivo y aquí solo se completa la firma; "exige" = si la base no la acepta, no sigue
+// 2.04: "ya" = la decisión quedó anotada al tomar el consecutivo y aquí solo se completa la firma; "exige" = si la base no la acepta, no sigue
 async function fsDecidirLeg(f, props, aprob, ya, exige) {
   if (!f.fs || !fbListo()) return;
   const ref = FBX.M.doc(FBX.db, 'legalizaciones', f.fs), d = { estado: props.estado, nota: props.nota || '', decididoPor: props.decididoPor, decididoEn: props.decididoEn, firmado: props.firmado || '', aprob: aprob || null };

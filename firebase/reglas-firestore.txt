@@ -1,5 +1,5 @@
 rules_version = '2';
-// Reglas v2.03 de la base central de Viáticos Sistronic (fases 1, 2 y 3 + solicitudes de viáticos v78 + perfiles y nota contable v80 + perfiles personalizables v85
+// Reglas v2.04 de la base central de Viáticos Sistronic (fases 1, 2 y 3 + solicitudes de viáticos v78 + perfiles y nota contable v80 + perfiles personalizables v85
 // + v97: un viaje con legalización enviada o aprobada no se puede eliminar
 // + v100: registro de tiquetes aéreos asignados, para que un tiquete no se asigne en dos cuentas
 // + v105: el bloqueo de una legalización enviada usa la hora del servidor; "aprobado por" es siempre quien aprueba;
@@ -30,7 +30,7 @@ rules_version = '2';
 // + v1.98: documento soporte de los gastos sin factura (docsoporte), su consecutivo DSN sin repetir (dsn) y la tabla de retenciones por
 //   año (config/retenciones). Los revisa quien tiene el permiso "Documentos soporte" (config/acceso soportes); nadie revisa el suyo.
 // + v2.01: el administrador principal elimina un documento soporte y libera su número DSN.
-// + v2.03: historial de movimientos (historial): cada aprobación, devolución, nota contable, pago, cruce, anulación, eliminación y cambio de
+// + v2.04: historial de movimientos (historial): cada aprobación, devolución, nota contable, pago, cruce, anulación, eliminación y cambio de
 //   perfiles o permisos lleva su línea en la misma escritura; sin la línea, la acción no se acepta. Una línea no se cambia ni se borra,
 //   ni siquiera el administrador principal, que es el único que lo consulta.
 // Se pegan en Firebase › Firestore Database › Reglas y se tocan "Publicar".
@@ -55,7 +55,7 @@ service cloud.firestore {
     function delegado() { return permitido() && hayAcceso() && correo() in acceso().get('admins', []); }
     function lector() { return aprobador() || contador() || lectorExtra() || delegado(); }
 
-    // v2.03: historial. "hist" es la línea que acompaña el cambio: se crea en esta misma escritura (hora del servidor) y habla de este documento
+    // v2.04: historial. "hist" es la línea que acompaña el cambio: se crea en esta misma escritura (hora del servidor) y habla de este documento
     function linea(h) { return getAfter(/databases/$(database)/documents/historial/$(h)).data; }
     function anotado(col, id) { let l = linea(request.resource.data.hist); return l.t == request.time && l.col == col && l.id == id; }
     // Al eliminar no queda documento donde poner "hist": config/eliminacion dice qué línea corresponde a cada uno
@@ -151,7 +151,7 @@ service cloud.firestore {
       // v109: el administrador elimina del historial el viaje y los gastos de cualquier persona (solo puede marcarlos como borrados)
       allow create, update: if esAdmin() && request.resource.data.get('borr', '') == correo() && request.resource.data.j is string
         && request.resource.data.j.matches('[{]"mod":[0-9]+,"x":1[}]') && borradoAnotado(e, linea(request.resource.data.hist));
-      // v2.03: la línea es de este viaje (sirve para todos sus gastos, aunque se borren en varias tandas)
+      // v2.04: la línea es de este viaje (sirve para todos sus gastos, aunque se borren en varias tandas)
       function borradoAnotado(e, l) { return l.acc == 'eliminar' && l.col == 'datos' && l.id == e + '|' + request.resource.data.viaje && l.por == correo(); }
     }
     // Legalizaciones enviadas (fase 3): la crea quien la envía; solo un aprobador (que no sea el dueño) la aprueba o la devuelve;
@@ -188,7 +188,7 @@ service cloud.firestore {
           && request.resource.data.nc.por == correo());
       // v109: solo el administrador principal la elimina del historial
       allow delete: if esAdmin() && eliminado('legalizaciones', id);
-      // v2.03: después de revisar, la app solo completa la firma del Excel; eso no es otra decisión
+      // v2.04: después de revisar, la app solo completa la firma del Excel; eso no es otra decisión
       function decisionAnotada(id) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['firmado', 'aprob']) || anotado('legalizaciones', id); }
     }
     // v1.20: quién revisa cada ruta (lo arma la app del administrador en config/empresa); por defecto la líder administrativa

@@ -71,7 +71,7 @@ await sembrar(true);
   await r.p.click('text=Luis Comercial'); await r.p.waitForTimeout(1200);
   t('la puede revisar (botón Revisado)', !!(await r.p.$('[data-act="adm-aprobar"]')) && /Pendiente · (Diana A|a)dministraci[oó]n/.test(await r.p.evaluate(() => document.body.innerText)));
   if (OUT) await r.p.screenshot({ path: OUT + '/2-administracion.png' });
-  const d = await r.p.evaluate(async id => { try { const M = FBX.M; await M.setDoc(M.doc(FBX.db, 'legalizaciones', id), { estado: 'devuelto', nota: 'x', decididoPor: correoActual(), decididoEn: 'x' }, { merge: true }); return 'ok'; } catch (e) { return e.code; } }, LUIS + '__vL:viaje');
+  const d = await r.p.evaluate(async id => { try { const M = FBX.M; await anotarDoc(M.doc(FBX.db, 'legalizaciones', id), { estado: 'devuelto', nota: 'x', decididoPor: correoActual(), decididoEn: 'x' }, { col: 'legalizaciones', id, acc: 'devuelto', email: id.split('__')[0] }, { merge: true }); return 'ok'; } catch (e) { return e.code; } }, LUIS + '__vL:viaje');
   t('el servidor le deja decidirla', d === 'ok', d);
   await A.p.selectOption('[data-rev-leg-agregar="com"]', LCOM); await A.p.waitForTimeout(2000); c = await cfg();
   t('se pueden agregar otras personas solo para comerciales', c.revLegTodos.com.join() === [APR, LCOM].join() && c.revLegTodos.adm.join() === APR, JSON.stringify(c.revLegTodos));

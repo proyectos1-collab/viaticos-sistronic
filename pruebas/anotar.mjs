@@ -1,10 +1,10 @@
-// 2.03: las reglas piden que cada aprobación, pago, eliminación… lleve su línea en el historial. Estas versiones de setDoc, deleteDoc y
+// 2.04: las reglas piden que cada aprobación, pago, eliminación… lleve su línea en el historial. Estas versiones de setDoc, deleteDoc y
 // writeBatch la agregan solas, como hace la app, para que las demás pruebas de reglas sigan revisando lo suyo.
 import * as F from 'firebase/firestore';
 let env = null, n = 0; export const usarEnv = e => { env = e; };
 const COLS = ['legalizaciones', 'solicitudes', 'docsoporte', 'pagosSaldo'];
 const accion = (col, d) => col === 'pagosSaldo' ? (d.anulado ? ['anulado', d.anulado.por] : d.leg ? [d.medio === 'Cruce con anticipo' ? 'cruce' : 'pago', d.por] : null)
-  : d.nc && !d.estado ? ['nc', d.nc.por] : d.contPor && d.estado === 'contabilizado' ? ['contabilizado', d.contPor]
+  : d.nc && !d.estado ? ['nc', d.nc.por] : d.contPor && d.num ? ['contabilizado', d.contPor]
   : d.decididoPor && !d.email ? [d.estado === 'pendiente' ? 'aprobado1' : d.estado, d.decididoPor] : null;
 export function writeBatch(db) {
   const ops = [], b = { set: (r, d, o) => { ops.push([r, d, o]); return b; }, delete: r => { ops.push([r]); return b; }, commit: async () => {

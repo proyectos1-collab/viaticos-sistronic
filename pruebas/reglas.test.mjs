@@ -282,7 +282,7 @@ console.log('1.77: lista de clientes');
   await t('…ni agrega', assertFails(pon('x@gmail.com', { c: { z: { n: 'Z' } } })));
   await t('el administrador corrige y une', assertSucceeds(pon(ADM, { c: { abbott: { n: 'Abbott Colombia' }, amcor: { a: 'abbott' } }, d: { 'a|b': 1 } })));
 }
-console.log('2.03: historial que nadie puede borrar');
+console.log('2.04: historial que nadie puede borrar');
 { const X = 'legalizaciones/' + ANA + '__h1', LG = ANA + '__h1', col = d => doc(collection(d, 'historial'));
   await sembrar(async d => { await setDocSolo(doc(d, X), { email: ANA, estado: 'pendiente', enviadoMs: 1, colab: [] }); await setDocSolo(doc(d, 'solicitudes', ANA + '__h2'), { email: ANA, estado: 'aprobado', num: 1 }); await setDocSolo(doc(d, 'historial/viejo'), { por: APR, acc: 'aprobado' });
     await setDocSolo(doc(d, 'config/acceso'), { aprobadores: [APR], contadores: [CONT_], admins: [LUIS], bloqueados: [], externos: [] }, { merge: true }); });
