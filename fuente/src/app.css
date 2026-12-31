@@ -1161,3 +1161,19 @@ table { font-size: 14px; } th { font-size: 12.5px; text-transform: none; letter-
 .copia-fila{display:flex;align-items:flex-start;gap:10px;min-height:44px;padding:8px 0}
 .copia-fila input{flex:none;margin-top:3px;width:20px;height:20px}
 .copia-viaje summary{min-height:44px;display:flex;align-items:center;font-size:14px;cursor:pointer}
+/* 2.16: indicadores de Gerencia */
+.ge-top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 10px 0 var(--gap); } .ge-top select { width: auto; min-width: 210px; min-height: 44px; } .ge-top .hint { margin: 0; }
+.ge-ks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: var(--gap); }
+.ge-k { text-align: left; background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; font: inherit; cursor: pointer; display: flex; flex-direction: column; }
+.ge-k small { font-size: 12.5px; line-height: 1.3; color: var(--muted); } .ge-k b { font-size: 21px; line-height: 1.25; margin: 3px 0; } .ge-k.mal b { color: var(--red); }
+.ge-sube { color: var(--red) !important; } .ge-baja { color: var(--green); }
+.ge-2 { display: grid; gap: var(--gap); margin-bottom: var(--gap); } .ge-2 .card { margin: 0; padding: 14px; } .ge-2 .card h2 { margin: 0 0 8px; }
+.ge-cols { display: flex; align-items: flex-end; gap: 4px; }
+.ge-cols button { flex: 1; min-width: 0; min-height: 190px; border: 0; background: none; padding: 0; font: inherit; color: var(--fg); cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; }
+.ge-cols .v { font-size: 12.5px; white-space: nowrap; margin-bottom: 4px; } .ge-cols i { width: min(24px, 60%); background: var(--c1); opacity: .45; border-radius: 4px 4px 0 0; } .ge-cols [aria-pressed="true"] i { opacity: 1; }
+.ge-cols .m { width: 100%; border-top: 1px solid var(--line); padding-top: 6px; font-size: 13px; color: var(--muted); } .ge-cols [aria-pressed="true"] .m { color: var(--fg); font-weight: 700; }
+.ge-pv { width: 100%; min-height: 44px; border-width: 1px 0 0; background: none; color: var(--fg); font-family: inherit; text-align: left; cursor: pointer; } .ge-pv .b { height: 8px; } .ge-pv .b i { background: var(--c1); border-radius: 0 4px 4px 0; }
+.ge-det { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 14px 0 10px; } .ge-det h2 { margin: 0; } .ge-det b { font-size: 20px; white-space: nowrap; }
+.ge-vs { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; } .ge-v .item { width: 100%; } .ge-v .tbl-wrap { margin: 6px 0 4px; } .ge-f { cursor: default; }
+@media (hover: hover) { .ge-k:hover { border-color: var(--accent); } .ge-pv:hover b, .ge-cols button:hover .m { text-decoration: underline; } }
+@media (min-width: 900px) { .ge-ks { grid-template-columns: repeat(4, minmax(0, 1fr)); } .ge-k b { font-size: 25px; } .ge-2 { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); } .ge-2.ge-igual { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

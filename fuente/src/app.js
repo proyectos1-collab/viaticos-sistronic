@@ -501,12 +501,12 @@ function volverAOS() {
 /* Navegación (v83): cada pantalla queda en el historial. El botón Atrás vuelve a la pantalla anterior (primero cierra
    el menú o la ventana que esté abierta) y al recargar la app vuelve a la misma pantalla. */
 let navUlt = '', navSilencio = false, navListo = false, navPend = false;
-const navEstado = () => ({ tab, m: modoAdmin ? 1 : 0, v: ADM.vista || 'leg', t: ADM.tipo || 'leg', a: admVista || 'menu', ab: ADM.abierta || '', sa: SOL.admAbierta || '', so: SOL.abierta || '', cu: CURSO.abierto || '', os: OSV.abierta || '', ds: DS.abierta || '', dv: DS.ver || '', fo: SOL.form ? 1 : 0 });
+const navEstado = () => ({ tab, m: modoAdmin ? 1 : 0, v: ADM.vista || 'leg', t: ADM.tipo || 'leg', a: admVista || 'menu', ab: ADM.abierta || '', sa: SOL.admAbierta || '', so: SOL.abierta || '', cu: CURSO.abierto || '', os: OSV.abierta || '', ge: GER.det || '', ds: DS.abierta || '', dv: DS.ver || '', fo: SOL.form ? 1 : 0 });
 function navAplicar(st) {
   tab = st.tab || 'inicio'; modoAdmin = !!st.m && tienePanel();
   ADM.vista = st.v || 'leg'; ADM.tipo = st.t || 'leg'; admVista = st.a || 'menu';
   if (['config', 'conceptos', 'admin'].includes(tab)) cfgAbierta = true;
-  ADM.abierta = st.ab || ''; SOL.admAbierta = st.sa || ''; SOL.abierta = st.so || ''; CURSO.abierto = st.cu || ''; OSV.abierta = st.os || ''; DS.abierta = st.ds || ''; DS.ver = st.dv || ''; DS.modo = ''; DS.chk = {};
+  ADM.abierta = st.ab || ''; SOL.admAbierta = st.sa || ''; SOL.abierta = st.so || ''; CURSO.abierto = st.cu || ''; OSV.abierta = st.os || ''; GER.det = st.ge || ''; GER.ab = ''; DS.abierta = st.ds || ''; DS.ver = st.dv || ''; DS.modo = ''; DS.chk = {};
   ADM.devolviendo = false; ADM.ncEditando = false; SOL.devolviendo = false; if (!st.fo) SOL.form = null;
   if (modoAdmin && ADM.vista !== 'leg') cursoIniciar();
   if (tab === 'admin' && (admVista === 'usuarios' || admVista === 'anticipos') && (!USR.fecha || Date.now() - USR.fecha > 60000)) cargarResumenes();
@@ -1079,9 +1079,9 @@ function pintarMenu() {
   const p = perfil(), nSol = solMiasLista().filter(x => x.estado === 'devuelto').length, nS = puede('apS') ? solPend() : 0, nL = puede('apL') ? admPend() : 0, nNC = esConta() ? ncPend() : 0;
   const enP = modoAdmin && !['config', 'conceptos', 'admin'].includes(tab), nAct = puede('usr') ? USR.lista.filter(u => usrActivo(u, 10)).length : 0;
   const it = (attr, ic, l, extra = '', on = false) => `<button class="di ${on ? 'on' : ''}" ${attr}><span class="e">${ic}</span><span class="l">${l}</span>${extra}</button>`;
-  const grupoC = esConta() || (puede('ds') && !esAdmin()) || (puede('verS') && !puede('apS')) || (puede('verL') && !puede('apL')) || (!esAdmin() && (puede('curso') || puede('rep') || veAnticipos() || vePagos()));
+  const grupoC = esConta() || (puede('ds') && !esAdmin()) || (puede('verS') && !puede('apS')) || (puede('verL') && !puede('apL')) || (!esAdmin() && (puede('curso') || puede('rep') || puede('ger') || veAnticipos() || vePagos()));
   const itCurso = puede('curso') ? it('data-act="panel-ir" data-v="curso"', '🟢', cursoTodo() ? 'Gastos de proyectos en tiempo real' : 'Proyectos en curso', '', enP && ADM.vista === 'curso') : '';
-  const itRep = (puede('rep') ? it('data-act="panel-ir" data-v="rep"', '📈', 'Reportes', '', enP && ADM.vista === 'rep') + it('data-act="panel-ir" data-v="os"', '🔧', 'Gastos por OS', '', enP && ADM.vista === 'os') : '') + (veAnticipos() ? it('data-act="ant-ir"', '💰', 'Anticipos por persona', '', tab === 'admin' && admVista === 'anticipos') : '') + (vePagos() ? it('data-act="pag-ir"', '💸', 'Saldos a favor por pagar', pagPend() ? `<b class="n">${pagPend()}</b>` : '', tab === 'admin' && admVista === 'pagos') : '');
+  const itRep = (puede('ger') ? it('data-act="panel-ir" data-v="ger"', '📊', 'Indicadores de Gerencia', '', enP && ADM.vista === 'ger') : '') + (puede('rep') ? it('data-act="panel-ir" data-v="rep"', '📈', 'Reportes', '', enP && ADM.vista === 'rep') + it('data-act="panel-ir" data-v="os"', '🔧', 'Gastos por OS', '', enP && ADM.vista === 'os') : '') + (veAnticipos() ? it('data-act="ant-ir"', '💰', 'Anticipos por persona', '', tab === 'admin' && admVista === 'anticipos') : '') + (vePagos() ? it('data-act="pag-ir"', '💸', 'Saldos a favor por pagar', pagPend() ? `<b class="n">${pagPend()}</b>` : '', tab === 'admin' && admVista === 'pagos') : '');
   const itDs = puede('ds') || puede('nc') ? it('data-act="panel-ir" data-v="ds"', '📄', 'Documentos soporte', dsPorHacer() ? `<b class="n">${dsPorHacer()}</b>` : '', enP && ADM.vista === 'ds') : '';
   const tb = tabBarra(tab);
   let sd = syncDotHTML();
@@ -5434,7 +5434,7 @@ const esAdminPrincipal = () => correoActual() === ADMIN_CORREO;
 const PERMS = [
   ['Mis viáticos', [['via', '🧳', 'Viajes, gastos y legalización propia'], ['tpy', '📁', 'Registrar proyectos'], ['tsv', '🧰', 'Registrar servicios diarios'], ['tvc', '🤝', 'Registrar visitas comerciales'], ['sol', '📝', 'Pedir solicitudes de viáticos'], ['tq', '✈️', 'Tiquetes aéreos y cuentas de cobro desde el correo'], ['pdf', '🖨️', 'Imprimir y guardar la legalización en PDF'], ['xls', '📤', 'Exportar la legalización a Excel'], ['fac', '🧾', 'Facturas y proveedores'], ['rod', '🚗', 'Rodamiento: kilómetros desde el mapa y factura de gasolina']]],
   ['Aprobar', [['apS', '✅', 'Aprobar solicitudes de otros'], ['apL', '✅', 'Aprobar legalizaciones de otros']]],
-  ['Consultar', [['curso', '🟢', 'Gastos de proyectos en tiempo real'], ['verS', '👁️', 'Ver solicitudes de todos'], ['verL', '👁️', 'Ver legalizaciones de todos'], ['rep', '📈', 'Reportes, gastos por OS y Excel de todos'], ['verA', '💰', 'Ver anticipos de todos (cuánto tiene cada persona)']]],
+  ['Consultar', [['curso', '🟢', 'Gastos de proyectos en tiempo real'], ['verS', '👁️', 'Ver solicitudes de todos'], ['verL', '👁️', 'Ver legalizaciones de todos'], ['rep', '📈', 'Reportes, gastos por OS y Excel de todos'], ['ger', '📊', 'Indicadores de Gerencia'], ['verA', '💰', 'Ver anticipos de todos (cuánto tiene cada persona)']]],
   ['Pagos', [['pag', '💸', 'Registrar pagos de saldos a favor (reintegros)'], ['verP', '👁️', 'Ver saldos a favor por pagar (solo consulta)'], ['aja', '✏️', 'Ajustar anticipos sin legalizar (con motivo)']]],
   ['Contabilidad', [['nc', '🧾', 'Registrar la nota contable'], ['ds', '📄', 'Documentos soporte: revisar, poner el DSN y cargar la tabla de retenciones']]],
   ['Administrar', [['usr', '👥', 'Usuarios y perfiles'], ['emp', '🏢', 'Empresa, conceptos y proyectos'], ['ant', '💰', 'Anticipos y recordatorios']]],
@@ -5464,6 +5464,8 @@ function defsPerfiles() {
   if (!(o.adm.pr >= 3)) o.adm.p = { ...o.adm.p, ds: true };
   // 2.12: ajustar anticipos. El perfil "Líder administrativa" que no se haya vuelto a guardar (pr menor que 4) lo tiene de fábrica
   for (const [id, x] of Object.entries(o)) if (id !== 'admin' && !(x.pr >= 4) && /l[ií]der administrativ/i.test(x.nombre || '')) x.p = { ...x.p, aja: true };
+  // 2.16: indicadores de Gerencia. Los perfiles de Gerencia que no se hayan vuelto a guardar (pr menor que 5) los tienen de fábrica
+  for (const [id, x] of Object.entries(o)) if (id !== 'admin' && !(x.pr >= 5) && /gerencia|gerente/i.test(x.nombre || '')) x.p = { ...x.p, ger: true };
   return o;
 }
 const nombrePerfil = id => (defsPerfiles()[id] || {}).nombre || 'Ingeniería';
@@ -5488,7 +5490,7 @@ const puede = k => !!correoActual() && !!permisosDe(correoActual())[k];
 const haceViaticos = () => puede('via');
 const esConta = () => puede('nc');
 const esAdmin = () => puede('apS') || puede('apL'); // aprueba algo
-const verTodo = () => ['curso', 'verS', 'verL', 'rep', 'nc'].some(puede);
+const verTodo = () => ['curso', 'verS', 'verL', 'rep', 'nc', 'ger'].some(puede);
 const tienePanel = () => esAdmin() || verTodo() || puede('ds');
 const soloConta = () => !esAdmin() && verTodo();
 const cursoTodo = () => esConta() || !esAdmin(); // quien solo consulta ve todos los viajes; quien aprueba, los que no se han enviado
@@ -5497,7 +5499,7 @@ const administra = () => puede('usr') || puede('emp') || puede('ant');
 const correosCon = f => { const m = perfilesMapa(); return Object.keys(m).filter(e => e !== ADMIN_CORREO && f(permisosDe(e))); };
 const aprobadoresDePerfiles = () => [...new Set([...correosCon(p => p.apS || p.apL), ...listaAprob().filter(e => !(e in perfilesMapa()))])];
 const contadoresLista = () => correosCon(p => p.nc);
-const lectoresLista = () => correosCon(p => p.curso || p.verS || p.verL || p.rep || p.usr || p.verA || p.pag || p.verP || p.ds || p.aja);
+const lectoresLista = () => correosCon(p => p.curso || p.verS || p.verL || p.rep || p.ger || p.usr || p.verA || p.pag || p.verP || p.ds || p.aja);
 // v1.30: ver los anticipos de todos (permiso propio, o quien maneja los recordatorios)
 const veAnticipos = () => puede('verA') || puede('ant') || puede('aja');
 const adminsLista = () => correosCon(p => p.usr || p.emp || p.ant);
@@ -5813,15 +5815,15 @@ const tituloFicha = d => d.servicios ? `🧰 ${SERV}` : [d.cliente || 'Sin clien
 const ADM_EST = { pendiente: ['Pendiente', 'st-PENDIENTE'], aprobado: ['Aprobada', 'st-LEGALIZADO'], devuelto: ['Devuelta', 'st-DEV'] };
 // v81: cada sección del panel es una pantalla aparte (se cambia desde el menú ☰): legalizaciones, solicitudes, en curso y reportes
 // v85: cada perfil solo entra a las secciones que tiene habilitadas
-function vistaOk(vi, tp) { return vi === 'curso' ? puede('curso') : vi === 'rep' || vi === 'os' ? puede('rep') : vi === 'ds' ? puede('ds') || puede('nc') : tp === 'sol' ? puede('apS') || puede('verS') : puede('apL') || puede('verL') || puede('nc'); }
+function vistaOk(vi, tp) { return vi === 'curso' ? puede('curso') : vi === 'rep' || vi === 'os' ? puede('rep') : vi === 'ger' ? puede('ger') : vi === 'ds' ? puede('ds') || puede('nc') : tp === 'sol' ? puede('apS') || puede('verS') : puede('apL') || puede('verL') || puede('nc'); }
 function vistaPermitida() {
   const vi = ADM.vista || 'leg', tp = ADM.tipo || 'leg';
   if (vistaOk(vi, tp)) return;
-  const op = [['leg', 'leg', puede('apL')], ['leg', 'sol', puede('apS')], ['curso', '', puede('curso')], ['leg', 'leg', puede('verL') || puede('nc')], ['leg', 'sol', puede('verS')], ['rep', '', puede('rep')], ['ds', '', puede('ds')]].find(x => x[2]);
+  const op = [['leg', 'leg', puede('apL')], ['leg', 'sol', puede('apS')], ['curso', '', puede('curso')], ['leg', 'leg', puede('verL') || puede('nc')], ['leg', 'sol', puede('verS')], ['rep', '', puede('rep')], ['ger', '', puede('ger')], ['ds', '', puede('ds')]].find(x => x[2]);
   if (!op) return;
   ADM.vista = op[0]; if (op[1]) ADM.tipo = op[1];
   if (op[0] === 'leg' && !puede(op[1] === 'sol' ? 'apS' : 'apL')) { ADM.filtro = 'aprobado'; SOL.filtro = 'aprobado'; }
-  if (op[0] === 'curso' || op[0] === 'rep') try { cursoIniciar(); } catch {}
+  if (['curso', 'rep', 'ger'].includes(op[0])) try { cursoIniciar(); } catch {}
 }
 function vAprobaciones() {
   vistaPermitida();
@@ -5829,6 +5831,7 @@ function vAprobaciones() {
   if (vi === 'curso') return vCurso();
   if (vi === 'rep') return vReportes();
   if (vi === 'os') return vGastosOS();
+  if (vi === 'ger') return vGerencia();
   if (vi === 'ds') return vSoportes();
   if ((ADM.tipo || 'leg') === 'sol') return vSolAprob();
   return vAprobacionesLeg();
@@ -5839,6 +5842,7 @@ function panelTitulo() {
   const vi = ADM.vista || 'leg', tp = ADM.tipo || 'leg';
   if (vi === 'curso') return [cursoTodo() ? '🟢 Gastos en tiempo real' : '🟢 Proyectos en curso', 'Viajes y servicios por estado'];
   if (vi === 'rep') return ['📈 Reportes', 'Gastos por cliente, persona, proyecto u OS'];
+  if (vi === 'ger') return ['📊 Indicadores de Gerencia', mesTxt(gerMes())];
   if (vi === 'os') return ['🔧 Gastos por OS', 'Lo gastado en cada orden de servicio'];
   if (vi === 'ds') { const n = dsPorHacer(); return ['📄 Documentos soporte', DS.ver === 'tabla' ? 'Tabla de retenciones por año' : n ? n + ' por revisar o contabilizar' : 'Compras a personas que no facturan']; }
   if (tp === 'sol') { const n = puede('apS') ? solPend() : 0; return ['📝 Solicitudes de viáticos', puede('apS') ? (n ? n + ' por aprobar' : 'Sin pendientes por aprobar') : 'Solicitudes de todos']; }
@@ -6249,7 +6253,7 @@ async function sha256(t) {
   if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   throw new Error('Este dispositivo no puede verificar la clave');
 }
-const APP_VERSION = '2.15 (30/12/2026)';
+const APP_VERSION = '2.16 (31/12/2026)';
 // v80: Configuración ya no pide clave. Cada perfil ve solo lo que le toca (ver vConfig).
 function abrirConfig() { cerrarMenu(); cfgAbierta = true; tab = 'config'; DPER = null; render(); window.scrollTo(0, 0); }
 async function probarClaveCfg() {
@@ -7113,7 +7117,7 @@ function limpiarCentral(d) {
   if (d.aviso && typeof d.aviso === 'object') o.aviso = { correos: [...new Set((Array.isArray(d.aviso.correos) ? d.aviso.correos : []).map(x => String(x).trim().toLowerCase()).filter(correoValido))].slice(0, 30), auto: !!d.aviso.auto };
   if (d.driveComun && typeof d.driveComun === 'object' && /^[A-Za-z0-9_-]{10,100}$/.test(String(d.driveComun.id || ''))) o.driveComun = { id: String(d.driveComun.id), nombre: txt(d.driveComun.nombre, 120) || 'Carpeta común', desde: txt(d.driveComun.desde, 40) };
   if (d.encuesta && typeof d.encuesta === 'object' && encValida(d.encuesta.url)) o.encuesta = { url: txt(d.encuesta.url, 400), titulo: txt(d.encuesta.titulo, 120), activa: !!d.encuesta.activa, id: txt(d.encuesta.id, 40) };
-  if (d.perfilesDef && typeof d.perfilesDef === 'object') { o.perfilesDef = {}; for (const [id, x] of Object.entries(d.perfilesDef).slice(0, 40)) { if (!/^[a-z0-9_]{2,24}$/.test(id) || !x || typeof x !== 'object') continue; const p = {}; for (const k of PERM_KEYS) if (x.p && x.p[k] === true) p[k] = true; o.perfilesDef[id] = { nombre: txt(x.nombre, 40) || 'Perfil', desc: txt(x.desc, 120), p, ...(x.pr ? { pr: Math.min(3, Math.max(1, Math.floor(Number(x.pr)) || 1)) } : {}) }; } }
+  if (d.perfilesDef && typeof d.perfilesDef === 'object') { o.perfilesDef = {}; for (const [id, x] of Object.entries(d.perfilesDef).slice(0, 40)) { if (!/^[a-z0-9_]{2,24}$/.test(id) || !x || typeof x !== 'object') continue; const p = {}; for (const k of PERM_KEYS) if (x.p && x.p[k] === true) p[k] = true; o.perfilesDef[id] = { nombre: txt(x.nombre, 40) || 'Perfil', desc: txt(x.desc, 120), p, ...(x.pr ? { pr: Math.min(5, Math.max(1, Math.floor(Number(x.pr)) || 1)) } : {}) }; } }
   // v111: áreas con su líder, área de cada persona y quién hace la revisión final de las solicitudes (más liderDe/lideres para las reglas del servidor)
   if (d.areas && typeof d.areas === 'object') { o.areas = {}; for (const [id, a] of Object.entries(d.areas).slice(0, 40)) { if (!/^[a-z0-9_]{2,24}$/.test(id) || !a || typeof a !== 'object') continue; const l = String(a.lider || '').trim().toLowerCase(); o.areas[id] = { nombre: txt(a.nombre, 40) || 'Área', lider: correoValido(l) ? l : '' }; } }
   if (d.areaDe && typeof d.areaDe === 'object') { o.areaDe = {}; for (const [e, a] of Object.entries(d.areaDe).slice(0, 1000)) { const c = String(e).trim().toLowerCase(); if (correoValido(c) && /^[a-z0-9_]{2,24}$/.test(String(a))) o.areaDe[c] = String(a); } }
@@ -7356,7 +7360,7 @@ async function revComAlDia() {
 function fbEscuchar() {
   fbParar(); const M = FBX.M, db = FBX.db;
   FBX.subs.push(M.onSnapshot(M.doc(db, 'config', 'empresa'), d => { FBX.remotoAct = d.exists() ? String(d.data().actualizado || '') : ''; FBX.remotoCfg = d.exists() ? d.data() : null; if (d.exists()) fbAplicarCentral(d.data()); try { notiEncuesta(); } catch (e) { console.error(e); } if (esAdminPrincipal()) { fbSubirConfig(); revComAlDia(); } else if (puede('usr')) fbSubirAcceso(); }, fbFallo));
-  if (esAdminPrincipal() || puede('usr') || veAnticipos() || vePagos()) FBX.subs.push(M.onSnapshot(M.collection(db, 'usuarios'), sn => fbUsuarios(sn).catch(console.error), fbFallo));
+  if (esAdminPrincipal() || puede('usr') || veTodosSaldos()) FBX.subs.push(M.onSnapshot(M.collection(db, 'usuarios'), sn => fbUsuarios(sn).catch(console.error), fbFallo));
   FBX.subs.push(M.onSnapshot(M.doc(db, 'config', 'avisos'), d => { PUSH.cfg = d.exists() ? d.data() : null; PUSH.leida = true; dirPublicar(); pushConectar(); }, e => console.warn('avisos', e && e.code))); // 1.59
   fbEscucharDatos(); fbEscucharMisLegs(); fbEscucharMisSols(); colabEscuchar(); cliEscuchar();
   if (!tienePanel() && (vePagos() || veAnticipos())) fbEscucharLegs(); // 1.45: anticipos por persona también mira las legalizaciones revisadas
@@ -7424,7 +7428,7 @@ async function fbUsuarios(sn) {
   const l = [];
   for (const d of sn.docs) { const x = d.data(); l.push({ email: d.id, nombre: x.nombre || d.id.split('@')[0], ultima: x.ultima || '', version: x.version || '', leg: x.leg || {}, viajes: Array.isArray(x.viajes) ? x.viajes : [], ia: 'ia' in x ? x.ia : undefined, fb: true, mig: x.mig || null, drive: x.drive || null, sha: await shaCorreo(d.id) }); }
   FBX.usr = l; USR.fecha = Date.now(); usrCombinar(); fbSubirAcceso(); dirPublicar();
-  if (tab === 'admin') render();
+  if (tab === 'admin') render(); else if (modoAdmin && ADM.vista === 'ger') cursoPintar();
 }
 /* 1.72 (pedido de Andres): nombres de los usuarios, para escogerlos al agregar un colaborador. Las fichas de "usuarios" solo las leen quienes
    aprueban, así que la app del administrador principal publica solo nombre y correo en config/avisos (lo leen quienes tienen acceso a la app). */
@@ -8548,7 +8552,7 @@ function cursoCargarHistorial() {
   toast('Cargando todo el historial…'); cursoPintar();
 }
 const vCursoAlcance = () => CURSO.historial ? '' : `<div class="note info" style="margin:0 0 10px">Se muestran los viajes sin aprobar y los que tuvieron movimiento en los últimos ${CURSO_MESES} meses. Lo más viejo se carga solo si lo pide, para cuidar el cupo gratis de la base central.<div class="row" style="margin-top:8px"><button class="btn" data-act="cu-historial">Cargar todo el historial</button></div></div>`;
-let cursoT = 0; function cursoPintar() { clearTimeout(cursoT); cursoT = setTimeout(() => { cliProgramar(); cliPintar(); if (modoAdmin && ADM.vista === 'os' && (document.activeElement || {}).id === 'os-q') osPintarLista(); else if (modoAdmin && ['curso', 'rep', 'os'].includes(ADM.vista)) { if (!(ADM.vista === 'curso' && CURSO.abierto && histOcupado())) render(); } else if (tab === 'config' && /^(viaje|gasto)$/.test(HIST.tipo) && !histOcupado()) render(); else pintarAdmSwitch(); }, 250); }
+let cursoT = 0; function cursoPintar() { clearTimeout(cursoT); cursoT = setTimeout(() => { cliProgramar(); cliPintar(); if (modoAdmin && ADM.vista === 'os' && (document.activeElement || {}).id === 'os-q') osPintarLista(); else if (modoAdmin && ['curso', 'rep', 'os', 'ger'].includes(ADM.vista)) { if (!(ADM.vista === 'curso' && CURSO.abierto && histOcupado())) render(); } else if (tab === 'config' && /^(viaje|gasto)$/.test(HIST.tipo) && !histOcupado()) render(); else pintarAdmSwitch(); }, 250); }
 function cursoTodos(conCerrados) { // conCerrados: también los viajes viejos ya aprobados cuyos gastos no se cargaron (solo para buscar carpetas)
   if (CURSO.cache && !conCerrados) return CURSO.cache;
   const out = [];
@@ -8698,7 +8702,7 @@ const dsNumTxt = x => x && x.num ? `${x.pref || 'DSN'}-${x.num}` : '';
 const dsFactura = x => dsNumTxt(x) || 'DS en trámite ' + (x.cod || '');
 // N° de comprobante de un gasto: si tiene documento soporte ya contabilizado manda el DSN, aunque el gasto esté en una legalización enviada
 const gFact = g => (g && g.ds && dsNumTxt(dsDe(g.ds))) || (g && g.factura) || '';
-const dsVe = () => { const p = permisosDe(correoActual()); return ['ds', 'apS', 'apL', 'nc', 'curso', 'verS', 'verL', 'rep', 'usr', 'emp', 'ant', 'verA', 'pag', 'verP'].some(k => p[k]); }; // quien puede leer los de todos (las mismas personas que "lector" en las reglas)
+const dsVe = () => { const p = permisosDe(correoActual()); return ['ds', 'apS', 'apL', 'nc', 'curso', 'verS', 'verL', 'rep', 'ger', 'usr', 'emp', 'ant', 'verA', 'pag', 'verP'].some(k => p[k]); }; // quien puede leer los de todos (las mismas personas que "lector" en las reglas)
 const soportistasLista = () => [...new Set([...correosCon(p => p.ds), ...listaAprob().filter(e => e !== ADMIN_CORREO && permisosDe(e).ds)])];
 const dsLista = todos => Object.values(DS.docs).filter(x => x.estado !== 'anulado' && (todos || x.email === correoActual() || x.dueno === correoActual())).sort((a, b) => String(b.enviado).localeCompare(String(a.enviado)));
 const dsPorHacer = () => puede('ds') ? dsLista(true).filter(x => /^(pendiente|aprobado)$/.test(x.estado) && x.email !== correoActual()).length : 0;
@@ -9279,6 +9283,129 @@ function osListaHTML() {
     <span class="s" style="grid-column:1/-1">${osPlural(o.per.size, 'persona', 'personas')} · ${osPlural(o.n, 'gasto', 'gastos')}</span></button>`).join('')}</div>
   <div class="row" style="margin-top:10px"><button class="btn primary block" data-act="os-excel">⬇ Descargar Excel de estas OS</button></div>`;
 }
+/* 2.16 (pedido de Andres): Indicadores de Gerencia. Tablero del mes: costo total frente al mes anterior, gastado de lo aprobado en las solicitudes,
+   anticipos sin legalizar, costo por día de viaje, costo por mes, por cliente y por concepto, y lo que hay para revisar. Al tocar una cifra o una
+   barra salen los viajes y gastos que la componen. Lo ve quien tenga el permiso "ger" (de fábrica: Gerencia y el administrador).
+   - El costo es el mismo de Reportes: lo que pagó la persona, lo que pagó Sistronic y las retenciones de los documentos soporte.
+   - La base central solo mantiene a la vista los gastos de los últimos 2 meses. Para la gráfica de 6 meses, los de los viajes viejos ya aprobados
+     se leen una vez y quedan guardados en este equipo (gerViejos); se vuelven a leer si el viaje cambia o a los 7 días. */
+const GER = { mes: '', det: '', ab: '', todos: false, viejos: {}, leyendo: false, falla: 0 };
+const GER_MESES = 6, GER_DIAS = 7;
+const gerMes = () => GER.mes || todayISO().slice(0, 7);
+const gerSuma = (m, n) => { const [y, k] = m.split('-').map(Number), d = new Date(y, k - 1 + n, 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
+const mesCorto = m => mesTxt(m).slice(0, 3);
+const gerVentana = () => Array.from({ length: GER_MESES }, (_, i) => gerSuma(gerMes(), i - GER_MESES + 1));
+const gerM = n => { n = Math.round(Number(n) || 0); return Math.abs(n) >= 1e6 ? '$ ' + resK(n) : fmtCOP(n); };
+function gerViajes() { // los de Reportes más los viejos que se leyeron aparte
+  const l = cursoTodos(); if (CURSO.historial) return l;
+  const ya = new Set(l.map(x => x.e + '|' + x.v.id)), out = [...l];
+  for (const [e, G] of Object.entries(CURSO.gsub || {})) for (const [k, r] of Object.entries(G.viajes)) {
+    const id = k.slice(2), c = GER.viejos[e + '|' + id]; if (!c || !r.d || ya.has(e + '|' + id)) continue;
+    const v = { ...r.d, gastos: c.gs }, u = CURSO.usr[e] || {}; if (!viajeDeRelleno(v)) out.push({ e, nombre: u.nombre || v.trabajador || e.split('@')[0], v, u });
+  }
+  return out;
+}
+const gerClave = () => 'ger:viejos:' + correoActual();
+function gerFaltan() {
+  if (CURSO.historial) return [];
+  const d = gerVentana()[0] + '-01', h = gerSuma(gerMes(), 1) + '-01', out = [];
+  for (const [e, G] of Object.entries(CURSO.gsub || {})) { if (!G.act) continue; for (const [k, r] of Object.entries(G.viajes)) {
+    const id = k.slice(2), v = r && r.d; if (!v || G.act.has(id) || String(v.fin || v.inicio || '9') < d || String(v.inicio || '') >= h) continue;
+    const c = GER.viejos[e + '|' + id]; if (!c || c.mod !== (r.mod || 0) || Date.now() - c.t > GER_DIAS * 864e5) out.push({ e, id, mod: r.mod || 0 });
+  } }
+  return out;
+}
+async function gerLeerViejos() {
+  if (GER.leyendo || !fbListo() || !puede('ger') || Date.now() - GER.falla < 60000) return;
+  GER.leyendo = true; const yo = correoActual(), M = FBX.M; let hubo = false;
+  try {
+    if (GER.de !== yo) { GER.viejos = (await DB.get(gerClave())) || {}; GER.de = yo; hubo = true; }
+    const l = gerFaltan();
+    for (let i = 0; i < l.length && yo === correoActual(); i += 6) {
+      await Promise.all(l.slice(i, i + 6).map(async x => {
+        const sn = await M.getDocsFromServer(M.query(M.collection(FBX.db, 'datos', x.e, 'recs'), M.where('viaje', '==', x.id))), gs = [];
+        sn.forEach(d => { if (!decodeURIComponent(d.id).startsWith('g:')) return; try { const r = JSON.parse(d.data().j); if (!r.x && r.d) { const { _viaje, _orden, ...g } = r.d; gs.push(g); } } catch {} });
+        GER.viejos[x.e + '|' + x.id] = { mod: x.mod, t: Date.now(), gs }; hubo = true;
+      }));
+    }
+    if (l.length && yo === correoActual()) await DB.set(gerClave(), GER.viejos);
+  } catch (e) { GER.falla = Date.now(); hubo = true; console.warn('gastos de meses anteriores', e); }
+  GER.leyendo = false;
+  if (hubo && modoAdmin && ADM.vista === 'ger') cursoPintar();
+}
+const gerCliente = r => cliDeGasto(r.x.v, r.g) || (esServ(r.x.v) ? SERV : 'Sin cliente');
+const gerCosto = l => sum(l, r => costoG(r.g));
+function gerGrupos(l, f) { const m = new Map(); for (const r of l) { const n = f(r), k = colabBusca(n), o = m.get(k) || { k, n, t: 0 }; o.t += costoG(r.g); m.set(k, o); } return [...m.values()].filter(o => o.t).sort((a, b) => b.t - a.t); }
+function gerDatos() {
+  const mes = gerMes(), hoy = todayISO(), enCurso = mes === hoy.slice(0, 7), ant = gerSuma(mes, -1), xs = gerViajes(), todas = [];
+  for (const x of xs) for (const g of conValor(x.v)) todas.push({ x, g, f: g.fecha || '' });
+  const del = todas.filter(r => r.f.slice(0, 7) === mes), costo = gerCosto(del);
+  // El mes en curso se compara con los mismos días del anterior: contra el mes completo siempre parecería menos
+  const previo = gerCosto(todas.filter(r => r.f.slice(0, 7) === ant && (!enCurso || r.f.slice(8, 10) <= hoy.slice(8, 10))));
+  const dias = new Set(del.map(r => r.x.e + '|' + r.f)).size;
+  const apr = xs.filter(x => String(x.v.inicio || '').slice(0, 7) === mes).map(x => ({ x, c: solComparar(x.v) })).filter(y => y.c && y.c.sol > 0);
+  const per = antPersonas().filter(p => p.t.pendiente > 0);
+  return { mes, ant, enCurso, hoy, todas, del, costo, previo, dias, apr, sol: sum(apr, y => y.c.sol), leg: sum(apr, y => y.c.leg), pasados: apr.filter(y => y.c.leg > y.c.sol).sort((a, b) => (b.c.leg - b.c.sol) - (a.c.leg - a.c.sol)),
+    per, pend: sum(per, p => p.t.pendiente), tarde: per.filter(p => p.tarde), rev: (ADM.fichas || []).filter(f => f.p.estado === 'pendiente'), sop: del.filter(r => estado(r.g) === 'PENDIENTE'),
+    porMes: gerVentana().map(m => ({ m, t: gerCosto(todas.filter(r => r.f.slice(0, 7) === m)) })), cli: gerGrupos(del, gerCliente), con: gerGrupos(del, r => catDeGasto(r.g)) };
+}
+function gerCambio(D) {
+  const n = mesTxt(D.ant).split(' ')[0].toLowerCase(), [y, m] = D.ant.split('-').map(Number), parte = D.enCurso && Number(D.hoy.slice(8, 10)) < new Date(y, m, 0).getDate(), cual = parte ? `los mismos días de ${n}` : n;
+  if (!D.previo) return `Sin gastos en ${cual}`;
+  const c = (D.costo / D.previo - 1) * 100, p = Math.round(Math.abs(c)); if (!p) return `Igual que en ${cual}`;
+  return `<span class="${c > 0 ? 'ge-sube' : 'ge-baja'}">${c > 0 ? '▲' : '▼'} ${p} %</span> frente a ${cual}`;
+}
+const gerBarras = (l, tipo) => { const max = l.length ? l[0].t : 1; return l.map(o => `<button class="rs-pv ge-pv" data-act="ger-det" data-v="${esc(tipo + ':' + o.k)}"><span>${esc(o.n)}</span><b class="num">${gerM(o.t)}</b><div class="b"><i style="width:${Math.max(1, o.t / max * 100)}%"></i></div></button>`).join(''); };
+function vGerencia() {
+  if (!fbListo()) return '<div class="note">Esta vista necesita la base central. Revise su conexión.</div>';
+  setTimeout(gerLeerViejos, 0);
+  const D = gerDatos(); if (GER.det) return vGerDetalle(D);
+  const cargando = !Object.keys(CURSO.recs).length, faltan = GER.leyendo || GER.de !== correoActual() || gerFaltan().length;
+  const inis = [...Object.values(CURSO.gsub || {}).flatMap(G => Object.values(G.viajes).map(r => String((r.d || {}).inicio || '').slice(0, 7))), ...D.todas.map(r => r.f.slice(0, 7))].filter(m => /^\d{4}-\d{2}$/.test(m) && m <= D.hoy.slice(0, 7)).sort();
+  const meses = []; for (let m = D.hoy.slice(0, 7), n = 0; n < 36 && (!n || m >= (inis[0] || m) || m >= D.mes); m = gerSuma(m, -1), n++) meses.push(m);
+  const k = (act, t, b, s, cls = '') => `<button class="ge-k ${cls}" data-act="ger-det" data-v="${act}"><small>${t}</small><b class="num">${b}</b><small>${s}</small></button>`;
+  const max = Math.max(1, ...D.porMes.map(x => x.t)), cli = GER.todos ? D.cli : D.cli.slice(0, 5), otros = sum(D.cli.slice(5), o => o.t);
+  const X = diasRecordatorio(), pl = (n, a, b) => `${n} ${n === 1 ? a : b}`;
+  const av = (act, cls, t) => `<button class="rs-av ${cls}" data-act="ger-det" data-v="${act}"><span>${t}</span><em>Ver ›</em></button>`;
+  const avs = [D.tarde.length && av('tarde', 'warn', `<b>${pl(D.tarde.length, 'persona', 'personas')} con anticipos atrasados</b><small>${fmtCOP(sum(D.tarde, p => p.t.pendiente))}, con más de ${X} días sin legalizar</small>`),
+    D.pasados.length && av('pasados', 'warn', `<b>${pl(D.pasados.length, 'viaje gastó', 'viajes gastaron')} más de lo aprobado</b><small>${fmtCOP(sum(D.pasados, y => y.c.leg - y.c.sol))} por encima</small>`),
+    D.rev.length && av('rev', '', `<b>${pl(D.rev.length, 'legalización espera', 'legalizaciones esperan')} revisión</b><small>${fmtCOP(sum(D.rev, f => Number(f.d.total) || 0))}</small>`),
+    D.sop.length && av('sop', '', `<b>${pl(D.sop.length, 'gasto', 'gastos')} del mes sin soporte</b><small>${fmtCOP(sum(D.sop, r => r.g.valor))}</small>`)].filter(Boolean);
+  return `<div class="ge-top"><select id="ger-mes" aria-label="Mes">${meses.map(m => `<option value="${m}" ${m === D.mes ? 'selected' : ''}>${mesTxt(m)}${m === D.hoy.slice(0, 7) ? ' (en curso)' : ''}</option>`).join('')}</select>${cargando || faltan ? `<span class="hint">${GER.falla && Date.now() - GER.falla < 60000 ? '⚠ No se pudieron leer los meses anteriores. Se intentará otra vez.' : '<span class="spin"></span> Cargando los datos de todos…'}</span>` : ''}</div>
+  <div class="ge-ks">${k('mes', 'Costo total del mes', gerM(D.costo), gerCambio(D))}
+    ${k('apr', 'Gastado de lo aprobado', D.sol ? Math.round(D.leg / D.sol * 100) + ' %' : 'Sin datos', D.sol ? `${gerM(D.leg)} de ${gerM(D.sol)} en ${pl(D.apr.length, 'viaje', 'viajes')}` : 'Ningún viaje del mes tiene solicitud', D.sol && D.leg > D.sol ? 'mal' : '')}
+    ${k('ant', 'Anticipos sin legalizar hoy', gerM(D.pend), D.tarde.length ? `<span class="ge-sube">${gerM(sum(D.tarde, p => p.t.pendiente))} atrasados</span>` : D.per.length ? 'En manos de ' + pl(D.per.length, 'persona', 'personas') : 'Todo está legalizado')}
+    ${k('dia', 'Costo por día de viaje', D.dias ? fmtCOP(Math.round(D.costo / D.dias)) : 'Sin datos', D.dias ? `por persona, en ${pl(D.dias, 'día', 'días')} con gastos` : 'No hay gastos este mes')}</div>
+  <div class="ge-2"><section class="card"><h2>Costo por mes</h2><div class="ge-cols">${D.porMes.map(x => `<button data-act="ger-mes" data-v="${x.m}" aria-pressed="${x.m === D.mes}" aria-label="${mesTxt(x.m)}: ${fmtCOP(x.t)}"><span class="v num">${x.t ? resK(x.t) : ''}</span><i style="height:${x.t ? Math.max(3, x.t / max * 140) : 0}px"></i><span class="m">${mesCorto(x.m)}</span></button>`).join('')}</div></section>
+    <section class="card"><h2>Costo por cliente</h2>${cli.length ? gerBarras(cli, 'cli') + (D.cli.length > 5 ? `<button class="rs-mas" data-act="ger-todos">${GER.todos ? 'Ver solo los 5 mayores ›' : `Ver ${pl(D.cli.length - 5, 'cliente', 'clientes')} más, por ${gerM(otros)} ›`}</button>` : '') : '<p class="hint">No hay gastos en este mes.</p>'}</section></div>
+  <div class="ge-2 ge-igual"><section class="card"><h2>En qué se gastó</h2>${D.con.length ? gerBarras(D.con, 'con') : '<p class="hint">No hay gastos en este mes.</p>'}</section>
+    <section class="card"><h2>Para revisar</h2><div class="rs-avs">${avs.join('') || '<div class="rs-av ok"><span>✅ Todo en orden.</span></div>'}</div></section></div>
+  <p class="hint">Toque una cifra o una barra para ver los viajes y gastos que la componen. El costo suma lo que pagaron las personas, lo que pagó Sistronic y las retenciones de los documentos soporte. En “Gastado de lo aprobado” solo cuenta lo que pagaron las personas en los viajes que empezaron en el mes y tienen solicitud.</p>`;
+}
+function gerListaGastos(l) { // viajes con sus gastos; al tocar uno se abre
+  const m = new Map(); for (const r of l) { const k = r.x.e + '|' + r.x.v.id, o = m.get(k) || { k, x: r.x, gs: [], t: 0 }; o.gs.push(r.g); o.t += costoG(r.g); m.set(k, o); }
+  return `<div class="ge-vs">${[...m.values()].sort((a, b) => b.t - a.t).map(o => { const ab = GER.ab === o.k; return `<div class="ge-v"><button class="item adm-item" data-act="ger-viaje" data-v="${esc(o.k)}" aria-expanded="${ab}"><span class="t">${esc(nomViaje(o.x.v))}</span><span class="a num">${fmtCOP(o.t)}</span><span class="s">${esc(o.x.nombre)} · ${o.gs.length} gasto${o.gs.length === 1 ? '' : 's'}</span></button>
+    ${ab ? `<div class="tbl-wrap"><table><tr><th>Fecha</th><th>Concepto</th><th>Proveedor</th><th class="r">Costo</th></tr>${o.gs.sort((a, b) => (a.fecha || '').localeCompare(b.fecha || '')).map(g => `<tr><td>${fechaCorta(g.fecha)}</td><td>${esc(g.sub || g.concepto || '')}</td><td>${esc(g.proveedor || '')}${g.pagadoPor === 'Sistronic' ? ' <small>(Sistronic)</small>' : ''}</td><td class="r">${fmtCOP(costoG(g))}</td></tr>`).join('')}</table></div>` : ''}</div>`; }).join('')}</div>`;
+}
+function vGerDetalle(D) {
+  const [tipo, ...rs] = GER.det.split(':'), kk = rs.join(':'), mt = mesTxt(D.mes); let tit = '', tot = null, c = '';
+  const fila = (t, s, a, s2 = '', mal = false) => `<div class="item ge-f"><span class="t">${esc(t)}</span><span class="a num">${a}</span><span class="s">${esc(s)}</span><span class="s ${mal ? 'ge-sube' : ''}" style="text-align:right">${esc(s2)}</span></div>`;
+  if (tipo === 'ant' || tipo === 'tarde') {
+    const l = tipo === 'ant' ? D.per : D.tarde; tit = tipo === 'ant' ? 'Anticipos sin legalizar hoy' : 'Anticipos atrasados'; tot = sum(l, p => p.t.pendiente);
+    c = l.map(p => fila(p.u.nombre || nombreCorto(p.u.email), p.vs.filter(v => v.pendiente > 0).map(v => v.titulo).join(', '), fmtCOP(p.t.pendiente), `${p.t.dias} día${p.t.dias === 1 ? '' : 's'}`, p.tarde)).join('') + (veAnticipos() ? '<button class="btn block" data-act="ant-ir">Abrir Anticipos por persona</button>' : '');
+  } else if (tipo === 'apr' || tipo === 'pasados') {
+    const l = tipo === 'apr' ? D.apr : D.pasados; tit = tipo === 'apr' ? `Gastado frente a lo aprobado, ${mt}` : `Gastaron más de lo aprobado, ${mt}`;
+    c = [...l].sort((a, b) => b.c.leg / b.c.sol - a.c.leg / a.c.sol).map(y => fila(nomViaje(y.x.v), `${y.x.nombre} · ${y.c.cons || ''}`, `${Math.round(y.c.leg / y.c.sol * 100)} %`, `${fmtCOP(y.c.leg)} de ${fmtCOP(y.c.sol)}`, y.c.leg > y.c.sol)).join('');
+  } else if (tipo === 'rev') {
+    tit = 'Legalizaciones por revisar'; tot = sum(D.rev, f => Number(f.d.total) || 0);
+    c = [...D.rev].sort((a, b) => String(a.p.enviado).localeCompare(String(b.p.enviado))).map(f => fila(tituloFicha(f.d), f.d.trabajador || duenoFicha(f), fmtCOP(f.d.total), 'Enviada el ' + fechaCorta(f.p.enviado))).join('');
+  } else {
+    const l = tipo === 'cli' ? D.del.filter(r => colabBusca(gerCliente(r)) === kk) : tipo === 'con' ? D.del.filter(r => colabBusca(catDeGasto(r.g)) === kk) : tipo === 'sop' ? D.sop : D.del;
+    tit = tipo === 'sop' ? `Gastos sin soporte, ${mt}` : tipo === 'cli' && l[0] ? `${gerCliente(l[0])}, ${mt}` : tipo === 'con' && l[0] ? `${catDeGasto(l[0].g)}, ${mt}` : `Costo de ${mt.toLowerCase()}`; tot = gerCosto(l); c = l.length ? gerListaGastos(l) : '';
+  }
+  return `<button class="btn adm-volver" data-act="ger-volver">← Volver al tablero</button><div class="ge-det"><h2>${esc(tit)}</h2>${tot != null ? `<b class="num">${fmtCOP(tot)}</b>` : ''}</div>${c ? `<div class="list adm-list">${c}</div>` : '<div class="empty">No hay nada para mostrar.</div>'}`;
+}
+document.addEventListener('change', e => { if (e.target.id === 'ger-mes') { GER.mes = e.target.value; GER.todos = false; render(); } });
 function osPintarLista() { const el = $('#os-lista'); if (el) el.innerHTML = osListaHTML(); }
 document.addEventListener('input', e => { if (e.target.id === 'os-q') { OSV.q = e.target.value; osPintarLista(); } });
 function vGastosOS() {
@@ -9657,7 +9784,7 @@ async function guardarDefPerfil() {
   if (Object.entries(D).some(([id, x]) => id !== e.id && x.nombre.trim().toLowerCase() === nombre.toLowerCase())) { perfMsg = { estado: 'error', msg: 'Ya hay un perfil con ese nombre' }; render(); return; }
   const id = e.id || 'p_' + Math.random().toString(36).slice(2, 9), p = {};
   for (const k of PERM_KEYS) if (e.p[k] && (!PERM_VIA.includes(k) || e.p.via)) p[k] = true;
-  const defs = { ...(central().perfilesDef || {}), [id]: { nombre, desc: String(e.desc || '').trim().slice(0, 120), p, pr: 4 } };
+  const defs = { ...(central().perfilesDef || {}), [id]: { nombre, desc: String(e.desc || '').trim().slice(0, 120), p, pr: 5 } };
   perfMsg = { estado: 'guardando' }; render();
   try {
     await guardarCentral({ perfilesDef: defs });
@@ -10095,7 +10222,7 @@ const misFichas = () => Object.values(MIS_LEGS).map(L => { let d; try { d = fich
     p: { viajeId: L.viajeId, corteId: L.corteId, clase: L.clase, estado: L.estado, enviado: L.enviado, nota: L.nota || '', decididoPor: L.decididoPor || '', decididoEn: L.decididoEn || '' } }; }).filter(Boolean).sort((a, b) => String(b.p.enviado).localeCompare(String(a.p.enviado))); // de la más nueva a la más vieja, como ADM.fichas
 const registraPagos = () => puede('pag');
 // 1.47: quien no ve los saldos de todos trabaja solo con sus legalizaciones y su propio resumen de anticipos (para el cruce de la 1.46)
-const veTodosSaldos = () => vePagos() || veAnticipos();
+const veTodosSaldos = () => vePagos() || veAnticipos() || puede('ger');
 const pagFichas = () => veTodosSaldos() ? ADM.fichas : misFichas().filter(f => duenoFicha(f) === correoActual());
 const antUsuarios = () => veTodosSaldos() ? USR.lista : S && correoActual() ? [{ ...datosResumen(), email: correoActual() }] : [];
 const pagadoresLista = () => correosCon(p => p.pag);
@@ -11575,7 +11702,7 @@ document.addEventListener('click', async e => {
     case 'rev-leg-quitar': { const k = t.dataset.id, l = revLegTodos()[k].filter(e => e !== t.dataset.e); if (l.length) guardarRevLeg(k, l, `${nombreCorto(t.dataset.e)} ya no revisa las legalizaciones con ${RUTA_TXT(k)}.`); break; }
     case 'rev-quitar': { const l = revFijosLista().filter(e => e !== t.dataset.e); if (!l.length && !revPerfilesLista().length) break; guardarAreas({ revisores: l, revFijos: l }, `${nombreCorto(t.dataset.e)} ya no hace la revisión final.`); break; }
     case 'perfil-agregar': { const c = ($('#perfil-nuevo')?.value || '').trim().toLowerCase(); if (!correoValido(c)) { toast('Escriba un correo válido'); break; } if (c === ADMIN_CORREO) { toast('Esa cuenta es el administrador principal'); break; } guardarPerfil(c, $('#perfil-nuevo-r').value); break; }
-    case 'panel-ir': cerrarMenu(); ponerModoAdmin(true); tab = 'inicio'; ADM.vista = t.dataset.v || 'leg'; if (t.dataset.t) ADM.tipo = t.dataset.t; if (t.dataset.f) { ADM.filtro = t.dataset.f; SOL.filtro = t.dataset.f; } ADM.abierta = ''; SOL.admAbierta = ''; CURSO.abierto = ''; OSV.abierta = ''; DS.abierta = ''; DS.ver = ''; DS.tab = null; DS.modo = ''; ADM.devolviendo = false; if (!['leg', 'ds'].includes(ADM.vista)) cursoIniciar(); render(); window.scrollTo(0, 0); break;
+    case 'panel-ir': cerrarMenu(); ponerModoAdmin(true); tab = 'inicio'; ADM.vista = t.dataset.v || 'leg'; if (t.dataset.t) ADM.tipo = t.dataset.t; if (t.dataset.f) { ADM.filtro = t.dataset.f; SOL.filtro = t.dataset.f; } ADM.abierta = ''; SOL.admAbierta = ''; CURSO.abierto = ''; OSV.abierta = ''; GER.det = ''; DS.abierta = ''; DS.ver = ''; DS.tab = null; DS.modo = ''; ADM.devolviendo = false; if (!['leg', 'ds'].includes(ADM.vista)) cursoIniciar(); render(); window.scrollTo(0, 0); break;
     case 'nc-guardar': ncGuardar(); break;
     case 'nc-editar': ADM.ncEditando = true; render(); break;
     case 'ant-agregar': { if (viajeBloqueado(viaje())) { toast('La legalización está enviada: no se puede modificar'); break; } const v = viaje(); anticiposDe(v).push({ id: uid(), fecha: todayISO(), valor: 0, destino: 'empleado', nota: '' }); antQuitando = ''; await guardar(); const y = window.scrollY; render(); window.scrollTo(0, y); const ins = document.querySelectorAll('[data-ant="valor"]'); if (ins.length) { ins[ins.length - 1].focus(); ins[ins.length - 1].select(); } break; }
@@ -11692,6 +11819,11 @@ document.addEventListener('click', async e => {
     case 'cu-tipo': CURSO.fT = t.dataset.f; render(); break;
     case 'cu-ocultos': CURSO.verOcultos = !CURSO.verOcultos; CURSO.fE = CURSO.verOcultos ? 'todas' : ''; CURSO.fT = ''; CURSO.abierto = ''; render(); window.scrollTo(0, 0); break;
     case 'cu-volver': CURSO.borrar = ''; CURSO.abierto = ''; render(); window.scrollTo(0, 0); break;
+    case 'ger-det': GER.det = t.dataset.v; GER.ab = ''; render(); window.scrollTo(0, 0); break;
+    case 'ger-volver': GER.det = ''; render(); window.scrollTo(0, 0); break;
+    case 'ger-viaje': GER.ab = GER.ab === t.dataset.v ? '' : t.dataset.v; render(); break;
+    case 'ger-mes': GER.mes = t.dataset.v; GER.todos = false; render(); break;
+    case 'ger-todos': GER.todos = !GER.todos; render(); break;
     case 'os-abrir': OSV.abierta = t.dataset.id; render(); window.scrollTo(0, 0); break;
     case 'os-volver': OSV.abierta = ''; render(); window.scrollTo(0, 0); break;
     case 'os-excel': osExcel().catch(e => toast(e.message || 'No se pudo crear el Excel')); break;
